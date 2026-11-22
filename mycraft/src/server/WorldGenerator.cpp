@@ -277,12 +277,45 @@ Biome BiomeFromString(std::string_view s) {
         return Biome::MangroveSwamp;
     throw std::runtime_error("Unknown biome name: " + std::string(s));
 }
+
+// 地形生成直接依赖的方块名字。
+// 这份名单是唯一的真相：ValidateData 用它体检，构造函数按同样的顺序落位。
+// 新增必需方块时，这里与下面的构造函数赋值必须同时改。
+constexpr const char* kRequiredBlockNames[] = {
+    "mycraft:stone",       "mycraft:dirt",  "mycraft:grass_block", "mycraft:sand",
+    "mycraft:water",       "mycraft:snow",  "mycraft:oak_log",     "mycraft:oak_leaves",
+    "mycraft:short_grass", "mycraft:poppy", "mycraft:dandelion",
+};
 }  // namespace
+
+std::vector<std::string> TerrainGenerator::ValidateData(const BlockRegistry& reg) {
+    std::vector<std::string> missing;
+    for (const char* name : kRequiredBlockNames) {
+        if (reg.Get(name).id == UNKNOWN_ID) {
+            missing.emplace_back(name);
+        }
+    }
+    return missing;
+}
 
 // ============================================================
 // TerrainGenerator 构造
 // ============================================================
 TerrainGenerator::TerrainGenerator(uint32_t seed, const BlockRegistry& reg) : m_noise(seed), m_registry(reg) {
+    // 构造时再体检一次：即使用户忘了在 Start() 里校验，缺失也会在这里留痕。
+    // 但真正阻止 UNKNOWN_ID 进入世界的是 GameServer::Start 的前置校验与 ChunkSet 的断言。
+    m_missingBlocks = ValidateData(m_registry);
+    if (!m_missingBlocks.empty()) {
+        std::string list;
+        for (const std::string& name : m_missingBlocks) {
+            if (!list.empty())
+                list += ", ";
+            list += name;
+        }
+        stLogError("[TerrainGenerator] block data is missing required blocks: " << list);
+    }
+
+    // 顺序必须与 kRequiredBlockNames 一致
     ID_STONE = m_registry.Get("mycraft:stone").id;
     ID_DIRT = m_registry.Get("mycraft:dirt").id;
     ID_GRASS = m_registry.Get("mycraft:grass_block").id;
@@ -294,6 +327,8 @@ TerrainGenerator::TerrainGenerator(uint32_t seed, const BlockRegistry& reg) : m_
     ID_TALLGRASS = m_registry.Get("mycraft:short_grass").id;
     ID_POPPY = m_registry.Get("mycraft:poppy").id;
     ID_DANDELION = m_registry.Get("mycraft:dandelion").id;
+
+    // 尚未进 data 的方块，暂时占位。它们各自落地后要逐个换成独立 id。
     ID_BEDROCK = ID_STONE;
     ID_DEEPSLATE = ID_STONE;
     ID_GRAVEL = ID_STONE;

@@ -38,6 +38,9 @@ public:
     size_t GetChunkCount() const { return m_chunks.size(); }
 
     GenPhase GetChunkProgress(int cx, int cz) const;
+    // 最近一次 Start() 失败的原因（面向玩家的一句话，含可执行建议）。
+    // 成功时为空；每次 Start() 进入时先清空。
+    [[nodiscard]] const std::string& GetLastStartError() const { return m_lastStartError; }
 
 private:
     // ==================== 生命周期 ====================
@@ -74,6 +77,8 @@ private:
     std::queue<PendingChunkRequest> m_chunkQueue;
 
     // ==================== 存档 ====================
+    // 最近一次启动失败原因，供 UI 直接展示，不要求玩家去翻日志
+    std::string m_lastStartError;
     std::unique_ptr<WorldSave> m_save;
     std::unordered_map<uint64_t, std::vector<BlockChange>> m_pendingChanges;
     bool m_dirty = false;

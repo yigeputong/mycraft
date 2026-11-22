@@ -1,64 +1,65 @@
 #include "game/server/WorldSave.h"
-#include "Engine/tool/FileTool.h"
-#include "Engine/tool/Log.h"
-
-#include <cctype>
-#include <chrono>
-#include <algorithm>
-#include <nlohmann/json.hpp>
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <nlohmann/json.hpp>
+
+#include "Engine/tool/FileTool.h"
+#include "Engine/tool/Log.h"
+
+#include "game/core/BlockTypes.h"
+#include "game/data/GameData.h"
 
 using json = nlohmann::json;
 
 namespace game::server {
 
 namespace {
-    constexpr const char* SAVES_DIR = "saves";
+constexpr const char* SAVES_DIR = "saves";
 
-    // 锁过期阈值：超过此时间未刷新，视为持有者已死
-    // Android 冷启动到点击 Play 通常需要 2~3 秒，5 秒足以避免误判。
-    constexpr int64_t kLockStaleThresholdMs = 5000;
-    
-    // 心跳刷新间隔（毫秒）
-    constexpr int64_t kLockRefreshIntervalMs = 1000;
+// 锁过期阈值：超过此时间未刷新，视为持有者已死
+// Android 冷启动到点击 Play 通常需要 2~3 秒，5 秒足以避免误判。
+constexpr int64_t kLockStaleThresholdMs = 5000;
 
-    int64_t NowMs() {
-        return std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count();
-    }
+// 心跳刷新间隔（毫秒）
+constexpr int64_t kLockRefreshIntervalMs = 1000;
 
-    // 通过尝试打开文件来判断是否存在，代替 fs::exists
-    bool FileExists(const std::string& path) {
-        SDL_IOStream* io = SDL_IOFromFile(Eng::tool::GetWritablePath(path).c_str(), "r");
-        if (io) {
-            SDL_CloseIO(io);
-            return true;
-        }
-        return false;
-    }
-
-    // 生成跨平台一致的 xorshift32 种子
-    uint32_t GenerateSeed() {
-        static uint32_t state = static_cast<uint32_t>(
-            std::chrono::system_clock::now().time_since_epoch().count()
-        );
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        return state;
-    }
-
-    uint32_t HashStringToSeed(const std::string& str) {
-        uint32_t hash = 2166136261u;
-        for (char c : str) {
-            hash ^= static_cast<uint8_t>(c);
-            hash *= 16777619u;
-        }
-        return hash;
-    }
+int64_t NowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+        .count();
 }
+
+// 通过尝试打开文件来判断是否存在，代替 fs::exists
+bool FileExists(const std::string& path) {
+    SDL_IOStream* io = SDL_IOFromFile(Eng::tool::GetWritablePath(path).c_str(), "r");
+    if (io) {
+        SDL_CloseIO(io);
+        return true;
+    }
+    return false;
+}
+
+// 生成跨平台一致的 xorshift32 种子
+uint32_t GenerateSeed() {
+    static uint32_t state = static_cast<uint32_t>(std::chrono::system_clock::now().time_since_epoch().count());
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return state;
+}
+
+uint32_t HashStringToSeed(const std::string& str) {
+    uint32_t hash = 2166136261u;
+    for (char c : str) {
+        hash ^= static_cast<uint8_t>(c);
+        hash *= 16777619u;
+    }
+    return hash;
+}
+}  // namespace
 
 WorldSave::WorldSave(std::string worldId) : m_worldId(std::move(worldId)) {
     // 清理可能带入的 "./" 或 "saves/" 前缀，保证纯 ID
@@ -83,13 +84,18 @@ WorldSave::WorldSave(std::string worldId) : m_worldId(std::move(worldId)) {
 std::string WorldSave::SanitizeName(const std::string& in) {
     std::string out;
     for (char c : in) {
-        if (std::isalnum((unsigned char)c) || c == '_' || c == '-') out += c;
+        if (std::isalnum((unsigned char)c) || c == '_' || c == '-')
+            out += c;
     }
     return out.empty() ? "player" : out;
 }
 
-bool WorldSave::HasLevel()   const { return FileExists(LevelPath()); }
-bool WorldSave::HasChanges() const { return FileExists(ChangesPath()); }
+bool WorldSave::HasLevel() const {
+    return FileExists(LevelPath());
+}
+bool WorldSave::HasChanges() const {
+    return FileExists(ChangesPath());
+}
 
 bool WorldSave::IsLocked() const {
     // 先用 SDL 静默判断文件是否存在，避免文件不存在时触发 ReadFileToMemory 的 ERROR 日志
@@ -99,7 +105,8 @@ bool WorldSave::IsLocked() const {
 
     std::string path = Eng::tool::GetWritablePath(LockPath());
     auto data = Eng::tool::ReadFileToMemory(path);
-    if (data.empty()) return false;
+    if (data.empty())
+        return false;
 
     int64_t timestamp = 0;
     try {
@@ -127,14 +134,16 @@ bool WorldSave::IsLocked() const {
 }
 
 bool WorldSave::Lock() {
-    if (IsLocked()) return false;
+    if (IsLocked())
+        return false;
 
     int64_t now = NowMs();
     json j;
     j["timestamp"] = now;
 
     std::string path = Eng::tool::GetWritablePath(LockPath());
-    if (!Eng::tool::WriteStringToFile(path, j.dump())) return false;
+    if (!Eng::tool::WriteStringToFile(path, j.dump()))
+        return false;
 
     m_lastLockWriteMs = now;
     return true;
@@ -148,7 +157,8 @@ void WorldSave::Unlock() {
 void WorldSave::RefreshLock() {
     int64_t now = NowMs();
     // 节流：距离上次写入不足 1 秒则跳过
-    if (now - m_lastLockWriteMs < kLockRefreshIntervalMs) return;
+    if (now - m_lastLockWriteMs < kLockRefreshIntervalMs)
+        return;
     m_lastLockWriteMs = now;
 
     json j;
@@ -162,50 +172,54 @@ void WorldSave::CleanupStaleLocks() {
     std::string savesDir = Eng::tool::GetWritablePath(SAVES_DIR);
     SDL_CreateDirectory(savesDir.c_str());
 
-    SDL_EnumerateDirectory(savesDir.c_str(),
+    SDL_EnumerateDirectory(
+        savesDir.c_str(),
         [](void* /*userdata*/, const char* dirname, const char* fname) -> SDL_EnumerationResult {
             std::string fullPath = std::string(dirname) + "/" + fname;
             SDL_PathInfo info;
-            if (!SDL_GetPathInfo(fullPath.c_str(), &info)) return SDL_ENUM_CONTINUE;
-            if (info.type != SDL_PATHTYPE_DIRECTORY) return SDL_ENUM_CONTINUE;
+            if (!SDL_GetPathInfo(fullPath.c_str(), &info))
+                return SDL_ENUM_CONTINUE;
+            if (info.type != SDL_PATHTYPE_DIRECTORY)
+                return SDL_ENUM_CONTINUE;
 
             // 构造 WorldSave 并触发 IsLocked() 的自动清理逻辑
             WorldSave ws(fname);
-            ws.IsLocked(); 
+            ws.IsLocked();
             return SDL_ENUM_CONTINUE;
-        }, nullptr);
+        },
+        nullptr);
 }
 
 bool WorldSave::LoadLevel(WorldMetadata& outMeta, glm::vec3& outSpawn) {
     std::string path = Eng::tool::GetWritablePath(LevelPath());
     auto data = Eng::tool::ReadFileToMemory(path);
-    if (data.empty()) return false;
+    if (data.empty())
+        return false;
 
     try {
         auto j = json::parse(data.begin(), data.end());
-        outMeta.worldId        = m_worldId;
-        outMeta.displayName    = j.value("name", m_worldId); // 兼容旧存档
-        outMeta.seed           = j.value("seed", 0u);
+        outMeta.worldId = m_worldId;
+        outMeta.displayName = j.value("name", m_worldId);  // 兼容旧存档
+        outMeta.seed = j.value("seed", 0u);
         outMeta.lastPlayedTime = j.value("lastPlayed", (int64_t)0);
-        
-        outSpawn = glm::vec3(
-            j.value("spawnX", 0.0f),
-            j.value("spawnY", 256.0f),
-            j.value("spawnZ", 0.0f));
+
+        outSpawn = glm::vec3(j.value("spawnX", 0.0f), j.value("spawnY", 256.0f), j.value("spawnZ", 0.0f));
         return true;
-    } catch (...) { return false; }
+    } catch (...) {
+        return false;
+    }
 }
 
 void WorldSave::SaveLevel(const WorldMetadata& meta, const glm::vec3& spawn) {
     json j;
-    j["version"]    = 2;
-    j["name"]       = meta.displayName;
-    j["seed"]       = meta.seed;
+    j["version"] = 2;
+    j["name"] = meta.displayName;
+    j["seed"] = meta.seed;
     j["lastPlayed"] = meta.lastPlayedTime;
-    j["spawnX"]     = spawn.x;
-    j["spawnY"]     = spawn.y;
-    j["spawnZ"]     = spawn.z;
-    
+    j["spawnX"] = spawn.x;
+    j["spawnY"] = spawn.y;
+    j["spawnZ"] = spawn.z;
+
     std::string tmpPath = Eng::tool::GetWritablePath(LevelTmpPath());
     std::string realPath = Eng::tool::GetWritablePath(LevelPath());
 
@@ -215,77 +229,178 @@ void WorldSave::SaveLevel(const WorldMetadata& meta, const glm::vec3& spawn) {
     }
 }
 
-std::vector<BlockChange> WorldSave::LoadChanges() {
+namespace {
+
+constexpr const char* kLegacyBlockNames[] = {
+    "mycraft:air",          // 0
+    "mycraft:stone",        // 1
+    "mycraft:dirt",         // 2
+    "mycraft:grass_block",  // 3
+    "mycraft:sand",         // 4
+    "mycraft:snow",         // 5
+    "mycraft:ice",          // 6
+    "mycraft:glass",        // 7
+    "mycraft:oak_log",      // 8
+    "mycraft:oak_planks",   // 9
+    "mycraft:oak_leaves",   // 10
+    "mycraft:water",        // 11
+    "mycraft:short_grass",  // 12
+    "mycraft:poppy",        // 13
+    "mycraft:dandelion",    // 14
+    "mycraft:torch",        // 15
+};
+
+}  // namespace
+
+std::vector<BlockChange> WorldSave::LoadChanges(const game::data::GameData& data) {
     std::vector<BlockChange> out;
     std::string path = Eng::tool::GetWritablePath(ChangesPath());
-    auto data = Eng::tool::ReadFileToMemory(path);
-    if (data.empty()) return out;
+    auto raw = Eng::tool::ReadFileToMemory(path);
+    if (raw.empty())
+        return out;
+
+    size_t legacyCount = 0;
+    size_t droppedCount = 0;
 
     try {
-        auto j = json::parse(data.begin(), data.end());
+        auto j = json::parse(raw.begin(), raw.end());
+        if (!j.is_array())
+            return out;
+
         for (auto& e : j) {
+            if (!e.contains("b")) {
+                ++droppedCount;
+                continue;
+            }
+
+            const json& b = e["b"];
+            BlockId resolved = UNKNOWN_ID;
+
+            if (b.is_string()) {
+                resolved = data.Get(b.get<std::string>()).id;
+            } else if (b.is_number_integer() || b.is_number_unsigned()) {
+                const auto legacyId = b.get<unsigned int>();
+                ++legacyCount;
+                if (legacyId < std::size(kLegacyBlockNames)) {
+                    resolved = data.Get(std::string{kLegacyBlockNames[legacyId]}).id;
+                }
+            }
+
+            if (resolved == UNKNOWN_ID) {
+                ++droppedCount;
+                continue;
+            }
+
             BlockChange c;
-            c.x     = e.value("x", 0);
-            c.y     = e.value("y", 0);
-            c.z     = e.value("z", 0);
-            c.block = e.value("b", (uint16_t)0);
+            c.x = e.value("x", 0);
+            c.y = e.value("y", 0);
+            c.z = e.value("z", 0);
+            c.block = resolved;
             out.push_back(c);
         }
     } catch (const std::exception& e) {
         stLogWarning("[WorldSave] Failed to parse changes.json: " << e.what());
     }
+
+    if (legacyCount > 0) {
+        stLogWarning("[WorldSave] migrated " << legacyCount << " legacy numeric block changes via the v0.4.0 id table");
+    }
+    if (droppedCount > 0) {
+        stLogWarning("[WorldSave] dropped " << droppedCount << " block changes whose block no longer exists");
+    }
     return out;
 }
 
-void WorldSave::SaveChanges(const std::vector<BlockChange>& changes) {
+void WorldSave::SaveChanges(const std::vector<BlockChange>& changes, const game::data::GameData& data) {
     json j = json::array();
+    size_t skipped = 0;
+
     for (const auto& c : changes) {
-        j.push_back({ {"x", c.x}, {"y", c.y}, {"z", c.z}, {"b", c.block} });
+        const auto& def = data.Get(c.block);
+        if (def.id == UNKNOWN_ID) {
+            ++skipped;
+            continue;
+        }
+        j.push_back({{"x", c.x}, {"y", c.y}, {"z", c.z}, {"b", def.location.toString()}});
     }
+
+    if (skipped > 0) {
+        stLogWarning("[WorldSave] skipped " << skipped << " block changes referencing unknown blocks while saving");
+    }
+
     std::string path = Eng::tool::GetWritablePath(ChangesPath());
     Eng::tool::WriteStringToFile(path, j.dump());
 }
 
-bool WorldSave::LoadPlayer(const std::string& name, glm::vec3& pos, float& yaw, float& pitch, std::array<ItemStack, 36>& inventory) {
+bool WorldSave::LoadPlayer(const std::string& name, glm::vec3& pos, float& yaw, float& pitch,
+                           std::array<ItemStack, 36>& inventory, const game::data::GameData& data) {
     std::string path = Eng::tool::GetWritablePath(PlayerPath(SanitizeName(name)));
-    auto data = Eng::tool::ReadFileToMemory(path);
-    if (data.empty()) return false;
+    auto raw = Eng::tool::ReadFileToMemory(path);
+    if (raw.empty())
+        return false;
 
     try {
-        auto j = json::parse(data.begin(), data.end());
-        pos   = glm::vec3(j.value("x", 0.0f), j.value("y", 256.0f), j.value("z", 0.0f));
-        yaw   = j.value("yaw", 0.0f);
+        auto j = json::parse(raw.begin(), raw.end());
+        pos = glm::vec3(j.value("x", 0.0f), j.value("y", 256.0f), j.value("z", 0.0f));
+        yaw = j.value("yaw", 0.0f);
         pitch = j.value("pitch", 0.0f);
 
         inventory.fill({});
         if (j.contains("inventory") && j["inventory"].is_array()) {
-            for (size_t i = 0; i < std::min<size_t>(36, j["inventory"].size()); ++i) {
+            const auto count = std::min<size_t>(36, j["inventory"].size());
+            for (size_t i = 0; i < count; ++i) {
                 const auto& item = j["inventory"][i];
-                if (!item.is_null()) {
-                    inventory[i].type = item.value("id", 0);
-                    inventory[i].count = item.value("count", 0);
+                if (item.is_null() || !item.contains("id"))
+                    continue;
+
+                const json& id = item["id"];
+                BlockId resolved = UNKNOWN_ID;
+                if (id.is_string()) {
+                    resolved = data.Get(id.get<std::string>()).id;
+                } else if (id.is_number_integer() || id.is_number_unsigned()) {
+                    const auto legacyId = id.get<unsigned int>();
+                    if (legacyId < std::size(kLegacyBlockNames)) {
+                        resolved = data.Get(std::string{kLegacyBlockNames[legacyId]}).id;
+                    }
                 }
+
+                inventory[i].type = resolved;
+                inventory[i].count = item.value("count", 0);
             }
         }
         return true;
-    } catch (...) { return false; }
+    } catch (...) {
+        return false;
+    }
 }
 
-void WorldSave::SavePlayer(const std::string& name, const glm::vec3& pos, float yaw, float pitch, const std::array<ItemStack, 36>& inventory) {
+void WorldSave::SavePlayer(const std::string& name, const glm::vec3& pos, float yaw, float pitch,
+                           const std::array<ItemStack, 36>& inventory, const game::data::GameData& data) {
     std::string playersDir = Eng::tool::GetWritablePath(m_dir + "/" + PLAYERS_DIR);
     SDL_CreateDirectory(playersDir.c_str());
-    
+
     json j;
-    j["x"] = pos.x; j["y"] = pos.y; j["z"] = pos.z;
-    j["yaw"] = yaw; j["pitch"] = pitch;
+    j["x"] = pos.x;
+    j["y"] = pos.y;
+    j["z"] = pos.z;
+    j["yaw"] = yaw;
+    j["pitch"] = pitch;
 
     json jInv = json::array();
     for (const auto& item : inventory) {
-        if (item.isEmpty()) jInv.push_back(nullptr);
-        else jInv.push_back({{"id", item.type}, {"count", item.count}});
+        if (item.isEmpty()) {
+            jInv.push_back(nullptr);
+            continue;
+        }
+        const auto& def = data.Get(item.type);
+        if (def.id == UNKNOWN_ID) {
+            jInv.push_back(nullptr);
+            continue;
+        }
+        jInv.push_back({{"id", def.location.toString()}, {"count", item.count}});
     }
     j["inventory"] = jInv;
-    
+
     std::string path = Eng::tool::GetWritablePath(PlayerPath(SanitizeName(name)));
     Eng::tool::WriteStringToFile(path, j.dump(2));
 }
@@ -299,11 +414,12 @@ std::vector<WorldMetadata> WorldSave::ListAllWorlds() {
     std::string savesDir = Eng::tool::GetWritablePath(SAVES_DIR);
     SDL_CreateDirectory(savesDir.c_str());
 
-    SDL_EnumerateDirectory(savesDir.c_str(), 
+    SDL_EnumerateDirectory(
+        savesDir.c_str(),
         [](void* userdata, const char* /*dirname*/, const char* fname) -> SDL_EnumerationResult {
             auto* list = static_cast<std::vector<WorldMetadata>*>(userdata);
             std::string id(fname);
-            
+
             WorldSave ws(id);
             WorldMetadata meta;
             glm::vec3 spawn;
@@ -311,29 +427,29 @@ std::vector<WorldMetadata> WorldSave::ListAllWorlds() {
                 list->push_back(meta);
             }
             return SDL_ENUM_CONTINUE;
-        }, &out);
+        },
+        &out);
 
-    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
-        return a.lastPlayedTime > b.lastPlayedTime;
-    });
+    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.lastPlayedTime > b.lastPlayedTime; });
     return out;
 }
 
 std::string WorldSave::CreateNewWorld(const std::string& displayName, const std::string& seedInput) {
-    int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
-        
+    int64_t now =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+            .count();
+
     std::string worldId = "world_" + std::to_string(now);
     WorldSave ws(worldId);
-    
+
     WorldMetadata meta;
-    meta.worldId        = worldId;
-    meta.displayName    = displayName.empty() ? "New World" : displayName;
+    meta.worldId = worldId;
+    meta.displayName = displayName.empty() ? "New World" : displayName;
     meta.lastPlayedTime = now;
 
     // 处理种子逻辑
     if (seedInput.empty()) {
-        meta.seed = GenerateSeed(); // 留空则随机
+        meta.seed = GenerateSeed();  // 留空则随机
     } else {
         // 如果全数字，就尝试转成数字；否则用哈希
         try {
@@ -348,7 +464,7 @@ std::string WorldSave::CreateNewWorld(const std::string& displayName, const std:
             meta.seed = HashStringToSeed(seedInput);
         }
     }
-    
+
     glm::vec3 spawn(0.0f, 256.0f, 0.0f);
     ws.SaveLevel(meta, spawn);
     return worldId;
@@ -360,30 +476,36 @@ bool WorldSave::DeleteWorld(const std::string& worldId) {
 
     // 1. 收集 players 文件夹下的文件
     std::string playersDir = dir + "/" + PLAYERS_DIR;
-    SDL_EnumerateDirectory(playersDir.c_str(), [](void* userdata, const char* dirname, const char* fname) -> SDL_EnumerationResult {
-        auto* list = static_cast<std::vector<std::string>*>(userdata);
-        list->push_back(std::string(dirname) + "/" + fname);
-        return SDL_ENUM_CONTINUE;
-    }, &pathsToDelete);
-    pathsToDelete.push_back(playersDir); // players 文件夹本身也要删
+    SDL_EnumerateDirectory(
+        playersDir.c_str(),
+        [](void* userdata, const char* dirname, const char* fname) -> SDL_EnumerationResult {
+            auto* list = static_cast<std::vector<std::string>*>(userdata);
+            list->push_back(std::string(dirname) + "/" + fname);
+            return SDL_ENUM_CONTINUE;
+        },
+        &pathsToDelete);
+    pathsToDelete.push_back(playersDir);  // players 文件夹本身也要删
 
     // 2. 收集根目录下的文件
-    SDL_EnumerateDirectory(dir.c_str(), [](void* userdata, const char* dirname, const char* fname) -> SDL_EnumerationResult {
-        auto* list = static_cast<std::vector<std::string>*>(userdata);
-        std::string filename(fname);
-        if (filename != PLAYERS_DIR) { // 避免重复添加 players 文件夹
-            list->push_back(std::string(dirname) + "/" + fname);
-        }
-        return SDL_ENUM_CONTINUE;
-    }, &pathsToDelete);
+    SDL_EnumerateDirectory(
+        dir.c_str(),
+        [](void* userdata, const char* dirname, const char* fname) -> SDL_EnumerationResult {
+            auto* list = static_cast<std::vector<std::string>*>(userdata);
+            std::string filename(fname);
+            if (filename != PLAYERS_DIR) {  // 避免重复添加 players 文件夹
+                list->push_back(std::string(dirname) + "/" + fname);
+            }
+            return SDL_ENUM_CONTINUE;
+        },
+        &pathsToDelete);
 
     // 3. 统一删除（先删文件，再删空目录）
     for (const auto& path : pathsToDelete) {
         SDL_RemovePath(path.c_str());
     }
-    
+
     // 4. 最后删除世界文件夹本身
     return SDL_RemovePath(dir.c_str());
 }
 
-} // namespace game::server
+}  // namespace game::server

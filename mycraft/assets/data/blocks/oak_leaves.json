@@ -1,5 +1,5 @@
 {
-  "id": 10, "name": "mycraft:oak_leaves", "display_name": "Oak Leaves",
+  "display_name": "Oak Leaves",
   "render": {
     "tiles": { "all": { "tile": "oak_leaves", "tint": "foliage" } },
     "opaque": false, "leaves": true

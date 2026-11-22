@@ -7,11 +7,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "game/core/BlockRegistryFwd.h"  // 取代原来的 class BlockRegistry; 前向声明
 #include "game/core/World.h"
-
-namespace game {
-class BlockRegistry;
-}  // namespace game
 
 namespace game::client {
 

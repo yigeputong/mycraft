@@ -1,5 +1,5 @@
 {
-  "id": 12, "name": "mycraft:short_grass", "display_name": "Short Grass",
+  "display_name": "Short Grass",
   "render": {
     "tiles": { "all": { "tile": "short_grass", "tint": "grass" } },
     "opaque": false, "cross": true

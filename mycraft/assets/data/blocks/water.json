@@ -1,5 +1,5 @@
 {
-  "id": 11, "name": "mycraft:water", "display_name": "Water",
+  "display_name": "Water",
   "render": {
     "tiles": { "all": { "tile": "water_still", "tint": "water" } },
     "opaque": false, "liquid": true

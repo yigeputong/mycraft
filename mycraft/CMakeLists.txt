@@ -7,7 +7,7 @@ add_library(game-server STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/server/WorldSave.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/server/DensityFunctionJson.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/LightEngine.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/BlockRegistry.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/data/DataLoader.cpp
 )
 target_include_directories(game-server PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -67,10 +67,13 @@ else()
     add_executable(mycraft-server ${CMAKE_CURRENT_SOURCE_DIR}/src/serverMain.cpp)
     target_include_directories(mycraft-server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(mycraft-server PRIVATE game-server project_options project_sanitizer)
-    # 显式链接 UCRT 库，以匹配 /MD 运行时
+    # CRT 链接：必须随配置切换。
+    # 项目与 vcpkg 都用动态 CRT（CMAKE_MSVC_RUNTIME_LIBRARY = MultiThreaded$<$<CONFIG:Debug>:Debug>DLL），
+    # 即 Debug = /MDd、Release = /MD。若在这里写死 release 的 ucrt.lib / msvcrt.lib，
+    # Debug 配置引用 _malloc_dbg / _free_dbg / _calloc_dbg / _CrtDbgReport（ucrtbased.dll）时会全部未定义。
     target_link_libraries(mycraft-server PRIVATE
-        ucrt.lib
-        msvcrt.lib
+        "$<$<CONFIG:Debug>:ucrtd.lib;msvcrtd.lib>"
+        "$<$<NOT:$<CONFIG:Debug>>:ucrt.lib;msvcrt.lib>"
         oldnames.lib
     )
 endif()

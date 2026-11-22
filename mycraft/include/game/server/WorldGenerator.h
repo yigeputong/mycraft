@@ -118,6 +118,17 @@ public:
     explicit TerrainGenerator(uint32_t seed, const BlockRegistry& reg);
 
     // ==========================================
+    // 数据体检（静态，不依赖种子，也不需要构造实例）
+    // ==========================================
+    // 返回缺失的必需方块名单；为空表示数据齐全。
+    // 调用方必须在创建 WorldSave、打开存档之前调用它。
+    static std::vector<std::string> ValidateData(const BlockRegistry& reg);
+
+    // 构造后的体检结果，正常情况下必然为空
+    bool IsDataValid() const { return m_missingBlocks.empty(); }
+    const std::vector<std::string>& MissingBlocks() const { return m_missingBlocks; }
+
+    // ==========================================
     // JSON 数据驱动入口（可选；不调用则用默认硬编码算法）
     // ==========================================
     // 一站式加载：{ "config": {...}, "biomes": [...], "density": {...}, "caveDensity": {...} }
@@ -145,6 +156,9 @@ private:
     PerlinNoise m_noise;
     const BlockRegistry& m_registry;
     WorldGenConfig m_config;
+
+    // 构造时体检：缺失的必需方块名字（ResourceLocation 全名），只收集不抛异常
+    std::vector<std::string> m_missingBlocks;
 
     std::vector<BiomeRule> m_biomeRules;
 

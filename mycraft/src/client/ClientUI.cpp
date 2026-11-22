@@ -64,6 +64,29 @@ std::string FormatTimeAgo(int64_t timestamp) {
         return std::to_string(diff_sec / 3600) + "h ago";
     return std::to_string(diff_sec / 86400) + "d ago";
 }
+
+// 按像素宽度把文本截成一行，尾部补 "..."。
+// 左面板只有 250px 左右，完整的启动失败原因常常是 2~7 行，
+// 铺开会把按钮挤下去；这里只留一行，全文交给 tooltip。
+std::string EllipsizeToWidth(const std::string& text, float maxWidth) {
+    if (ImGui::CalcTextSize(text.c_str()).x <= maxWidth)
+        return text;
+
+    constexpr const char* kEllipsis = "...";
+    const float ellipsisWidth = ImGui::CalcTextSize(kEllipsis).x;
+
+    std::string out = text;
+    while (!out.empty() && ImGui::CalcTextSize(out.c_str()).x + ellipsisWidth > maxWidth) {
+        // 按 UTF-8 码点回退，避免把中文切成半个字符
+        size_t cut = out.size() - 1;
+        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) {
+            --cut;
+        }
+        out.erase(cut);
+    }
+    return out + kEllipsis;
+}
+
 }  // namespace
 
 // ==========================================
@@ -340,9 +363,21 @@ void ClientUI::DrawMainMenu([[maybe_unused]] Eng::Engine& engine, MyGame& game) 
         game.m_shouldQuit = true;
     }
 
+    // 启动失败原因：单行显示，鼠标悬停看完整内容。
+    // 完整原因（例如缺少哪几个方块该怎么修）放在 tooltip 里，面板高度不随文案变化。
     if (!game.m_statusText.empty()) {
-        ImGui::SetCursorScreenPos(ImVec2(startX, buttonsStartY + (buttonHeight + buttonGap) * 3));
-        ImGui::TextColored(COLOR_ERROR, "%s", game.m_statusText.c_str());
+        ImGui::Spacing();
+        const float availableWidth = ImGui::GetContentRegionAvail().x;
+        const std::string oneLine = EllipsizeToWidth(game.m_statusText, availableWidth);
+        ImGui::TextColored(COLOR_ERROR, "%s", oneLine.c_str());
+
+        if (oneLine != game.m_statusText && ImGui::IsItemHovered()) {
+            ImGui::BeginTooltip();
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
+            ImGui::TextUnformatted(game.m_statusText.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::EndTooltip();
+        }
     }
 
     float bottomTextY = io.DisplaySize.y - safeBottom - fontSize * 1.5f;
@@ -438,6 +473,15 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
             ImGui::TextDisabled("No world selected.");
         }
 
+        // 启动失败原因：必须画在面板内部。
+        // 旧代码用 rootPos.y - fontSize * 2 定位，那是内容区上方，早被窗口裁掉了。
+        if (!game.m_statusText.empty()) {
+            ImGui::Spacing();
+            ImGui::PushTextWrapPos(leftPanelWidth - spacing * 4.0f);
+            ImGui::TextColored(COLOR_ERROR, "%s", game.m_statusText.c_str());
+            ImGui::PopTextWrapPos();
+        }
+
         // 2. 底部按钮区
         float btnHeight = fontSize * 2.5f;
         float btnGap = fontSize * 0.5f;  // ★ 把间隙调小
@@ -461,8 +505,6 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
         if (DrawButton("Play", ImVec2(btnWidth, btnHeight))) {
             if (game.StartLocalServer(true, true, game.m_selectedWorldId)) {
                 game.EnterGame();
-            } else {
-                game.m_statusText = "Failed to start. World may be locked.";
             }
         }
         ImGui::EndDisabled();
@@ -530,14 +572,13 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
                 ImVec2 cardPos = ImGui::GetCursorScreenPos();
                 if (ImGui::InvisibleButton("##card", ImVec2(itemWidth, itemHeight))) {
                     game.m_selectedWorldId = meta.worldId;
+                    game.m_statusText.clear();
                 }
 
                 if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
                     game.m_selectedWorldId = meta.worldId;
                     if (game.StartLocalServer(true, true, game.m_selectedWorldId)) {
                         game.EnterGame();
-                    } else {
-                        game.m_statusText = "Failed to start. World may be locked.";
                     }
                 }
 
@@ -568,11 +609,6 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
         ImGui::EndChild();
     }
     ImGui::EndChild();
-
-    if (!game.m_statusText.empty()) {
-        ImGui::SetCursorScreenPos(ImVec2(rootPos.x, rootPos.y - fontSize * 2.0f));
-        ImGui::TextColored(COLOR_ERROR, "%s", game.m_statusText.c_str());
-    }
 
     ImGui::End();
 

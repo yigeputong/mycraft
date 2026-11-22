@@ -1,8 +1,8 @@
 {
-  "id": 3, "name": "mycraft:grass_block", "display_name": "Grass Block",
+  "display_name": "Grass Block",
   "render": {
     "tiles": {
-      "top":    { "tile": "grass_block_top",  "tint": "grass" },
+      "top":    { "tile": "grass_block_top", "tint": "grass" },
       "side":   "grass_block_side",
       "bottom": "dirt"
     },

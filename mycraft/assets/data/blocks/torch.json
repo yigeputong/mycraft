@@ -1,5 +1,5 @@
 {
-  "id": 15, "name": "mycraft:torch", "display_name": "Torch",
+  "display_name": "Torch",
   "render": {
     "tiles": { "all": "torch" },
     "opaque": false, "cross": true, "luminance": 14

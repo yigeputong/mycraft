@@ -29,6 +29,7 @@
 #include "game/core/Blocks.h"
 #include "game/core/LightEngine.h"
 #include "game/core/Physics.h"
+#include "game/data/DataLoader.h"
 
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
@@ -160,7 +161,16 @@ void MyGame::OnStart(Eng::Engine& engine) {
         m_activeInputMode = m_inputMode;
     }
 
-    m_blockRegistry.LoadAll("assets/block");
+    {
+        auto diagnostics = game::data::DataLoader::Load("assets", m_blockRegistry);
+        game::data::LogDiagnostics(diagnostics);
+        if (!m_blockRegistry.IsLoaded()) {
+            stLogError("[Game] block data failed to load");
+        } else {
+            stLogInfo("[Game] block data loaded: " << m_blockRegistry.Count() << " entries, hash=0x" << std::hex
+                                                   << m_blockRegistry.Hash() << std::dec);
+        }
+    }
 
     try {
         if (!SetupWindow(engine))
@@ -1123,7 +1133,11 @@ bool MyGame::StartLocalServer(bool useMemory, bool createClient, const std::stri
     auto server = std::make_unique<game::server::GameServer>();
     if (!server->Start(25565, worldId, useMemory)) {
         logError(logger, "[Game] Failed to start local server for world: " << worldId);
-        m_statusText = "Failed to start: World is locked or corrupted.";
+        // 服务端把"为什么失败"写成了给玩家看的一句话，这里原样搬到 UI，
+        // 不再用 "World may be locked" 这种什么都没说的兜底文案覆盖它。
+        m_statusText = server->GetLastStartError();
+        if (m_statusText.empty())
+            m_statusText = "Failed to start the world.";
         return false;
     }
 
@@ -1137,6 +1151,7 @@ bool MyGame::StartLocalServer(bool useMemory, bool createClient, const std::stri
         }
     }
 
+    m_statusText.clear();
     m_server = std::move(server);
     return true;
 }

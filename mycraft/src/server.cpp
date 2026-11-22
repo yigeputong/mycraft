@@ -15,6 +15,7 @@
 #include "game/core/Physics.h"
 #include "game/core/RayCast.h"
 #include "game/core/ecs/PhysicsSystem.h"
+#include "game/data/DataLoader.h"
 #include "game/server/WorldGenerator.h"
 
 namespace game::server {
@@ -162,7 +163,13 @@ void GameServer::Run() {
     auto last = std::chrono::steady_clock::now();
     float accumulator = 0.0f;
 
-    m_terrain = std::make_unique<TerrainGenerator>(m_worldSeed, m_registry);
+    // m_terrain 已由 Start() 在数据体检通过后创建；这里不再重建，
+    // 否则会出现「Start 校验的是 A、Run 用的是 B」两份真相。
+    if (!m_terrain) {
+        stLogError("[Server] terrain generator missing, aborting run loop");
+        m_running.store(false);
+        return;
+    }
     StartWorkers(m_worldSeed);
 
     while (m_running.load()) {
@@ -234,7 +241,7 @@ void GameServer::Run() {
                 std::vector<BlockChange> flat;
                 for (auto& [k, v] : m_pendingChanges)
                     flat.insert(flat.end(), v.begin(), v.end());
-                m_save->SaveChanges(flat);
+                m_save->SaveChanges(flat, m_registry);
                 m_dirty = false;
                 m_saveAccum = 0.0f;
             }
@@ -255,10 +262,43 @@ void GameServer::Run() {
 bool GameServer::Start(uint16_t port, const std::string& worldId, bool useMemory) {
     if (m_running.load())
         return false;
+    m_lastStartError.clear();
 
-    m_registry.LoadAll("assets/block");
+    {
+        auto diagnostics = game::data::DataLoader::Load("assets", m_registry);
+        game::data::LogDiagnostics(diagnostics);
+        if (!m_registry.IsLoaded()) {
+            stLogError("[Server] block data failed to load");
+            m_lastStartError = "Block data failed to load. Check assets/data/blocks (see log).";
+            return false;
+        } else {
+            stLogInfo("[Server] block data loaded: " << m_registry.Count() << " entries, hash=0x" << std::hex
+                                                     << m_registry.Hash() << std::dec);
+        }
+    }
+
+    // ---- 数据体检：缺方块直接拒绝，连存档都不打开 ----
+    // 校验必须在创建 WorldSave 之前完成：数据不全时不该产生锁文件，
+    // 也不该走到任何需要回滚的路径（旧补丁在这里调 Unlock()，而 m_save 还是空的）。
+    {
+        const std::vector<std::string> missing = TerrainGenerator::ValidateData(m_registry);
+        if (!missing.empty()) {
+            std::string list;
+            for (const std::string& name : missing) {
+                if (!list.empty())
+                    list += ", ";
+                list += name;
+            }
+            stLogError("[Server] cannot start world \"" << worldId << "\": block data is missing " << missing.size()
+                                                        << " required block(s): " << list);
+            m_lastStartError = "This world needs block data that is missing: " + list + ". Check assets/data/blocks.";
+            return false;
+        }
+    }
+
     m_save = std::make_unique<WorldSave>(worldId);
     if (!m_save->Lock()) {
+        m_lastStartError = "This world is already open in another window.";
         m_save->Unlock();
         return false;
     }
@@ -269,13 +309,15 @@ bool GameServer::Start(uint16_t port, const std::string& worldId, bool useMemory
         m_worldSeed = meta.seed;
         m_spawnPos = spawn;
     } else {
+        m_lastStartError = "World files are unreadable or from an incompatible version.";
         m_save->Unlock();
         return false;
     }
 
+    m_terrain = std::make_unique<TerrainGenerator>(m_worldSeed, m_registry);
+
     bool needNewSpawn = (m_spawnPos.y < 60.0f || m_spawnPos.y > 120.0f);
     if (needNewSpawn) {
-        TerrainGenerator gen(m_worldSeed, m_registry);
         glm::vec3 foundPos(0.0f);
         bool found = false;
         BlockId waterId = m_registry.Get("mycraft:water").id;
@@ -285,7 +327,7 @@ bool GameServer::Start(uint16_t port, const std::string& worldId, bool useMemory
                 for (int cz = -r; cz <= r && !found; ++cz) {
                     if (r > 0 && std::abs(cx) != r && std::abs(cz) != r)
                         continue;
-                    Chunk chunk = gen.GenerateChunk(cx, cz);
+                    Chunk chunk = m_terrain->GenerateChunk(cx, cz);
                     uint64_t key = ChunkKey(cx, cz);
                     if (!m_chunks.contains(key))
                         m_chunks.emplace(key, chunk);
@@ -323,7 +365,7 @@ bool GameServer::Start(uint16_t port, const std::string& worldId, bool useMemory
         m_save->SaveLevel(meta, m_spawnPos);
     }
 
-    auto changes = m_save->LoadChanges();
+    auto changes = m_save->LoadChanges(m_registry);
     for (auto& c : changes)
         m_pendingChanges[ChunkKey(c.x >> 4, c.z >> 4)].push_back(c);
 
@@ -333,6 +375,7 @@ bool GameServer::Start(uint16_t port, const std::string& worldId, bool useMemory
         m_server = std::make_unique<Eng::tool::NetworkServerTransport>();
 
     if (!m_server->Listen(port)) {
+        m_lastStartError = "Port " + std::to_string(port) + " is already in use by another program.";
         m_save->Unlock();
         return false;
     }
@@ -404,7 +447,7 @@ bool GameServer::Start(uint16_t port, const std::string& worldId, bool useMemory
             if (e && e->serverPlayer) {
                 if (m_save && !e->serverPlayer->name.empty()) {
                     m_save->SavePlayer(e->serverPlayer->name, e->transform.position, e->serverPlayer->yaw,
-                                       e->serverPlayer->pitch, e->serverPlayer->inventory);
+                                       e->serverPlayer->pitch, e->serverPlayer->inventory, m_registry);
                 }
                 m_ecsToNetMap.erase(e->id);
                 m_ecsWorld.DestroyEntity(e->id);
@@ -429,14 +472,14 @@ void GameServer::Stop() {
         for (auto& e : m_ecsWorld.GetEntities()) {
             if (e.active && e.serverPlayer && !e.serverPlayer->name.empty()) {
                 m_save->SavePlayer(e.serverPlayer->name, e.transform.position, e.serverPlayer->yaw,
-                                   e.serverPlayer->pitch, e.serverPlayer->inventory);
+                                   e.serverPlayer->pitch, e.serverPlayer->inventory, m_registry);
             }
         }
         if (m_dirty) {
             std::vector<BlockChange> flat;
             for (auto& [k, v] : m_pendingChanges)
                 flat.insert(flat.end(), v.begin(), v.end());
-            m_save->SaveChanges(flat);
+            m_save->SaveChanges(flat, m_registry);
         }
         m_save->Unlock();
     }
@@ -490,7 +533,7 @@ void GameServer::HandleMessage(int clientId, const std::vector<uint8_t>& data) {
                 e->serverPlayer->name = name;
                 glm::vec3 sp;
                 float sy = 0, spitch = 0;
-                if (m_save && m_save->LoadPlayer(name, sp, sy, spitch, e->serverPlayer->inventory)) {
+                if (m_save && m_save->LoadPlayer(name, sp, sy, spitch, e->serverPlayer->inventory, m_registry)) {
                     e->transform.position = sp;
                     e->serverPlayer->yaw = sy;
                     e->serverPlayer->pitch = spitch;
