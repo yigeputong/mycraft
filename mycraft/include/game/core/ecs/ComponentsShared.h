@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 
 #include "game/core/BlockRegistry.h"
+#include "game/data/ItemTypes.h"
 
 namespace game::core::ecs {
 
@@ -41,8 +42,10 @@ struct PigAIComponent {
     uint32_t rngState = 1337;
 };
 
+// 地上的掉落物是一件"物品"，不是一格格方块：
+// 挖掉草方块掉的是草方块的物品，将来挖掉石头也可能掉圆石。
 struct ItemComponent {
-    BlockId itemType = AIR_ID;
+    game::data::ItemId itemType = game::data::NO_ITEM;
     int count = 1;
     float pickupDelay = 0.5f;
     float bobTime = 0.0f;

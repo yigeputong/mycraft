@@ -27,15 +27,10 @@ struct PlayerComponent {
     glm::vec3 positionError{0.0f};
 };
 
-// 从 ModelLoader.h 搬到这里，全项目只保留这一份定义。
 struct RenderableComponent {
-    // 如果是猪，model 不为空
-    LoadedModel* model = nullptr;
-    std::string currentClip = "Walk";
+    LoadedModel* model = nullptr;  // 猪这类带骨架的模型
+    std::string currentClip;
     float animTime = 0.0f;
-
-    // 如果是掉落物，blockType 不为 AIR_ID
-    BlockId blockType = AIR_ID;
 };
 
 // 区块坐标组件

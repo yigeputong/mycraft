@@ -40,10 +40,15 @@ constexpr ImVec4 COLOR_TEXT_MUTED = ImVec4(0.60f, 0.60f, 0.60f, 1.00f);
 constexpr ImVec4 COLOR_WARNING = ImVec4(1.00f, 0.80f, 0.20f, 1.00f);
 constexpr ImVec4 COLOR_ERROR = ImVec4(1.00f, 0.30f, 0.30f, 1.00f);
 
+// 翻译入口，key 缺失时原样显示 key，方便一眼看出漏翻。
+const char* Tr(const game::data::GameData& data, const char* key) {
+    return data.LangCStr(key);
+}
+
 // 格式化时间戳为可读字符串
-std::string FormatTimeAgo(int64_t timestamp) {
+std::string FormatTimeAgo(int64_t timestamp, const game::data::GameData& data) {
     if (timestamp <= 0)
-        return "Never";
+        return std::string(data.Lang("time.never"));
 
     // 统一使用毫秒来计算，彻底规避不同平台 count() 精度不一致的问题
     auto now_ms =
@@ -57,12 +62,12 @@ std::string FormatTimeAgo(int64_t timestamp) {
     int64_t diff_sec = diff_ms / 1000LL;
 
     if (diff_sec < 60)
-        return std::to_string(diff_sec) + "s ago";
+        return data.LangF("time.just_now");
     if (diff_sec < 3600)
-        return std::to_string(diff_sec / 60) + "m ago";
+        return data.LangF("time.minutes_ago", diff_sec / 60);
     if (diff_sec < 86400)
-        return std::to_string(diff_sec / 3600) + "h ago";
-    return std::to_string(diff_sec / 86400) + "d ago";
+        return data.LangF("time.hours_ago", diff_sec / 3600);
+    return data.LangF("time.days_ago", diff_sec / 86400);
 }
 
 // 按像素宽度把文本截成一行，尾部补 "..."。
@@ -336,7 +341,7 @@ void ClientUI::DrawMainMenu([[maybe_unused]] Eng::Engine& engine, MyGame& game) 
     DrawTextWithShadow(ImGui::GetWindowDrawList(), titlePos, IM_COL32(200, 200, 200, 255), "MYCRAFT");
     ImGui::PopFont();
 
-    const char* splash = "Only in Mycraft!";
+    const char* splash = Tr(game.m_blockRegistry, "menu.splash");
     float splashAngle = -0.3f;
     ImVec2 splashCenter(titlePos.x + titleSize.x - fontSize * 2.0f, titlePos.y + titleSize.y - fontSize * 0.5f);
     DrawRotatedText(ImGui::GetWindowDrawList(), splashCenter, splash, splashAngle, IM_COL32(255, 255, 0, 255));
@@ -344,22 +349,22 @@ void ClientUI::DrawMainMenu([[maybe_unused]] Eng::Engine& engine, MyGame& game) 
     float buttonsStartY = blockStartY + titleSize.y + titleToButtonsSpace;
 
     ImGui::SetCursorScreenPos(ImVec2(startX, buttonsStartY));
-    if (DrawButton("Single Player", ImVec2(menuWidth, buttonHeight))) {
+    if (DrawButton(Tr(game.m_blockRegistry, "menu.single_player"), ImVec2(menuWidth, buttonHeight))) {
         game.RefreshWorldList();
         game.m_state = MyGame::GameState::WorldSelect;
     }
 
     ImGui::SetCursorScreenPos(ImVec2(startX, buttonsStartY + buttonHeight + buttonGap));
-    if (DrawButton("Multiplayer", ImVec2(menuWidth, buttonHeight))) {
+    if (DrawButton(Tr(game.m_blockRegistry, "menu.multiplayer"), ImVec2(menuWidth, buttonHeight))) {
         game.m_showMultiplayerDialog = true;
     }
 
     ImGui::SetCursorScreenPos(ImVec2(startX, buttonsStartY + (buttonHeight + buttonGap) * 2));
-    if (DrawButton("Options...", ImVec2(menuWidth * 0.48f, buttonHeight))) {
+    if (DrawButton(Tr(game.m_blockRegistry, "menu.options"), ImVec2(menuWidth * 0.48f, buttonHeight))) {
         game.m_menuOpen = true;
     }
     ImGui::SetCursorScreenPos(ImVec2(startX + menuWidth * 0.52f, buttonsStartY + (buttonHeight + buttonGap) * 2));
-    if (DrawButton("Quit Game", ImVec2(menuWidth * 0.48f, buttonHeight))) {
+    if (DrawButton(Tr(game.m_blockRegistry, "menu.quit"), ImVec2(menuWidth * 0.48f, buttonHeight))) {
         game.m_shouldQuit = true;
     }
 
@@ -390,26 +395,26 @@ void ClientUI::DrawMainMenu([[maybe_unused]] Eng::Engine& engine, MyGame& game) 
 
     // 多人弹窗
     if (game.m_showMultiplayerDialog)
-        ImGui::OpenPopup("Connect to Server");
+        ImGui::OpenPopup(Tr(game.m_blockRegistry, "connect.title"));
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Appearing,
                             ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(fontSize * 25.0f, 0), ImGuiCond_Appearing);
-    if (ImGui::BeginPopupModal("Connect to Server", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::InputText("Address", game.m_ipBuffer, sizeof(game.m_ipBuffer));
-        ImGui::InputInt("Port", &game.m_portInput);
+    if (ImGui::BeginPopupModal(Tr(game.m_blockRegistry, "connect.title"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::InputText(Tr(game.m_blockRegistry, "connect.address"), game.m_ipBuffer, sizeof(game.m_ipBuffer));
+        ImGui::InputInt(Tr(game.m_blockRegistry, "connect.port"), &game.m_portInput);
         ImGui::Spacing();
-        if (ImGui::Button("Connect", ImVec2(fontSize * 6.0f, buttonHeight))) {
+        if (ImGui::Button(Tr(game.m_blockRegistry, "connect.connect"), ImVec2(fontSize * 6.0f, buttonHeight))) {
             if (game.ConnectToServer(game.m_ipBuffer, (uint16_t)game.m_portInput)) {
                 game.EnterGame();
                 game.m_showMultiplayerDialog = false;
                 game.m_statusText.clear();
                 ImGui::CloseCurrentPopup();
             } else {
-                game.m_statusText = "Connection failed";
+                game.m_statusText = Tr(game.m_blockRegistry, "connect.failed");
             }
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(fontSize * 6.0f, buttonHeight))) {
+        if (ImGui::Button(Tr(game.m_blockRegistry, "connect.cancel"), ImVec2(fontSize * 6.0f, buttonHeight))) {
             game.m_showMultiplayerDialog = false;
             game.m_statusText.clear();
             ImGui::CloseCurrentPopup();
@@ -464,13 +469,17 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
                 ImGui::PushTextWrapPos(leftPanelWidth - spacing * 2.0f);
                 ImGui::TextColored(COLOR_ACCENT, "%s", it->displayName.c_str());
                 ImGui::Spacing();
-                ImGui::TextColored(ImVec4(0.8f, 0.8f, 0.8f, 1.0f), "Seed: %u", it->seed);
-                ImGui::TextColored(ImVec4(0.8f, 0.8f, 0.8f, 1.0f), "Last played: %s",
-                                   FormatTimeAgo(it->lastPlayedTime).c_str());
+                ImGui::TextColored(ImVec4(0.8f, 0.8f, 0.8f, 1.0f), "%s",
+                                   game.m_blockRegistry.LangF("world.seed", it->seed).c_str());
+                ImGui::TextColored(
+                    ImVec4(0.8f, 0.8f, 0.8f, 1.0f), "%s",
+                    game.m_blockRegistry
+                        .LangF("world.last_played", FormatTimeAgo(it->lastPlayedTime, game.m_blockRegistry))
+                        .c_str());
                 ImGui::PopTextWrapPos();
             }
         } else {
-            ImGui::TextDisabled("No world selected.");
+            ImGui::TextDisabled("%s", Tr(game.m_blockRegistry, "world.no_selection"));
         }
 
         // 启动失败原因：必须画在面板内部。
@@ -502,7 +511,7 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
 
         // 按钮 1: Play
         ImGui::BeginDisabled(!hasSelection);
-        if (DrawButton("Play", ImVec2(btnWidth, btnHeight))) {
+        if (DrawButton(Tr(game.m_blockRegistry, "world.play"), ImVec2(btnWidth, btnHeight))) {
             if (game.StartLocalServer(true, true, game.m_selectedWorldId)) {
                 game.EnterGame();
             }
@@ -510,7 +519,7 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
         ImGui::EndDisabled();
 
         // 按钮 2: Create a New World
-        if (DrawButton("Create a New World", ImVec2(btnWidth, btnHeight))) {
+        if (DrawButton(Tr(game.m_blockRegistry, "world.create"), ImVec2(btnWidth, btnHeight))) {
             game.m_showNewWorldDialog = true;
             game.m_newWorldNameBuffer[0] = '\0';
             game.m_newWorldSeedBuffer[0] = '\0';
@@ -518,14 +527,14 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
 
         // 按钮 3: Delete World
         ImGui::BeginDisabled(!hasSelection);
-        if (DrawButton("Delete World", ImVec2(btnWidth, btnHeight))) {
+        if (DrawButton(Tr(game.m_blockRegistry, "world.delete"), ImVec2(btnWidth, btnHeight))) {
             game.m_worldToDelete = game.m_selectedWorldId;
             game.m_showDeleteConfirmDialog = true;
         }
         ImGui::EndDisabled();
 
         // 按钮 4: Back to Menu
-        if (DrawButton("Back to Menu", ImVec2(btnWidth, btnHeight))) {
+        if (DrawButton(Tr(game.m_blockRegistry, "world.back"), ImVec2(btnWidth, btnHeight))) {
             game.m_state = MyGame::GameState::MainMenu;
             game.m_selectedWorldId.clear();
             game.m_statusText.clear();
@@ -544,7 +553,8 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
     {
         ImGui::SetCursorPos(ImVec2(spacing, spacing));
         ImGui::SetNextItemWidth(rightPanelWidth - spacing * 2.0f);
-        ImGui::InputTextWithHint("##Search", "Search worlds...", game.m_searchBuffer, sizeof(game.m_searchBuffer));
+        ImGui::InputTextWithHint("##Search", Tr(game.m_blockRegistry, "world.search"), game.m_searchBuffer,
+                                 sizeof(game.m_searchBuffer));
 
         ImGui::Separator();
         ImGui::Spacing();
@@ -598,8 +608,8 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
                 dl->AddText(ImVec2(textX, cardPos.y + fontSize * 0.8f), IM_COL32(255, 255, 255, 255),
                             meta.displayName.c_str());
 
-                std::string details =
-                    "Seed: " + std::to_string(meta.seed) + " | Last played: " + FormatTimeAgo(meta.lastPlayedTime);
+                std::string details = game.m_blockRegistry.LangF(
+                    "world.summary", meta.seed, FormatTimeAgo(meta.lastPlayedTime, game.m_blockRegistry));
                 dl->AddText(ImVec2(textX, cardPos.y + fontSize * 2.5f), IM_COL32(200, 200, 200, 255), details.c_str());
 
                 ImGui::Dummy(ImVec2(0, fontSize * 0.5f));
@@ -616,21 +626,21 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
     // 弹窗管理
     // =========================================================
     if (game.m_showNewWorldDialog)
-        ImGui::OpenPopup("New World");
+        ImGui::OpenPopup(Tr(game.m_blockRegistry, "world.create"));
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Appearing,
                             ImVec2(0.5f, 0.5f));
-    if (ImGui::BeginPopupModal("New World", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (ImGui::BeginPopupModal(Tr(game.m_blockRegistry, "world.create"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         // 加一点内边距，让界面不那么挤
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8, 8));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8, 12));
 
-        ImGui::Text("World Name:");
+        ImGui::TextUnformatted(Tr(game.m_blockRegistry, "world.name_label"));
         ImGui::SetNextItemWidth(fontSize * 20.0f);
         ImGui::InputText("##WorldName", game.m_newWorldNameBuffer, sizeof(game.m_newWorldNameBuffer));
 
         ImGui::Spacing();
 
-        ImGui::Text("Seed (leave blank for random):");
+        ImGui::TextUnformatted(Tr(game.m_blockRegistry, "world.seed_label"));
         ImGui::SetNextItemWidth(fontSize * 20.0f);
         ImGui::InputText("##WorldSeed", game.m_newWorldSeedBuffer, sizeof(game.m_newWorldSeedBuffer));
 
@@ -638,7 +648,7 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
         ImGui::Separator();
         ImGui::Spacing();
 
-        if (ImGui::Button("Create", ImVec2(fontSize * 8.0f, fontSize * 2.5f))) {
+        if (ImGui::Button(Tr(game.m_blockRegistry, "world.create_btn"), ImVec2(fontSize * 8.0f, fontSize * 2.5f))) {
             std::string newId =
                 game::server::WorldSave::CreateNewWorld(game.m_newWorldNameBuffer, game.m_newWorldSeedBuffer);
             if (!newId.empty()) {
@@ -648,11 +658,11 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
                 game.m_showNewWorldDialog = false;
                 ImGui::CloseCurrentPopup();
             } else {
-                game.m_statusText = "Failed to create world.";
+                game.m_statusText = Tr(game.m_blockRegistry, "world.failed_create");
             }
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(fontSize * 8.0f, fontSize * 2.5f))) {
+        if (ImGui::Button(Tr(game.m_blockRegistry, "world.cancel"), ImVec2(fontSize * 8.0f, fontSize * 2.5f))) {
             game.m_showNewWorldDialog = false;
             game.m_statusText.clear();
             ImGui::CloseCurrentPopup();
@@ -663,16 +673,16 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
     }
 
     if (game.m_showDeleteConfirmDialog) {
-        ImGui::OpenPopup("Delete World");
+        ImGui::OpenPopup(Tr(game.m_blockRegistry, "world.delete"));
     }
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Appearing,
                             ImVec2(0.5f, 0.5f));
-    if (ImGui::BeginPopupModal("Delete World", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextColored(COLOR_ERROR, "Are you sure you want to delete this world?");
-        ImGui::Text("This action cannot be undone!");
+    if (ImGui::BeginPopupModal(Tr(game.m_blockRegistry, "world.delete"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextColored(COLOR_ERROR, "%s", Tr(game.m_blockRegistry, "world.delete_confirm"));
+        ImGui::TextUnformatted(Tr(game.m_blockRegistry, "world.delete_warning"));
         ImGui::Spacing();
 
-        if (ImGui::Button("Delete", ImVec2(fontSize * 8.0f, fontSize * 2.5f))) {
+        if (ImGui::Button(Tr(game.m_blockRegistry, "world.delete_btn"), ImVec2(fontSize * 8.0f, fontSize * 2.5f))) {
             if (game::server::WorldSave::DeleteWorld(game.m_worldToDelete)) {
                 game.RefreshWorldList();
                 if (game.m_selectedWorldId == game.m_worldToDelete) {
@@ -680,14 +690,14 @@ void ClientUI::DrawWorldSelectMenu([[maybe_unused]] Eng::Engine& engine, MyGame&
                 }
                 game.m_statusText.clear();
             } else {
-                game.m_statusText = "Failed to delete world. Files may be locked.";
+                game.m_statusText = Tr(game.m_blockRegistry, "world.failed_delete");
             }
             game.m_showDeleteConfirmDialog = false;
             game.m_worldToDelete.clear();
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(fontSize * 8.0f, fontSize * 2.5f))) {
+        if (ImGui::Button(Tr(game.m_blockRegistry, "world.cancel"), ImVec2(fontSize * 8.0f, fontSize * 2.5f))) {
             game.m_showDeleteConfirmDialog = false;
             game.m_worldToDelete.clear();
             ImGui::CloseCurrentPopup();
@@ -742,7 +752,9 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
     // ==========================================
     ImGui::SetCursorPos(ImVec2(marginX, marginY));
 
-    const char* leftBtnText = (game.m_state == MyGame::GameState::Playing) ? "Save & Quit to Title" : "Back to Menu";
+    const char* leftBtnText = (game.m_state == MyGame::GameState::Playing)
+                                  ? Tr(game.m_blockRegistry, "options.save_quit")
+                                  : Tr(game.m_blockRegistry, "options.back_to_menu");
     float leftBtnWidth = ImGui::CalcTextSize(leftBtnText).x + padding * 2.0f;
     if (leftBtnWidth < fontSize * ITEM_WIDTH_RATIO)
         leftBtnWidth = fontSize * ITEM_WIDTH_RATIO;
@@ -754,19 +766,19 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
     }
 
     ImGui::SameLine();
-    float applyWidth = ImGui::CalcTextSize("Apply").x + padding * 2.0f;
+    float applyWidth = ImGui::CalcTextSize(Tr(game.m_blockRegistry, "options.apply")).x + padding * 2.0f;
     if (applyWidth < fontSize * MIN_BTN_WIDTH_RATIO)
         applyWidth = fontSize * MIN_BTN_WIDTH_RATIO;
-    if (ImGui::Button("Apply", ImVec2(applyWidth, buttonHeight))) {
+    if (ImGui::Button(Tr(game.m_blockRegistry, "options.apply"), ImVec2(applyWidth, buttonHeight))) {
         game.m_applyPending = true;
         game.SaveSettings(engine);
     }
 
     ImGui::SameLine();
-    float doneWidth = ImGui::CalcTextSize("Done").x + padding * 2.0f;
+    float doneWidth = ImGui::CalcTextSize(Tr(game.m_blockRegistry, "options.done")).x + padding * 2.0f;
     if (doneWidth < fontSize * MIN_BTN_WIDTH_RATIO)
         doneWidth = fontSize * MIN_BTN_WIDTH_RATIO;
-    if (ImGui::Button("Done", ImVec2(doneWidth, buttonHeight))) {
+    if (ImGui::Button(Tr(game.m_blockRegistry, "options.done"), ImVec2(doneWidth, buttonHeight))) {
         game.m_applyPending = true;
         game.m_menuOpen = false;
         game.SaveSettings(engine);
@@ -787,7 +799,7 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
                             ImVec2(ImGui::GetStyle().FramePadding.x, calculatedFramePaddingY));
         ImGui::SetNextItemWidth(searchWidth);
         static char searchBuf[128] = "";
-        ImGui::InputTextWithHint("##Search", "Search options...", searchBuf, sizeof(searchBuf));
+        ImGui::InputTextWithHint("##Search", Tr(game.m_blockRegistry, "options.search"), searchBuf, sizeof(searchBuf));
         ImGui::PopStyleVar();
         ImGui::SameLine();
     } else {
@@ -832,10 +844,11 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
                 game.m_settingsTab = tabId;
             ImGui::PopStyleColor();
         };
-        DrawTab("    Video", 0);
-        DrawTab("    Audio", 1);
-        DrawTab("    Controls", 2);
-        DrawTab("    About", 3);
+        DrawTab(Tr(game.m_blockRegistry, "options.video"), 0);
+        DrawTab(Tr(game.m_blockRegistry, "options.audio"), 1);
+        DrawTab(Tr(game.m_blockRegistry, "options.controls"), 2);
+        DrawTab(Tr(game.m_blockRegistry, "options.language"), 3);
+        DrawTab(Tr(game.m_blockRegistry, "options.about"), 4);
     }
     ImGui::EndChild();
 
@@ -849,6 +862,7 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
 
         // 获取内部可用宽度（剔除滚动条和 Padding）
         float innerAvailWidth = ImGui::GetContentRegionAvail().x;
+        const game::data::GameData& data = game.m_blockRegistry;
 
         // 比例分配：标签占 40%，控件占剩余空间（扣除间距），实现右侧严格对齐
         const float textOffset = innerAvailWidth * 0.40f;
@@ -857,17 +871,18 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
 
         if (game.m_settingsTab == 0) {
             ImGui::Spacing();
-            ImGui::Text("Render Distance");
+            ImGui::TextUnformatted(Tr(data, "options.video.render_distance"));
             ImGui::SameLine(textOffset);
             ImGui::SetNextItemWidth(controlWidth);
-            ImGui::SliderInt("##rd", &game.m_renderDistance, 2, 32, "%d chunks");
+            // 单位进标签，格式串只留 %d —— 翻译文本永远不当格式串
+            ImGui::SliderInt("##rd", &game.m_renderDistance, 2, 32, "%d");
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
 
-            ImGui::Checkbox("Enable LOD", &game.m_enableLod);
+            ImGui::Checkbox(Tr(data, "options.video.enable_lod"), &game.m_enableLod);
             ImGui::BeginDisabled(!game.m_enableLod);
-            ImGui::Text("LOD Render Distance");
+            ImGui::TextUnformatted(Tr(data, "options.video.lod_distance"));
             ImGui::SameLine(textOffset);
             ImGui::SetNextItemWidth(controlWidth);
             ImGui::InputInt("##lrd", &game.m_lodRenderDistance, 1, 10);
@@ -882,7 +897,7 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
             ImGui::Separator();
             ImGui::Spacing();
 
-            ImGui::Text("Fullscreen Mode");
+            ImGui::TextUnformatted(Tr(data, "options.video.fullscreen"));
             ImGui::SameLine(textOffset);
             bool fs = wcfg.fullscreen;
             if (ImGui::Checkbox("##fs", &fs)) {
@@ -896,7 +911,7 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
             ImGui::Separator();
             ImGui::Spacing();
 
-            ImGui::Text("Vertical Sync");
+            ImGui::TextUnformatted(Tr(data, "options.video.vsync"));
             ImGui::SameLine(textOffset);
             if (ImGui::Checkbox("##vsync", &wcfg.vsync))
                 game.m_applyPending = true;
@@ -904,7 +919,7 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
             ImGui::Separator();
             ImGui::Spacing();
 
-            ImGui::Text("Ambient Occlusion");
+            ImGui::TextUnformatted(Tr(data, "options.video.ambient_occlusion"));
             ImGui::SameLine(textOffset);
             bool ao = rcfg.m_aoStrength > 0.5f;
             if (ImGui::Checkbox("##ao", &ao))
@@ -913,22 +928,22 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
             ImGui::Separator();
             ImGui::Spacing();
 
-            ImGui::Text("Mipmap Levels");
+            ImGui::TextUnformatted(Tr(data, "options.video.mipmap_levels"));
             ImGui::SameLine(textOffset);
             ImGui::SetNextItemWidth(controlWidth);
             if (ImGui::SliderInt("##mipmap", &rcfg.mipmapLevels, 0, 4, "%d")) {
             }
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("0 = OFF\n1~4 = 生成 Mipmap 层级\n(需要重新加载世界生效)");
+                ImGui::SetTooltip("%s", Tr(data, "options.video.mipmap_tooltip"));
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
 
-            ImGui::Text("Anisotropic Filtering");
+            ImGui::TextUnformatted(Tr(data, "options.video.anisotropic"));
             ImGui::SameLine(textOffset);
             ImGui::Checkbox("##aniso", &rcfg.enableAnisotropic);
             if (rcfg.enableAnisotropic) {
-                ImGui::Text("Aniso Level");
+                ImGui::TextUnformatted(Tr(data, "options.video.aniso_level"));
                 ImGui::SameLine(textOffset);
                 ImGui::SetNextItemWidth(controlWidth);
                 const char* anisoItems[] = {"1x", "2x", "4x", "8x", "16x"};
@@ -949,13 +964,13 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
 
             ImGui::Spacing();
             ImGui::PushTextWrapPos(textWrapWidth);
-            ImGui::TextColored(COLOR_WARNING, "Note: Texture settings require restarting the world to take effect.");
+            ImGui::TextColored(COLOR_WARNING, "%s", Tr(data, "options.video.texture_restart_note"));
             ImGui::PopTextWrapPos();
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
 
-            ImGui::Text("Field of View");
+            ImGui::TextUnformatted(Tr(data, "options.video.fov"));
             ImGui::SameLine(textOffset);
             ImGui::SetNextItemWidth(controlWidth);
             ImGui::SliderFloat("##fov", &rcfg.fov, 30.0f, 120.0f, "%.0f");
@@ -963,10 +978,10 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
             ImGui::Separator();
             ImGui::Spacing();
 
-            const char* apiDesc = "选择渲染使用的图形API。除非有特殊需求需要更改，否则请维持此设置为默认不变！";
+            const char* apiDesc = Tr(data, "options.video.api_desc_default");
             ImVec4 descColor = ImVec4(0.8f, 0.8f, 0.8f, 1.0f);
             if (ecfg.apitype == Eng::tool::RenderAPItype::VULKAN) {
-                apiDesc = "实验性设置。在部分系统上使用可能会降低性能或导致不稳定。";
+                apiDesc = Tr(data, "options.video.api_desc_vulkan");
                 descColor = COLOR_WARNING;
             }
             ImGui::PushTextWrapPos(textWrapWidth);
@@ -974,35 +989,40 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
             ImGui::PopTextWrapPos();
             ImGui::Spacing();
 
-            ImGui::Text("图形 API");
+            ImGui::TextUnformatted(Tr(data, "options.video.api"));
             ImGui::SameLine(textOffset);
             ImGui::SetNextItemWidth(controlWidth);
             int currentApi = static_cast<int>(ecfg.apitype);
-            const char* apiItems[] = {"默认", "优先使用 OpenGL", "优先使用 Vulkan"};
+            const char* apiItems[] = {
+                Tr(data, "options.video.api_default"),
+                Tr(data, "options.video.api_opengl"),
+                Tr(data, "options.video.api_vulkan"),
+            };
             if (ImGui::Combo("##api", &currentApi, apiItems, IM_ARRAYSIZE(apiItems))) {
                 wcfg.apitype = static_cast<Eng::tool::RenderAPItype>(currentApi);
                 engine.GetConfig().window.apitype = wcfg.apitype;
                 game.m_apiChanged = true;
             }
             if (game.m_apiChanged)
-                ImGui::TextColored(COLOR_ERROR, "需要重启游戏以应用新的图形 API！");
+                ImGui::TextColored(COLOR_ERROR, "%s", Tr(data, "options.video.api_restart"));
             ImGui::Dummy(ImVec2(0, fontSize * 2.0f));
         } else if (game.m_settingsTab == 1) {
             ImGui::Spacing();
-            ImGui::TextDisabled("Audio settings coming soon...");
+            ImGui::TextDisabled("%s", Tr(data, "options.audio.coming_soon"));
         } else if (game.m_settingsTab == 2) {
             ImGui::Spacing();
 
-            std::string autoLabel = "Auto";
-            if (game.m_activeInputMode == MyGame::InputMode::Touch) {
-                autoLabel += " (Touch)";
-            } else {
-                autoLabel += " (Keyboard & Mouse)";
-            }
+            // "自动" 后面挂当前生效的模式：括号里的词也来自语言表
+            std::string autoLabel(Tr(data, "options.controls.auto"));
+            autoLabel += " (";
+            autoLabel += (game.m_activeInputMode == MyGame::InputMode::Touch) ? Tr(data, "options.controls.touch")
+                                                                              : Tr(data, "options.controls.keyboard");
+            autoLabel += ")";
 
-            const char* modes[] = {autoLabel.c_str(), "Keyboard & Mouse", "Touch"};
+            const char* modes[] = {autoLabel.c_str(), Tr(data, "options.controls.keyboard"),
+                                   Tr(data, "options.controls.touch")};
             int currentMode = static_cast<int>(game.m_inputMode);
-            ImGui::Text("Input Preference");
+            ImGui::TextUnformatted(Tr(data, "options.controls.input_pref"));
             ImGui::SameLine(textOffset);
             ImGui::SetNextItemWidth(controlWidth);
             if (ImGui::Combo("##inputmode", &currentMode, modes, IM_ARRAYSIZE(modes))) {
@@ -1020,13 +1040,13 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
                 (game.m_inputMode == MyGame::InputMode::Touch) ||
                 (game.m_inputMode == MyGame::InputMode::Auto && game.m_activeInputMode == MyGame::InputMode::Touch);
             if (showTouchSettings) {
-                ImGui::Text("Touch Sensitivity");
+                ImGui::TextUnformatted(Tr(data, "options.controls.touch_sensitivity"));
                 ImGui::SameLine(textOffset);
                 ImGui::SetNextItemWidth(controlWidth);
                 ImGui::SliderFloat("##touchsens", &game.m_touchSensitivity, 0.05f, 0.50f, "%.2f");
 
                 ImGui::Spacing();
-                ImGui::Text("Touch Deadzone");
+                ImGui::TextUnformatted(Tr(data, "options.controls.touch_deadzone"));
                 ImGui::SameLine(textOffset);
                 ImGui::SetNextItemWidth(controlWidth);
                 ImGui::SliderFloat("##touchdeadzone", &game.m_touchDeadzone, 0.0f, 20.0f, "%.0f px");
@@ -1035,12 +1055,12 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
                 ImGui::Separator();
                 ImGui::Spacing();
 
-                if (ImGui::Button("Edit Touch Layout", ImVec2(controlWidth, buttonHeight))) {
+                if (ImGui::Button(Tr(data, "options.controls.edit_layout"), ImVec2(controlWidth, buttonHeight))) {
                     game.m_isEditingLayout = true;
                     game.m_menuOpen = false;
                 }
             } else {
-                ImGui::TextDisabled("Touch settings are hidden in Keyboard & Mouse mode.");
+                ImGui::TextDisabled("%s", Tr(data, "options.controls.touch_hidden"));
             }
             ImGui::Dummy(ImVec2(0, fontSize * 2.0f));
         } else if (game.m_settingsTab == 3) {
@@ -1048,11 +1068,11 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
             ImGui::TextColored(COLOR_ACCENT, "Mycraft Engine v" MYCRAFT_VERSION);
             ImGui::Separator();
             ImGui::Spacing();
-            ImGui::Text("GitHub Repository:");
+            ImGui::Text("%s", Tr(data, "options.about.repository"));
             ImGui::SameLine();
             ImGui::TextLinkOpenURL("yigeputong/mycraft", "https://github.com/yigeputong/mycraft");
             ImGui::Spacing();
-            ImGui::Text("Special Thanks & Open Source Credits:");
+            ImGui::Text("%s", Tr(data, "options.about.credits"));
             ImGui::Spacing();
 
             auto LinkItem = [](const char* name, const char* repo, const char* url) {
@@ -1075,7 +1095,7 @@ void ClientUI::DrawSettingsMenu(Eng::Engine& engine, MyGame& game) {
             LinkItem("libiconv", "GNU libiconv", "https://savannah.gnu.org/projects/libiconv/");
             LinkItem("vcpkg (C++ Package Manager)", "microsoft/vcpkg", "https://github.com/microsoft/vcpkg");
             ImGui::Spacing();
-            ImGui::TextColored(COLOR_TEXT_MUTED, "And all the open-source contributors who made this possible!");
+            ImGui::TextColored(COLOR_TEXT_MUTED, "%s", Tr(data, "options.about.footer"));
             ImGui::Dummy(ImVec2(0, fontSize * 2.0f));
         }
     }
@@ -1134,10 +1154,14 @@ void ClientUI::DrawHUD([[maybe_unused]] Eng::Engine& engine, MyGame& game) {
     float startX = (io.DisplaySize.x - totalW) * 0.5f;
     float y = io.DisplaySize.y - SLOT - safeBottom - fontSize * 1.5f;
 
-    BlockId dirtId = game.m_blockRegistry.Get("mycraft:dirt").id;
-    BlockId grassId = game.m_blockRegistry.Get("mycraft:grass_block").id;
-    BlockId sandId = game.m_blockRegistry.Get("mycraft:sand").id;
-    BlockId stoneId = game.m_blockRegistry.Get("mycraft:stone").id;
+    const game::data::ItemId dirtItem =
+        game.m_blockRegistry.GetItemForBlock(game.m_blockRegistry.Get("mycraft:dirt").id);
+    const game::data::ItemId grassItem =
+        game.m_blockRegistry.GetItemForBlock(game.m_blockRegistry.Get("mycraft:grass_block").id);
+    const game::data::ItemId sandItem =
+        game.m_blockRegistry.GetItemForBlock(game.m_blockRegistry.Get("mycraft:sand").id);
+    const game::data::ItemId stoneItem =
+        game.m_blockRegistry.GetItemForBlock(game.m_blockRegistry.Get("mycraft:stone").id);
 
     // DrawHUD 没有 ImGui::Begin 包裹，
     // 不能调用 InvisibleButton 等需要窗口上下文的 API。
@@ -1188,21 +1212,22 @@ void ClientUI::DrawHUD([[maybe_unused]] Eng::Engine& engine, MyGame& game) {
             continue;
 
         ImU32 itemColor = IM_COL32(150, 150, 150, 255);
-        if (slot.type == dirtId)
+        if (slot.type == dirtItem)
             itemColor = IM_COL32(110, 75, 50, 255);
-        else if (slot.type == grassId)
+        else if (slot.type == grassItem)
             itemColor = IM_COL32(88, 160, 70, 255);
-        else if (slot.type == sandId)
+        else if (slot.type == sandItem)
             itemColor = IM_COL32(220, 210, 160, 255);
-        else if (slot.type == stoneId)
+        else if (slot.type == stoneItem)
             itemColor = IM_COL32(128, 128, 128, 255);
 
-        float inset = SLOT * 0.15f;
+        const float inset = SLOT * 0.15f;
         dl->AddRectFilled(ImVec2(p0.x + inset, p0.y + inset), ImVec2(p1.x - inset, p1.y - inset), itemColor);
 
-        const char* name = game.m_blockRegistry.Get(slot.type).displayName.c_str();
-        char firstLetter[2] = {name[0], '\0'};
-        ImVec2 textSize = ImGui::CalcTextSize(firstLetter);
+        // 显示名走物品表：缺 display_name 时它会自动落到 i18n 键，再落到 path
+        const std::string itemName = game.m_blockRegistry.DisplayNameForItem(slot.type);
+        const char firstLetter[2] = {itemName.empty() ? '?' : itemName[0], '\0'};
+        const ImVec2 textSize = ImGui::CalcTextSize(firstLetter);
         dl->AddText(ImVec2(p0.x + SLOT * 0.5f - textSize.x * 0.5f, p0.y + SLOT * 0.5f - textSize.y * 0.5f),
                     IM_COL32(255, 255, 255, 255), firstLetter);
 
@@ -1332,22 +1357,33 @@ void ClientUI::DrawInventory([[maybe_unused]] Eng::Engine& engine, MyGame& game)
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.12f, 0.12f, 0.14f, 0.98f));
     ImGui::PushStyleColor(ImGuiCol_Border, COLOR_ACCENT);
 
-    if (ImGui::Begin("Inventory", nullptr,
+    // 标题随语言变，但 ### 后面的 ID 固定，窗口身份不跟着语言漂
+    const std::string inventoryTitle = std::string(Tr(game.m_blockRegistry, "inventory.title")) + "###inventory";
+    if (ImGui::Begin(inventoryTitle.c_str(), nullptr,
                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
                          ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
         const float SLOT_SIZE = 50.0f;
         const float GAP = 4.0f;
         ImDrawList* dl = ImGui::GetWindowDrawList();
 
-        // 物品颜色映射
-        auto GetItemColor = [&](BlockId type) {
-            if (type == game.m_blockRegistry.Get("mycraft:dirt").id)
+        // 物品颜色映射（按物品 id，不是方块 id）
+        const game::data::ItemId dirtyItem =
+            game.m_blockRegistry.GetItemForBlock(game.m_blockRegistry.Get("mycraft:dirt").id);
+        const game::data::ItemId grassBlockItem =
+            game.m_blockRegistry.GetItemForBlock(game.m_blockRegistry.Get("mycraft:grass_block").id);
+        const game::data::ItemId sandBlockItem =
+            game.m_blockRegistry.GetItemForBlock(game.m_blockRegistry.Get("mycraft:sand").id);
+        const game::data::ItemId stoneBlockItem =
+            game.m_blockRegistry.GetItemForBlock(game.m_blockRegistry.Get("mycraft:stone").id);
+
+        auto GetItemColor = [&](game::data::ItemId type) {
+            if (type == dirtyItem)
                 return IM_COL32(110, 75, 50, 255);
-            if (type == game.m_blockRegistry.Get("mycraft:grass_block").id)
+            if (type == grassBlockItem)
                 return IM_COL32(88, 160, 70, 255);
-            if (type == game.m_blockRegistry.Get("mycraft:sand").id)
+            if (type == sandBlockItem)
                 return IM_COL32(220, 210, 160, 255);
-            if (type == game.m_blockRegistry.Get("mycraft:stone").id)
+            if (type == stoneBlockItem)
                 return IM_COL32(128, 128, 128, 255);
             return IM_COL32(150, 150, 150, 255);
         };
@@ -1377,8 +1413,8 @@ void ClientUI::DrawInventory([[maybe_unused]] Eng::Engine& engine, MyGame& game)
                 } else if (inv.isEmpty()) {
                     inv = held;
                     held = {};
-                } else if (inv.type == held.type && inv.count < 64) {
-                    int move = std::min(64 - inv.count, held.count);
+                } else if (inv.type == held.type && inv.count < inv.getMaxStackSize()) {
+                    const int move = std::min(inv.getMaxStackSize() - inv.count, held.count);
                     inv.count += move;
                     held.count -= move;
                     if (held.count <= 0)
@@ -1402,7 +1438,7 @@ void ClientUI::DrawInventory([[maybe_unused]] Eng::Engine& engine, MyGame& game)
                     held.count -= half;
                     if (held.count <= 0)
                         held = {};
-                } else if (inv.type == held.type && inv.count < 64) {
+                } else if (inv.type == held.type && inv.count < inv.getMaxStackSize()) {
                     inv.count++;
                     held.count--;
                     if (held.count <= 0)
@@ -1430,7 +1466,7 @@ void ClientUI::DrawInventory([[maybe_unused]] Eng::Engine& engine, MyGame& game)
         };
 
         // 1. 绘制主背包 27 格 (索引 9~35)
-        ImGui::TextDisabled("Main Inventory");
+        ImGui::TextDisabled("%s", Tr(game.m_blockRegistry, "inventory.main"));
 
         // ★ 增加右上角的关闭按钮
         ImGui::SameLine();
@@ -1471,7 +1507,7 @@ void ClientUI::DrawInventory([[maybe_unused]] Eng::Engine& engine, MyGame& game)
         ImGui::Spacing();
 
         // 2. 绘制快捷栏 9 格 (索引 0~8)
-        ImGui::TextDisabled("Hotbar");
+        ImGui::TextDisabled("%s", Tr(game.m_blockRegistry, "inventory.hotbar"));
         ImGui::Spacing();
         for (int col = 0; col < 9; ++col) {
             DrawSlot(col);
@@ -1723,13 +1759,13 @@ void ClientUI::ProcessTouchInputAndDrawOverlay(Eng::Engine& engine, MyGame& game
                                             IM_COL32(255, 255, 255, 150), 4.0f, 0, 2.0f);
 
         ImGui::SetCursorScreenPos(ImVec2(panelPos.x + 10.0f, panelPos.y + 8.0f));
-        ImGui::TextColored(COLOR_WARNING, "Touch Layout Edit Mode");
+        ImGui::TextColored(COLOR_WARNING, "%s", Tr(game.m_blockRegistry, "touch_layout.title"));
 
         ImGui::SetCursorScreenPos(ImVec2(panelPos.x + 10.0f, panelPos.y + 30.0f));
-        ImGui::TextUnformatted("Drag buttons to reposition.");
+        ImGui::TextUnformatted(Tr(game.m_blockRegistry, "touch_layout.hint"));
 
         ImGui::SetCursorScreenPos(ImVec2(panelPos.x + 10.0f, panelPos.y + 55.0f));
-        if (ImGui::Button("Done & Save", ImVec2(kEditPanelWidth - 20.0f, 35.0f))) {
+        if (ImGui::Button(Tr(game.m_blockRegistry, "touch_layout.done"), ImVec2(kEditPanelWidth - 20.0f, 35.0f))) {
             game.m_isEditingLayout = false;
             game.m_menuOpen = true;  // 退出编辑模式后，重新打开设置菜单
             game.SaveSettings(engine);

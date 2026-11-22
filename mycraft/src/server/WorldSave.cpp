@@ -12,6 +12,7 @@
 
 #include "game/core/BlockTypes.h"
 #include "game/data/GameData.h"
+#include "game/data/ItemTypes.h"
 
 using json = nlohmann::json;
 
@@ -212,7 +213,7 @@ bool WorldSave::LoadLevel(WorldMetadata& outMeta, glm::vec3& outSpawn) {
 
 void WorldSave::SaveLevel(const WorldMetadata& meta, const glm::vec3& spawn) {
     json j;
-    j["version"] = 2;
+    j["version"] = kWorldSaveVersion;
     j["name"] = meta.displayName;
     j["seed"] = meta.seed;
     j["lastPlayed"] = meta.lastPlayedTime;
@@ -249,6 +250,28 @@ constexpr const char* kLegacyBlockNames[] = {
     "mycraft:dandelion",    // 14
     "mycraft:torch",        // 15
 };
+
+// 把背包里的一条记录解析成物品 id。
+// 新格式是 { "item": "mycraft:stone" }；旧格式是 { "id": 1 }（v0.4.0 的方块数字 id）。
+// 解析不出来返回 NO_ITEM，由调用方计入 dropped。
+data::ItemId ResolveItemIdFromJson(const json& value, const game::data::GameData& data, size_t& legacyCount) {
+    if (value.is_string()) {
+        const data::ItemDefinition* def = data.FindItem(value.get<std::string>());
+        return def ? def->id : data::NO_ITEM;
+    }
+
+    if (value.is_number_integer() || value.is_number_unsigned()) {
+        ++legacyCount;
+        const auto legacyId = value.get<unsigned int>();
+        if (legacyId >= std::size(kLegacyBlockNames))
+            return data::NO_ITEM;
+        // 旧数字是方块 id：先还原成方块名，再找同名物品（方块物品与方块同 resource location）
+        const data::ItemDefinition* def = data.FindItem(std::string{kLegacyBlockNames[legacyId]});
+        return def ? def->id : data::NO_ITEM;
+    }
+
+    return data::NO_ITEM;
+}
 
 }  // namespace
 
@@ -335,6 +358,11 @@ void WorldSave::SaveChanges(const std::vector<BlockChange>& changes, const game:
 bool WorldSave::LoadPlayer(const std::string& name, glm::vec3& pos, float& yaw, float& pitch,
                            std::array<ItemStack, 36>& inventory, const game::data::GameData& data) {
     std::string path = Eng::tool::GetWritablePath(PlayerPath(SanitizeName(name)));
+    // 首次进入一个世界时玩家档本来就不存在，这属于正常路径而不是错误，
+    // 因此先静默判断存在性，避免 ReadFileToMemory 打出 ERROR。
+    if (!FileExists(path))
+        return false;
+
     auto raw = Eng::tool::ReadFileToMemory(path);
     if (raw.empty())
         return false;
@@ -345,28 +373,54 @@ bool WorldSave::LoadPlayer(const std::string& name, glm::vec3& pos, float& yaw, 
         yaw = j.value("yaw", 0.0f);
         pitch = j.value("pitch", 0.0f);
 
+        const int version = j.value("version", 1);
+
         inventory.fill({});
+        size_t legacyCount = 0;
+        size_t droppedCount = 0;
+
         if (j.contains("inventory") && j["inventory"].is_array()) {
             const auto count = std::min<size_t>(36, j["inventory"].size());
             for (size_t i = 0; i < count; ++i) {
-                const auto& item = j["inventory"][i];
-                if (item.is_null() || !item.contains("id"))
+                const auto& entry = j["inventory"][i];
+                if (!entry.is_object())
                     continue;
 
-                const json& id = item["id"];
-                BlockId resolved = UNKNOWN_ID;
-                if (id.is_string()) {
-                    resolved = data.Get(id.get<std::string>()).id;
-                } else if (id.is_number_integer() || id.is_number_unsigned()) {
-                    const auto legacyId = id.get<unsigned int>();
-                    if (legacyId < std::size(kLegacyBlockNames)) {
-                        resolved = data.Get(std::string{kLegacyBlockNames[legacyId]}).id;
-                    }
+                const bool hasItem = entry.contains("item");
+                const bool hasLegacyId = entry.contains("id");
+                if (!hasItem && !hasLegacyId)
+                    continue;
+
+                const data::ItemId resolved =
+                    ResolveItemIdFromJson(hasItem ? entry["item"] : entry["id"], data, legacyCount);
+                if (resolved == data::NO_ITEM) {
+                    ++droppedCount;
+                    continue;
                 }
 
-                inventory[i].type = resolved;
-                inventory[i].count = item.value("count", 0);
+                ItemStack stack;
+                stack.type = resolved;
+                stack.count = entry.value("count", 0);
+                // 堆叠上限没进存档，读回时按当前物品表重灌，顺手把 count 夹到上限内
+                RefreshItemStackComponents(data, stack);
+                if (stack.isEmpty())
+                    continue;
+
+                inventory[i] = stack;
             }
+        }
+
+        if (version < kWorldSaveVersion) {
+            stLogInfo("[WorldSave] player \"" << name << "\" loaded from save format v" << version << " (current v"
+                                              << kWorldSaveVersion << ")");
+        }
+        if (legacyCount > 0) {
+            stLogWarning("[WorldSave] migrated " << legacyCount << " legacy numeric item stacks for player \"" << name
+                                                 << "\"");
+        }
+        if (droppedCount > 0) {
+            stLogWarning("[WorldSave] dropped " << droppedCount << " item stacks for player \"" << name
+                                                << "\" whose item no longer exists");
         }
         return true;
     } catch (...) {
@@ -380,6 +434,7 @@ void WorldSave::SavePlayer(const std::string& name, const glm::vec3& pos, float 
     SDL_CreateDirectory(playersDir.c_str());
 
     json j;
+    j["version"] = kWorldSaveVersion;
     j["x"] = pos.x;
     j["y"] = pos.y;
     j["z"] = pos.z;
@@ -392,12 +447,12 @@ void WorldSave::SavePlayer(const std::string& name, const glm::vec3& pos, float 
             jInv.push_back(nullptr);
             continue;
         }
-        const auto& def = data.Get(item.type);
-        if (def.id == UNKNOWN_ID) {
+        const auto& def = data.GetItem(item.type);
+        if (def.id == data::NO_ITEM) {
             jInv.push_back(nullptr);
             continue;
         }
-        jInv.push_back({{"id", def.location.toString()}, {"count", item.count}});
+        jInv.push_back({{"item", def.location.toString()}, {"count", item.count}});
     }
     j["inventory"] = jInv;
 

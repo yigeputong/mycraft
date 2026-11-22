@@ -8,6 +8,7 @@
 #include <shared_mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "Engine/tool/Log.h"
@@ -22,6 +23,7 @@
 #include "game/core/Physics.h"
 #include "game/core/World.h"
 #include "game/core/ecs/System.h"
+#include "game/data/ItemTypes.h"
 #include "game/server/Components.h"
 #include "game/server/ServerEntity.h"
 #include "game/server/WorldGenerator.h"
@@ -61,6 +63,11 @@ private:
     std::unordered_map<uint32_t, game::core::ecs::EntityId> m_netToEcsMap;
     std::unordered_map<game::core::ecs::EntityId, uint32_t> m_ecsToNetMap;
     uint32_t m_nextNetEntityId = 1;
+
+    // 协议版本不符的连接：已发 ServerDisconnect，之后不再处理它的任何消息。
+    // 引擎的 IServerTransport 没有 Kick 接口，所以"断开"只能靠客户端收到通知后自己关连接，
+    // 服务端这边负责的是"不再理会它"。只在网络回调线程读写，无需加锁。
+    std::unordered_set<int> m_rejectedClients;
 
     static constexpr float REACH_DISTANCE = 5.0f;
 
@@ -120,7 +127,7 @@ private:
     game::core::ecs::EntityId CreateNetworkEntity(uint32_t& outNetId);
     ServerEntity* GetEntityByNetId(uint32_t netId);
 
-    void SpawnItemDrop(const glm::vec3& pos, BlockId id);
+    void SpawnItemDrop(const glm::vec3& pos, game::data::ItemId id);
     void TickEntities(float dt);
 
     // ==================== 性能指标 ====================
@@ -142,8 +149,9 @@ private:
 
     // ==================== 交互 ====================
     void HandleDig(ServerEntity& playerEntity);
-    void HandlePlace(ServerEntity& playerEntity, BlockId id);
-    void AddToInventory(ServerEntity& playerEntity, BlockId id, int count);
+    void HandlePlace(ServerEntity& playerEntity, game::data::ItemId itemType);
+    void AddToInventory(ServerEntity& playerEntity, game::data::ItemId id, int count);
+    void RejectClient(int clientId, const std::string& reason);
 
     // ==================== 广播 ====================
     void BroadcastWorldState();

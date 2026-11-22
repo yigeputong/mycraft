@@ -1,12 +1,13 @@
 #pragma once
 
-#include "Engine/service/IRenderService.h"
-#include "Engine/tool/Log.h"
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <cstddef>
+
+#include "Engine/service/IRenderService.h"
+#include "Engine/tool/Log.h"
 
 namespace Eng::service {
 
@@ -35,30 +36,31 @@ public:
     ShaderPtr LoadShader(const rhi::ShaderCreateInfo& info);
 
     /**
-     * @brief 根据着色器名读取 .spv、填充 ShaderCreateInfo。
+     * @brief 根据着色器名与后端偏好的语言，填充 ShaderCreateInfo。
      * @details 内部流程：
-     *          1. 按后端拼路径 assets/shaders/build/<name>/vert.{vk,gl}.spv
+     *          1. 问一次 `m_rhi->PreferredShaderLanguage()` 决定取哪种产物
+     *             - SpirV：按后端取 assets/shaders/build/<name>/vert.gl.spv 或 vert.vk.spv
+     *             - Glsl ：读 assets/shaders/src/<name>.vert（源码，运行期文本编译），
+     *                      并在 #version 之后注入 `#define USE_OPENGL 1`
      *          2. 调 ReadFile 读入（带 weak_ptr 去重）
-     *          3. pipelineType → GraphicsPipelineState::FromLegacy
-     *          4. pushConstantSize 直接透传
-     * @return 完整可用的 ShaderCreateInfo。读取失败时 vertSpirv / fragSpirv 为
-     *         Empty()，IsValid() 会返回 false。
+     *          3. vertexLayout / pipelineState / pushConstantSize 原样透传
+     * @param vertexLayout 顶点布局。空布局表示该管线不读顶点输入。
+     * @return 完整可用的 ShaderCreateInfo。读取失败时对应模块为 Empty()，
+     *         IsValid() 会返回 false。
      */
-    rhi::ShaderCreateInfo MakeShaderCreateInfo(
-        const std::string& name,
-        rhi::GraphicsPipelineState pipelineState = rhi::GraphicsPipelineState::PresetOpaque(),
-        rhi::VertexLayout vertexLayout = rhi::VertexLayout::Standard,
-        uint32_t          pushConstantSize = 0);
+    rhi::ShaderCreateInfo MakeShaderCreateInfo(const std::string& name, const rhi::VertexLayoutDesc& vertexLayout,
+                                               rhi::GraphicsPipelineState pipelineState = {},
+                                               uint32_t pushConstantSize = 0);
+
 private:
     IRenderService* m_rhi = nullptr;
     std::unique_ptr<tool::Log> m_logger = std::make_unique<tool::Log>();
 
     std::unordered_map<std::string, TexturePtr> m_textureCache;
-    std::unordered_map<std::string, ShaderPtr>  m_shaderCache;
+    std::unordered_map<std::string, ShaderPtr> m_shaderCache;
 
     // ★ 文件读取去重缓存：weak_ptr 让外部持有者决定生命周期
-    std::unordered_map<std::string,
-                       std::weak_ptr<const std::vector<std::byte>>> m_fileReadCache;
+    std::unordered_map<std::string, std::weak_ptr<const std::vector<std::byte>>> m_fileReadCache;
 };
 
-} // namespace Eng::service
+}  // namespace Eng::service

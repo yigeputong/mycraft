@@ -1,6 +1,7 @@
 #include "game/Game.h"
 
 #include <Engine/tool/FileTool.h>
+#include <SDL3/SDL_locale.h>
 #include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_timer.h>
 #include <algorithm>
@@ -41,7 +42,7 @@ namespace game {
 namespace {
 void AppendPlayerBox(glm::vec3 c, glm::vec3 size, const glm::vec4& top, const glm::vec4& bottom, const glm::vec4& right,
                      const glm::vec4& left, const glm::vec4& front, const glm::vec4& back,
-                     std::vector<Eng::service::Vertex>& vertices, std::vector<uint32_t>& indices) {
+                     std::vector<client::TerrainVertex>& vertices, std::vector<uint32_t>& indices) {
     const float x0 = c.x - size.x * 0.5f, x1 = c.x + size.x * 0.5f;
     const float y0 = c.y - size.y * 0.5f, y1 = c.y + size.y * 0.5f;
     const float z0 = c.z - size.z * 0.5f, z1 = c.z + size.z * 0.5f;
@@ -61,7 +62,7 @@ void AppendPlayerBox(glm::vec3 c, glm::vec3 size, const glm::vec4& top, const gl
         glm::vec4 uvRect = faceUVs[f];
 
         for (int k = 0; k < 4; ++k) {
-            Eng::service::Vertex v;
+            client::TerrainVertex v;
             v.position = corners[faces[f][k]];
             v.normal = normals[f];
             float u = uvRect.x + fuv[k][0] * uvRect.z;
@@ -123,6 +124,27 @@ static constexpr ActionDesc kGameActions[] = {
     {"HotbarSlot6", {KeyCode::Num7}, "快捷栏 7"}, {"HotbarSlot7", {KeyCode::Num8}, "快捷栏 8"},
     {"HotbarSlot8", {KeyCode::Num9}, "快捷栏 9"},
 };
+
+// "zh" + "CN" → "zh_cn"：和 assets/lang/<code>.json 的文件名保持同一套写法
+std::string NormalizeLocaleCode(const char* language, const char* country) {
+    if (language == nullptr || *language == '\0')
+        return {};
+
+    auto toLower = [](std::string& text) {
+        for (char& ch : text)
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    };
+
+    std::string code(language);
+    toLower(code);
+    if (country != nullptr && *country != '\0') {
+        std::string region(country);
+        toLower(region);
+        code += '_';
+        code += region;
+    }
+    return code;
+}
 }  // namespace
 
 // ============================================================
@@ -171,6 +193,8 @@ void MyGame::OnStart(Eng::Engine& engine) {
                                                    << m_blockRegistry.Hash() << std::dec);
         }
     }
+
+    ApplyLanguageSetting();
 
     try {
         if (!SetupWindow(engine))
@@ -303,8 +327,22 @@ bool MyGame::OnUpdate(Eng::Engine& /*engine*/, float deltaTime) {
     }
 
     std::vector<uint8_t> data;
-    while (m_client->Receive(data)) {
+    while (m_client && m_client->Receive(data)) {
         HandleServerMessage(data);
+    }
+
+    // 服务端拒绝了这次连接：必须等收包循环退出再动 m_client，
+    // 否则 while 条件里的指针会在循环中途被 reset。
+    if (m_serverDisconnected) {
+        m_serverDisconnected = false;
+        if (m_client) {
+            m_client->Disconnect();
+            m_client.reset();
+        }
+        ReturnToMainMenu();
+        // ReturnToMainMenu 会清空状态文本，所以放在它之后写
+        m_statusText = m_disconnectReason;
+        return m_shouldQuit;
     }
 
     // HandleServerMessage 可能会创建新实体导致 vector 扩容，必须重新获取 player
@@ -433,10 +471,10 @@ void MyGame::OnRender(Eng::Engine& engine) {
         if (!m_playerMesh.vbo)
             m_playerMesh = BuildPlayerMesh();
         for (auto& [id, ps] : m_otherPlayers) {
-            Eng::service::rhi::PerObjectData data;
+            game::client::EntityInstanceData data;
             data.model = glm::translate(glm::mat4(1.0f), ps.position);
             data.model = glm::rotate(data.model, ps.yaw, glm::vec3(0, 1, 0));
-            m_sceneRenderer->SubmitMesh(m_playerMesh, m_entityShader, m_playerTexture, data);
+            m_sceneRenderer->SubmitMesh(m_playerMesh, m_entityShader, m_playerTexture, game::client::AsBytes(data));
         }
 
         game::client::RenderContext renderCtx;
@@ -444,8 +482,12 @@ void MyGame::OnRender(Eng::Engine& engine) {
         renderCtx.renderer = m_sceneRenderer.get();
         renderCtx.entityShader = m_entityShader;
         renderCtx.atlasTexture = m_atlasTexture;
-        renderCtx.getItemMeshFunc = [this](BlockId id) -> const Eng::client::RenderMesh& {
-            return GetOrCreateItemMesh(id);
+        renderCtx.getItemMeshFunc = [this](game::data::ItemId itemId) -> const Eng::client::RenderMesh& {
+            // 物品 → 方块：网格只认方块外观。纯物品（木棍）暂时没有网格，返回空哨兵。
+            const game::BlockId block = m_blockRegistry.GetItem(itemId).placeBlock;
+            if (block == game::UNKNOWN_ID || block == game::AIR_ID)
+                return m_emptyItemMesh;
+            return GetOrCreateItemMesh(block);
         };
 
         m_renderSystem.Render(m_entityManager, renderCtx);
@@ -477,17 +519,23 @@ void MyGame::OnRender(Eng::Engine& engine) {
         glm::mat4 handModel = glm::inverse(view) * handLocalModel;
 
         if (m_handShader) {
-            m_sceneRenderer->SubmitMesh(m_handMesh, m_handShader, m_playerTexture, {.model = handModel});
+            const game::client::EntityInstanceData handData{.model = handModel};
+            m_sceneRenderer->SubmitMesh(m_handMesh, m_handShader, m_playerTexture, game::client::AsBytes(handData));
 
             auto& curSlot = m_inventory[m_hotbarIndex];
             if (!curSlot.isEmpty()) {
-                const auto& itemMesh = GetOrCreateItemMesh(curSlot.type);
-                if (itemMesh.vbo) {
-                    glm::mat4 itemLocalModel = handLocalModel;
-                    itemLocalModel = glm::translate(itemLocalModel, glm::vec3(0.0f, 0.2f, -0.5f));
-                    itemLocalModel = glm::scale(itemLocalModel, glm::vec3(0.5f));
-                    glm::mat4 itemModel = glm::inverse(view) * itemLocalModel;
-                    m_sceneRenderer->SubmitMesh(itemMesh, m_handShader, m_atlasTexture, {.model = itemModel});
+                const game::BlockId heldBlock = m_blockRegistry.GetItem(curSlot.type).placeBlock;
+                if (heldBlock != game::UNKNOWN_ID && heldBlock != game::AIR_ID) {
+                    const auto& itemMesh = GetOrCreateItemMesh(heldBlock);
+                    if (itemMesh.vbo) {
+                        glm::mat4 itemLocalModel = handLocalModel;
+                        itemLocalModel = glm::translate(itemLocalModel, glm::vec3(0.0f, 0.2f, -0.5f));
+                        itemLocalModel = glm::scale(itemLocalModel, glm::vec3(0.5f));
+                        const glm::mat4 itemModel = glm::inverse(view) * itemLocalModel;
+                        const game::client::EntityInstanceData itemData{.model = itemModel};
+                        m_sceneRenderer->SubmitMesh(itemMesh, m_handShader, m_atlasTexture,
+                                                    game::client::AsBytes(itemData));
+                    }
                 }
             }
         }
@@ -820,7 +868,9 @@ bool MyGame::SetupRenderer(Eng::Engine& engine) {
     }
 
     try {
-        m_sceneRenderer = std::make_unique<Eng::client::SceneRenderer>(renderer, m_assetManager);
+        // 顶点布局与水面管线由业务层提供：引擎只按描述建管线，不认识字段名。
+        m_sceneRenderer = std::make_unique<Eng::client::SceneRenderer>(
+            renderer, m_assetManager, game::client::MakeTerrainVertexLayout(), game::client::TransparentPipeline());
     } catch (const std::exception& e) {
         logError(logger, "[Game] SceneRenderer init failed: " << e.what());
         return false;
@@ -879,16 +929,21 @@ bool MyGame::SetupRenderer(Eng::Engine& engine) {
 }
 
 void MyGame::SetupShaders() {
-    m_cubeShader = m_assetManager->LoadShader(m_assetManager->MakeShaderCreateInfo("mesh"));
-    m_lodShader = m_assetManager->LoadShader(m_assetManager->MakeShaderCreateInfo("lod"));
-    m_skyShader = m_assetManager->LoadShader(m_assetManager->MakeShaderCreateInfo(
-        "sky", Eng::service::rhi::GraphicsPipelineState::PresetSkybox(), Eng::service::rhi::VertexLayout::Skybox));
+    // 业务层负责"顶点长什么样"：布局只在这里构造一次，之后引擎只认字节。
+    const Eng::service::rhi::VertexLayoutDesc terrainLayout = game::client::MakeTerrainVertexLayout();
+
+    m_cubeShader = m_assetManager->LoadShader(m_assetManager->MakeShaderCreateInfo("mesh", terrainLayout));
+
+    m_lodShader = m_assetManager->LoadShader(m_assetManager->MakeShaderCreateInfo("lod", terrainLayout));
+
+    m_skyShader = m_assetManager->LoadShader(
+        m_assetManager->MakeShaderCreateInfo("sky", terrainLayout, game::client::SkyboxPipeline()));
+
     m_entityShader = m_assetManager->LoadShader(m_assetManager->MakeShaderCreateInfo(
-        "entity", Eng::service::rhi::GraphicsPipelineState::PresetOpaque(), Eng::service::rhi::VertexLayout::Standard,
-        sizeof(Eng::service::rhi::PerObjectData)));
+        "entity", terrainLayout, game::client::OpaquePipeline(), sizeof(game::client::EntityInstanceData)));
+
     m_handShader = m_assetManager->LoadShader(m_assetManager->MakeShaderCreateInfo(
-        "entity", Eng::service::rhi::GraphicsPipelineState::PresetHand(), Eng::service::rhi::VertexLayout::Standard,
-        sizeof(Eng::service::rhi::PerObjectData)));
+        "entity", terrainLayout, game::client::HandPipeline(), sizeof(game::client::EntityInstanceData)));
 
     if (!m_cubeShader || !m_skyShader || !m_lodShader || !m_entityShader || !m_handShader) {
         std::string err = "核心着色器加载失败！请检查 assets/shaders/build/ 目录。";
@@ -928,6 +983,9 @@ void MyGame::LoadSettings(Eng::Engine& engine) {
         auto& rcfg = engine.GetConfig().render;
         if (j.contains("renderDistance"))
             m_renderDistance = j["renderDistance"];
+        if (j.contains("language"))
+            // 缺省就是跟随系统：老配置文件没有这个字段，也应该走 auto
+            m_language = j.value("language", std::string{"auto"});
         if (j.contains("fov"))
             rcfg.fov = j["fov"];
         if (j.contains("aoStrength"))
@@ -1015,6 +1073,7 @@ void MyGame::SaveSettings(Eng::Engine& engine) {
     j["mipmapLevels"] = rcfg.mipmapLevels;
     j["enableAnisotropic"] = rcfg.enableAnisotropic;
     j["maxAnisotropy"] = rcfg.maxAnisotropy;
+    j["language"] = m_language;
 
     json jInput;
     SaveInputBindings(jInput);
@@ -1149,6 +1208,8 @@ bool MyGame::StartLocalServer(bool useMemory, bool createClient, const std::stri
             m_client = std::make_unique<Eng::tool::NetworkClientTransport>();
             m_client->Connect("127.0.0.1", 25565);
         }
+        // 连接一建立就上报版本：服务端不认版本会在第一包就拒绝。
+        SendClientHello();
     }
 
     m_statusText.clear();
@@ -1163,8 +1224,23 @@ bool MyGame::ConnectToServer(const std::string& host, uint16_t port) {
         m_client.reset();
         return false;
     }
+    SendClientHello();
     logInfo(logger, "[Game] Connected to " << host << ":" << port);
     return true;
+}
+
+void MyGame::SendClientHello() {
+    if (!m_client)
+        return;
+
+    Eng::tool::MessageWriter w;
+    w.Write(static_cast<uint8_t>(game::net::MessageType::ClientHello));
+    w.Write<uint16_t>(game::net::PROTOCOL_VERSION);
+    const auto nameLen = static_cast<uint8_t>(std::min<size_t>(m_playerName.size(), 32));
+    w.Write<uint8_t>(nameLen);
+    for (size_t i = 0; i < nameLen; ++i)
+        w.Write<uint8_t>(static_cast<uint8_t>(m_playerName[i]));
+    m_client->Send(w.GetBuffer());
 }
 
 // ============================================================
@@ -1332,9 +1408,9 @@ bool MyGame::GetInput(float dt) {
     auto& curSlot = m_inventory[m_hotbarIndex];
 
     if (curSlot.isEmpty()) {
-        netInput.placeBlock = AIR_ID;
+        netInput.placeItem = game::data::NO_ITEM;
     } else {
-        netInput.placeBlock = curSlot.type;
+        netInput.placeItem = curSlot.type;
         if (netInput.place) {
             curSlot.count--;
             if (curSlot.count <= 0)
@@ -1350,7 +1426,7 @@ bool MyGame::GetInput(float dt) {
     w.Write(static_cast<uint8_t>(netInput.jump ? 1 : 0));
     w.Write(static_cast<uint8_t>(netInput.dig ? 1 : 0));
     w.Write(static_cast<uint8_t>(netInput.place ? 1 : 0));
-    w.Write<uint16_t>(netInput.placeBlock);
+    w.Write<uint16_t>(netInput.placeItem);
     w.Write(static_cast<uint8_t>(netInput.fly ? 1 : 0));
     m_client->Send(w.GetBuffer());
 
@@ -1584,7 +1660,7 @@ void MyGame::HandleServerMessage(const std::vector<uint8_t>& data) {
         case game::net::MessageType::EntitySpawn: {
             uint32_t id = r.Read<uint32_t>();
             glm::vec3 pos = r.ReadVec3();
-            BlockId bt = r.Read<uint16_t>();
+            const game::data::ItemId itemId = static_cast<game::data::ItemId>(r.Read<uint16_t>());
 
             auto e = m_entityManager.CreateEntity();
             auto* entity = m_entityManager.GetEntity(e);
@@ -1592,8 +1668,7 @@ void MyGame::HandleServerMessage(const std::vector<uint8_t>& data) {
             entity->transform.position = pos;
             entity->netInterp =
                 game::core::ecs::NetInterpolationComponent{.prevPos = pos, .targetPos = pos, .interpT = 1.0f};
-            entity->item = game::core::ecs::ItemComponent{.itemType = bt, .count = 1, .pickupDelay = 0.5f};
-            entity->renderable = game::client::RenderableComponent{.blockType = bt};
+            entity->item = game::core::ecs::ItemComponent{.itemType = itemId, .count = 1, .pickupDelay = 0.5f};
 
             m_netToEcsMap[id] = e;
             break;
@@ -1687,11 +1762,24 @@ void MyGame::HandleServerMessage(const std::vector<uint8_t>& data) {
         case game::net::MessageType::InventoryUpdate: {
             m_inventoryStateId = r.Read<int32_t>();
             for (int i = 0; i < 36; ++i) {
-                m_inventory[i].type = r.Read<uint16_t>();
+                m_inventory[i].type = static_cast<game::data::ItemId>(r.Read<uint16_t>());
                 m_inventory[i].count = r.Read<int32_t>();
+                // 堆叠上限不进网络包，收到后按本地物品表重灌
+                game::RefreshItemStackComponents(m_blockRegistry, m_inventory[i]);
             }
-            m_heldItemStack.type = r.Read<uint16_t>();
+            m_heldItemStack.type = static_cast<game::data::ItemId>(r.Read<uint16_t>());
             m_heldItemStack.count = r.Read<int32_t>();
+            game::RefreshItemStackComponents(m_blockRegistry, m_heldItemStack);
+            break;
+        }
+
+        case game::net::MessageType::ServerDisconnect: {
+            const uint8_t len = r.Read<uint8_t>();
+            auto bytes = r.ReadBytes(len);
+            std::string reason(bytes.begin(), bytes.end());
+            logError(logger, "[Game] Server closed the connection: " << reason);
+            m_disconnectReason = reason.empty() ? "Disconnected from server." : reason;
+            m_serverDisconnected = true;
             break;
         }
 
@@ -1746,13 +1834,19 @@ bool MyGame::AABBCollides(const glm::vec3& pos) const {
 // ============================================================
 // 背包
 // ============================================================
-void MyGame::AddToInventory(BlockId id, int count) {
-    if (id == AIR_ID || count <= 0)
+void MyGame::AddToInventory(game::data::ItemId id, int count) {
+    if (id == game::data::NO_ITEM || count <= 0)
         return;
 
+    const auto& def = m_blockRegistry.GetItem(id);
+    if (def.id == game::data::NO_ITEM || def.maxStackSize <= 0)
+        return;
+
+    const int maxStack = def.maxStackSize;
+
     for (int i = 0; i < 9; ++i) {
-        if (m_inventory[i].type == id && m_inventory[i].count < 64) {
-            int move = std::min(64 - m_inventory[i].count, count);
+        if (m_inventory[i].type == id && m_inventory[i].count < maxStack) {
+            const int move = std::min(maxStack - m_inventory[i].count, count);
             m_inventory[i].count += move;
             count -= move;
             if (count <= 0)
@@ -1761,15 +1855,13 @@ void MyGame::AddToInventory(BlockId id, int count) {
     }
     for (int i = 0; i < 9; ++i) {
         if (m_inventory[i].isEmpty()) {
-            m_inventory[i].type = id;
-            m_inventory[i].count = count;
+            m_inventory[i] = game::MakeItemStack(m_blockRegistry, id, count);
             return;
         }
     }
-
     for (int i = 9; i < 36; ++i) {
-        if (m_inventory[i].type == id && m_inventory[i].count < 64) {
-            int move = std::min(64 - m_inventory[i].count, count);
+        if (m_inventory[i].type == id && m_inventory[i].count < maxStack) {
+            const int move = std::min(maxStack - m_inventory[i].count, count);
             m_inventory[i].count += move;
             count -= move;
             if (count <= 0)
@@ -1778,8 +1870,7 @@ void MyGame::AddToInventory(BlockId id, int count) {
     }
     for (int i = 9; i < 36; ++i) {
         if (m_inventory[i].isEmpty()) {
-            m_inventory[i].type = id;
-            m_inventory[i].count = count;
+            m_inventory[i] = game::MakeItemStack(m_blockRegistry, id, count);
             return;
         }
     }
@@ -1801,7 +1892,7 @@ Eng::client::RenderMesh MyGame::BuildItemCubeMesh(BlockId id) {
     game::client::RawMeshData data = client::MeshBuilderUtils::BuildItemMeshData(m_blockRegistry, id);
     Eng::client::RenderMesh mesh;
     if (!data.vertices.empty()) {
-        mesh.vbo = renderer->CreateBuffer({.size = data.vertices.size() * sizeof(Eng::service::Vertex),
+        mesh.vbo = renderer->CreateBuffer({.size = data.vertices.size() * sizeof(client::TerrainVertex),
                                            .usage = Eng::service::rhi::BufferUsage::Vertex});
         renderer->UpdateBuffer(mesh.vbo, 0, std::as_bytes(std::span(data.vertices)));
         mesh.ibo = renderer->CreateBuffer(
@@ -1815,7 +1906,7 @@ Eng::client::RenderMesh MyGame::BuildItemCubeMesh(BlockId id) {
 }
 
 Eng::client::RenderMesh MyGame::BuildPlayerMesh() {
-    std::vector<Eng::service::Vertex> vertices;
+    std::vector<client::TerrainVertex> vertices;
     std::vector<uint32_t> indices;
 
     static const glm::vec4 h_top(8, 0, 8, 8), h_bot(16, 0, 8, 8), h_right(0, 8, 8, 8), h_left(16, 8, 8, 8),
@@ -1842,7 +1933,7 @@ Eng::client::RenderMesh MyGame::BuildPlayerMesh() {
 
     Eng::client::RenderMesh mesh;
     mesh.vbo = renderer->CreateBuffer(
-        {.size = vertices.size() * sizeof(Eng::service::Vertex), .usage = Eng::service::rhi::BufferUsage::Vertex});
+        {.size = vertices.size() * sizeof(client::TerrainVertex), .usage = Eng::service::rhi::BufferUsage::Vertex});
     renderer->UpdateBuffer(mesh.vbo, 0, std::as_bytes(std::span(vertices)));
     mesh.ibo = renderer->CreateBuffer(
         {.size = indices.size() * sizeof(uint32_t), .usage = Eng::service::rhi::BufferUsage::Index});
@@ -1854,7 +1945,7 @@ Eng::client::RenderMesh MyGame::BuildPlayerMesh() {
 }
 
 Eng::client::RenderMesh MyGame::BuildHandMesh() {
-    std::vector<Eng::service::Vertex> vertices;
+    std::vector<client::TerrainVertex> vertices;
     std::vector<uint32_t> indices;
 
     static const glm::vec4 ra_top(44, 16, 4, 4), ra_bot(48, 16, 4, 4), ra_right(40, 20, 4, 12), ra_left(48, 20, 4, 12),
@@ -1864,7 +1955,7 @@ Eng::client::RenderMesh MyGame::BuildHandMesh() {
 
     Eng::client::RenderMesh mesh;
     mesh.vbo = renderer->CreateBuffer(
-        {.size = vertices.size() * sizeof(Eng::service::Vertex), .usage = Eng::service::rhi::BufferUsage::Vertex});
+        {.size = vertices.size() * sizeof(client::TerrainVertex), .usage = Eng::service::rhi::BufferUsage::Vertex});
     renderer->UpdateBuffer(mesh.vbo, 0, std::as_bytes(std::span(vertices)));
     mesh.ibo = renderer->CreateBuffer(
         {.size = indices.size() * sizeof(uint32_t), .usage = Eng::service::rhi::BufferUsage::Index});
@@ -1883,7 +1974,7 @@ Eng::client::RenderMesh MyGame::BuildSkyboxMesh() {
         -s, -s, s,  s,  -s, s, s,  -s, -s, s,  -s, -s, -s, -s, -s, -s, -s, s,  -s, -s, s,  s,  -s, s,  s,  s,  s,
         s,  s,  s,  -s, s,  s, -s, -s, s,  s,  -s, -s, -s, -s, -s, -s, s,  -s, -s, s,  -s, s,  s,  -s, s,  -s, -s,
     };
-    std::vector<Eng::service::Vertex> v(36);
+    std::vector<client::TerrainVertex> v(36);
     for (size_t i = 0; i < 36; ++i) {
         v[i].position = {verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2]};
         v[i].normal = {0, 0, 0};
@@ -1895,7 +1986,7 @@ Eng::client::RenderMesh MyGame::BuildSkyboxMesh() {
 
     Eng::client::RenderMesh mesh;
     mesh.vbo = renderer->CreateBuffer(
-        {.size = v.size() * sizeof(Eng::service::Vertex), .usage = Eng::service::rhi::BufferUsage::Vertex});
+        {.size = v.size() * sizeof(client::TerrainVertex), .usage = Eng::service::rhi::BufferUsage::Vertex});
     renderer->UpdateBuffer(mesh.vbo, 0, std::as_bytes(std::span(v)));
     mesh.vertexCount = static_cast<uint32_t>(v.size());
     mesh.indexed = false;
@@ -1951,7 +2042,6 @@ void MyGame::DrainMeshResults(size_t maxCount) {
         if (!e || !e->chunkData || !e->chunkData->data)
             return;
 
-        // ★ 当场计算区块的 AABB
         glm::vec3 aabbMin(static_cast<float>(cx * 16), 0.0f, static_cast<float>(cz * 16));
         glm::vec3 aabbMax(static_cast<float>((cx + 1) * 16), 256.0f, static_cast<float>((cz + 1) * 16));
 
@@ -1959,19 +2049,78 @@ void MyGame::DrainMeshResults(size_t maxCount) {
         bool hasWater = !r.waterVertices.empty() && !r.waterIndices.empty();
 
         if (hasOpaque) {
-            m_sceneRenderer->OnChunkMeshReady(r.chunkKey, std::move(r.vertices), std::move(r.indices), aabbMin,
-                                              aabbMax);
+            m_sceneRenderer->OnChunkMeshReady(r.chunkKey, game::client::ToVertexBytes(r.vertices), std::move(r.indices),
+                                              aabbMin, aabbMax);
         } else {
             m_sceneRenderer->OnChunkUnloaded(r.chunkKey);
         }
 
         if (hasWater) {
-            m_sceneRenderer->SubmitWaterChunk(r.chunkKey, std::move(r.waterVertices), std::move(r.waterIndices),
-                                              aabbMin, aabbMax);
+            m_sceneRenderer->SubmitWaterChunk(r.chunkKey, game::client::ToVertexBytes(r.waterVertices),
+                                              std::move(r.waterIndices), aabbMin, aabbMax);
         } else {
             m_sceneRenderer->RemoveWaterChunk(r.chunkKey);
         }
     });
+}
+
+std::string MyGame::DetectSystemLanguage() const {
+    int localeCount = 0;
+    SDL_Locale** locales = SDL_GetPreferredLocales(&localeCount);
+    if (locales == nullptr)
+        return {};
+
+    const auto& codes = m_blockRegistry.AvailableLanguages();
+    auto hasTable = [&codes](const std::string& code) {
+        return !code.empty() && std::find(codes.begin(), codes.end(), code) != codes.end();
+    };
+
+    std::string found;
+    // 系统给的是优先级列表：先试 "zh_cn"，再试 "zh"，第一个命中就用它
+    for (int i = 0; i < localeCount && locales[i] != nullptr; ++i) {
+        const SDL_Locale* locale = locales[i];
+        const std::string full = NormalizeLocaleCode(locale->language, locale->country);
+        if (hasTable(full)) {
+            found = full;
+            break;
+        }
+        const std::string bare = NormalizeLocaleCode(locale->language, nullptr);
+        if (hasTable(bare)) {
+            found = bare;
+            break;
+        }
+    }
+
+    SDL_free(locales);
+    return found;
+}
+
+void MyGame::ApplyLanguageSetting() {
+    if (m_language.empty())
+        m_language = "auto";
+
+    if (m_language == "auto") {
+        const std::string detected = DetectSystemLanguage();
+        if (!detected.empty() && m_blockRegistry.SetLanguage(detected)) {
+            logInfo(logger, "[Game] language follows system: " << detected);
+            return;
+        }
+        // 系统语言没有对应语言表：英文优先，再退回加载器挑的默认表
+        if (m_blockRegistry.SetLanguage("en_us")) {
+            logInfo(logger, "[Game] system language unsupported, falling back to en_us");
+            return;
+        }
+        logInfo(logger, "[Game] neither system language nor en_us is available, using " << m_blockRegistry.Language());
+        return;
+    }
+
+    if (!m_blockRegistry.SetLanguage(m_language)) {
+        logWarning(logger, "[Game] unknown language \"" << m_language << "\" in settings, following system instead");
+        m_language = "auto";
+        ApplyLanguageSetting();
+        return;
+    }
+    logInfo(logger, "[Game] language set to " << m_language);
 }
 
 }  // namespace game

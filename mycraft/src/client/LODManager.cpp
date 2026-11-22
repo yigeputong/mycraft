@@ -6,6 +6,7 @@
 
 #include "Engine/tool/Platform.h"
 
+#include "game/client/RenderTypes.h"
 #include "game/client/TextureArray.h"
 
 namespace game::client {
@@ -317,7 +318,7 @@ void LodManager::DrainResults(Eng::service::IRenderService* renderer) {
     if (!newData)
         return;
 
-    size_t needVboBytes = m_cpuVerts.size() * sizeof(Eng::service::Vertex);
+    size_t needVboBytes = m_cpuVerts.size() * sizeof(TerrainVertex);
     size_t needIboBytes = m_cpuIndices.size() * sizeof(uint32_t);
 
     bool needFullUpload = false;
@@ -346,7 +347,7 @@ void LodManager::DrainResults(Eng::service::IRenderService* renderer) {
         // 增量上传
         if (m_cpuVerts.size() > m_uploadedVertCount) {
             size_t newVerts = m_cpuVerts.size() - m_uploadedVertCount;
-            renderer->UpdateBuffer(m_lodVbo, m_uploadedVertCount * sizeof(Eng::service::Vertex),
+            renderer->UpdateBuffer(m_lodVbo, m_uploadedVertCount * sizeof(TerrainVertex),
                                    std::as_bytes(std::span(m_cpuVerts.data() + m_uploadedVertCount, newVerts)));
             m_uploadedVertCount = m_cpuVerts.size();
         }
@@ -453,7 +454,7 @@ void LodManager::Clear() {
 }
 
 void LodManager::BuildLodUnit(const game::server::TerrainGenerator& terrain, int level, int unitX, int unitZ,
-                              std::vector<Eng::service::Vertex>& outV, std::vector<uint32_t>& outI, glm::vec3& outMin,
+                              std::vector<TerrainVertex>& outV, std::vector<uint32_t>& outI, glm::vec3& outMin,
                               glm::vec3& outMax) const {
     int sampleStep = 1 << level;
     int chunkWidth = (kLodUnitSize * sampleStep) / 16;
@@ -632,11 +633,11 @@ void LodManager::BuildLodUnit(const game::server::TerrainGenerator& terrain, int
     };
 
     auto pushVertex = [&](const glm::vec3& p, const glm::vec3& n, const glm::vec2& uv, float ao, float layer) {
-        Eng::service::Vertex v;
+        TerrainVertex v;
         v.position = p;
         v.normal = n;
         v.uv = uv;
-        v.layer = layer;  // ★ 赋值 layer
+        v.layer = layer;
         v.ao = ao;
         v.light = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
         outV.push_back(v);
@@ -650,7 +651,7 @@ void LodManager::BuildLodUnit(const game::server::TerrainGenerator& terrain, int
             bool selfIsWater;
             int tile = cellTile(i, j, selfIsWater);
 
-            float layer = static_cast<float>(tile);  // ★ 核心：直接存层号
+            float layer = static_cast<float>(tile);
 
             float x0 = static_cast<float>(baseBlockX + i * sampleStep);
             float x1 = static_cast<float>(baseBlockX + (i + 1) * sampleStep);

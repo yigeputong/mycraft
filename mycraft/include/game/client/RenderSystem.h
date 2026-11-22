@@ -20,7 +20,8 @@ struct RenderContext {
     Eng::client::SceneRenderer* renderer = nullptr;
     Eng::service::ShaderPtr entityShader;
     Eng::service::TexturePtr atlasTexture;
-    std::function<const Eng::client::RenderMesh&(game::BlockId)> getItemMeshFunc;
+    // 传入物品 id；"这个物品长什么样"（place_block）由业务层解析，渲染系统不查表。
+    std::function<const Eng::client::RenderMesh&(game::data::ItemId)> getItemMeshFunc;
 };
 
 // ============================================================

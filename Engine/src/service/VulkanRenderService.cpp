@@ -102,6 +102,28 @@ vk::BlendOp TranslateBlendOp(rhi::BlendOp op) {
     }
     return vk::BlendOp::eAdd;
 }
+
+// 顶点属性的数据宽度由 rhi::VertexFormat 决定，引擎不再认识任何字段名。
+// 矩阵类型的每一行都是一个独立的 vk::Format（eR32G32B32Sfloat 等），
+// 行与行之间紧密排布（row * components * sizeof(float)），不是 std140 的 16 字节对齐。
+constexpr vk::Format ToVkFormat(rhi::VertexFormat format) {
+    switch (format) {
+        case rhi::VertexFormat::Float:
+            return vk::Format::eR32Sfloat;
+        case rhi::VertexFormat::Vec2:
+        case rhi::VertexFormat::Mat2x2:
+            return vk::Format::eR32G32Sfloat;
+        case rhi::VertexFormat::Vec3:
+        case rhi::VertexFormat::Mat3x3:
+            return vk::Format::eR32G32B32Sfloat;
+        case rhi::VertexFormat::Vec4:
+        case rhi::VertexFormat::Mat4x4:
+            return vk::Format::eR32G32B32A32Sfloat;
+        case rhi::VertexFormat::Mat1x1:
+            return vk::Format::eR32Sfloat;
+    }
+    return vk::Format::eR32G32B32Sfloat;
+}
 }  // namespace
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(vk::DebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
@@ -215,6 +237,14 @@ glm::mat4 VulkanRenderService::MakePerspectiveMatrix(float fovYRadians, float as
     glm::mat4 proj = glm::perspective(fovYRadians, aspect, nearZ, farZ);
     proj[1][1] *= -1.0f;  // 翻转 Y 轴以适配 Vulkan NDC
     return proj;
+}
+
+rhi::ShaderLanguage VulkanRenderService::PreferredShaderLanguage() const {
+    return rhi::ShaderLanguage::SpirV;
+}
+
+bool VulkanRenderService::SupportsShaderLanguage(rhi::ShaderLanguage language) const {
+    return language == rhi::ShaderLanguage::SpirV;
 }
 
 void VulkanRenderService::createInstance() {
@@ -555,13 +585,21 @@ void VulkanRenderService::createGlobalDescriptors() {
 // ==========================================
 ShaderHandle VulkanRenderService::CreateShaderInternal(const rhi::ShaderCreateInfo& info) {
     if (!info.IsValid()) {
-        logError(m_logger, "[Vulkan] CreateShaderInternal: empty SPIR-V.");
+        logError(m_logger, "[Vulkan] CreateShaderInternal: missing vertex or fragment module.");
+        return 0;
+    }
+    if (info.vert.language != rhi::ShaderLanguage::SpirV || info.frag.language != rhi::ShaderLanguage::SpirV) {
+        logError(m_logger, "[Vulkan] CreateShaderInternal: this backend consumes SPIR-V only.");
+        return 0;
+    }
+    if (!info.vertexLayout.IsValid()) {
+        logError(m_logger, "[Vulkan] CreateShaderInternal: invalid vertex layout.");
         return 0;
     }
 
     ShaderInternal internal;
-    internal.vertModule = createShaderModule(info.vertSpirv.Bytes());
-    internal.fragModule = createShaderModule(info.fragSpirv.Bytes());
+    internal.vertModule = createShaderModule(info.vert.bytes.Bytes());
+    internal.fragModule = createShaderModule(info.frag.bytes.Bytes());
 
     vk::PipelineLayoutCreateInfo layoutInfo{};
     std::array<vk::DescriptorSetLayout, 2> setLayouts = {*m_globalSetLayout, *m_textureSetLayout};
@@ -578,27 +616,46 @@ ShaderHandle VulkanRenderService::CreateShaderInternal(const rhi::ShaderCreateIn
     }
     internal.layout = vk::raii::PipelineLayout(m_device, layoutInfo);
 
-    vk::PipelineShaderStageCreateInfo shaderStages[] = {
-        {.stage = vk::ShaderStageFlagBits::eVertex, .module = *internal.vertModule, .pName = "main"},
-        {.stage = vk::ShaderStageFlagBits::eFragment, .module = *internal.fragModule, .pName = "main"}};
+    // entryPoint 由业务层决定（slang 的入口名不一定是 main），这里原样透传给驱动。
+    vk::PipelineShaderStageCreateInfo shaderStages[] = {{.stage = vk::ShaderStageFlagBits::eVertex,
+                                                         .module = *internal.vertModule,
+                                                         .pName = info.vert.entryPoint.c_str()},
+                                                        {.stage = vk::ShaderStageFlagBits::eFragment,
+                                                         .module = *internal.fragModule,
+                                                         .pName = info.frag.entryPoint.c_str()}};
 
-    vk::VertexInputBindingDescription bindingDesc{0, sizeof(Vertex), vk::VertexInputRate::eVertex};
+    // 顶点输入完全由布局描述生成：一个 binding，属性按 location 展开。
+    // 空布局（attributes 为空且 stride == 0）表示这个管线不读顶点输入，
+    // 对应全屏三角形用 gl_VertexIndex / vertexIndex 自己造顶点的那种 shader。
+    std::vector<vk::VertexInputBindingDescription> bindingDescs;
     std::vector<vk::VertexInputAttributeDescription> attrDescs;
-    if (info.vertexLayout == rhi::VertexLayout::Skybox) {
-        attrDescs = {{0, 0, vk::Format::eR32G32B32Sfloat, offsetof(Vertex, position)}};
-    } else {
-        attrDescs = {{0, 0, vk::Format::eR32G32B32Sfloat, offsetof(Vertex, position)},
-                     {1, 0, vk::Format::eR32G32B32Sfloat, offsetof(Vertex, normal)},
-                     {2, 0, vk::Format::eR32G32Sfloat, offsetof(Vertex, uv)},
-                     {3, 0, vk::Format::eR32Sfloat, offsetof(Vertex, layer)},
-                     {4, 0, vk::Format::eR32Sfloat, offsetof(Vertex, ao)},
-                     {5, 0, vk::Format::eR32G32B32A32Sfloat, offsetof(Vertex, light)}};
+    if (!info.vertexLayout.attributes.empty()) {
+        bindingDescs.push_back(
+            {.binding = 0, .stride = info.vertexLayout.stride, .inputRate = vk::VertexInputRate::eVertex});
+
+        // 单个 float 的字节数。全程用 uint32_t 参与乘法，
+        // 避免 row * components * sizeof(float) 先按 uint32_t 计算再隐式加宽成 size_t。
+        constexpr uint32_t elementBytes = static_cast<uint32_t>(sizeof(float));
+
+        for (const rhi::VertexAttribute& attr : info.vertexLayout.attributes) {
+            const uint32_t components = rhi::ComponentCount(attr.format);
+            const uint32_t locations = rhi::LocationCount(attr.format);
+            const vk::Format format = ToVkFormat(attr.format);
+            for (uint32_t row = 0; row < locations; ++row) {
+                // rhi 约定矩阵按行紧密排布：第 row 行紧接在第 row-1 行之后，
+                // 所以偏移是 row * components * sizeof(float)，而不是 std140 的 row * 16。
+                const uint32_t offset = attr.offset + row * components * elementBytes;
+                attrDescs.push_back(
+                    {.location = attr.location + row, .binding = 0, .format = format, .offset = offset});
+            }
+        }
     }
+
     vk::PipelineVertexInputStateCreateInfo vertexInput{};
-    vertexInput.vertexBindingDescriptionCount = 1;
-    vertexInput.pVertexBindingDescriptions = &bindingDesc;
+    vertexInput.vertexBindingDescriptionCount = static_cast<uint32_t>(bindingDescs.size());
+    vertexInput.pVertexBindingDescriptions = bindingDescs.empty() ? nullptr : bindingDescs.data();
     vertexInput.vertexAttributeDescriptionCount = static_cast<uint32_t>(attrDescs.size());
-    vertexInput.pVertexAttributeDescriptions = attrDescs.data();
+    vertexInput.pVertexAttributeDescriptions = attrDescs.empty() ? nullptr : attrDescs.data();
 
     vk::PipelineInputAssemblyStateCreateInfo inputAssembly{.topology = vk::PrimitiveTopology::eTriangleList,
                                                            .primitiveRestartEnable = VK_FALSE};
@@ -606,7 +663,8 @@ ShaderHandle VulkanRenderService::CreateShaderInternal(const rhi::ShaderCreateIn
     vk::PipelineViewportStateCreateInfo viewportState{
         .viewportCount = 1, .pViewports = nullptr, .scissorCount = 1, .pScissors = nullptr};
 
-    const auto state = info.pipelineState.value_or(rhi::GraphicsPipelineState::PresetOpaque());
+    // PresetOpaque 已随 rhi::Preset* 一起删除；默认构造即"不透明 + 深度测试开 + 背面剔除"。
+    const auto state = info.pipelineState.value_or(rhi::GraphicsPipelineState{});
 
     vk::PipelineRasterizationStateCreateInfo rasterizer{
         .depthClampEnable = VK_FALSE,
@@ -651,6 +709,8 @@ ShaderHandle VulkanRenderService::CreateShaderInternal(const rhi::ShaderCreateIn
     vk::PipelineDynamicStateCreateInfo dynamicState{.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size()),
                                                     .pDynamicStates = dynamicStates.data()};
 
+    // 动态渲染的颜色格式仍取 swapchain 格式：当前所有绘制都落在 swapchain 颜色附件上。
+    // info.colorFormat 留给离屏管线，等真正有 FBO 绘制时再按附件格式建第二份管线。
     vk::PipelineRenderingCreateInfo renderingInfo{.colorAttachmentCount = 1,
                                                   .pColorAttachmentFormats = &m_swapChainSurfaceFormat.format,
                                                   .depthAttachmentFormat = findDepthFormat()};

@@ -203,7 +203,10 @@ private:
     // ================================================================
     // 7. 物品与背包 (客户端预测缓存)
     // ================================================================
+    // 网格缓存仍以方块 id 为键：物品的"外观"就是它放置后变成的那个方块
     std::unordered_map<BlockId, Eng::client::RenderMesh> m_itemMeshCache;
+    // "这个物品没有可画的外观"（纯物品、未知物品）时返回它，调用方看到 vbo 为空即跳过
+    Eng::client::RenderMesh m_emptyItemMesh;
     std::unordered_map<uint32_t, game::core::ecs::EntityId> m_netToEcsMap;    // 网络实体 ID 映射
     std::unordered_map<uint64_t, game::core::ecs::EntityId> m_chunkToEcsMap;  // 区块坐标映射
 
@@ -217,6 +220,11 @@ private:
     int32_t m_inventoryStateId = 0;
     ItemStack m_heldItemStack{};
     bool m_inventoryOpen = false;
+
+    // 服务端拒绝了这次连接（协议版本不符等），在收包循环结束后统一处理
+    bool m_serverDisconnected = false;
+    std::string m_disconnectReason;
+    std::string m_playerName = "Player";
 
     // ================================================================
     // 8. UI 与调试统计面板
@@ -240,6 +248,9 @@ private:
 
     std::unique_ptr<Eng::tool::Log> logger = std::make_unique<Eng::tool::Log>();
     client::ClientUI m_ui;
+    // settings.json 里的语言意图："auto" 表示跟随系统，否则是语言代码（如 zh_cn）。
+    // 这里存的是意图而不是解析结果 —— 换了系统语言，下次启动就会跟着变。
+    std::string m_language = "auto";
 
     std::unique_ptr<game::client::LoadedModel> m_pigModel;
 
@@ -280,11 +291,17 @@ private:
     bool GetInput(float dt);
     void UpdateActiveInputMode();
     void ProcessTouchInput();
-    void AddToInventory(BlockId id, int count);
+    void AddToInventory(game::data::ItemId id, int count);
     BlockId GetBlockAt(int wx, int wy, int wz) const;
     bool IsSolidAt(int wx, int wy, int wz) const;
     bool AABBCollides(const glm::vec3& pos) const;
     void SendClickContainer(int16_t slot, uint8_t button, uint8_t mode);
+    // 连接建立后立刻上报协议版本与玩家名，服务端据此校验并加载个人存档
+    void SendClientHello();
+    // 把 m_language 落到 m_blockRegistry 上；"auto" 时先问系统偏好。
+    void ApplyLanguageSetting();
+    // 读 SDL 的 locale 偏好，返回本仓库真有语言表的那个代码；没有匹配返回空。
+    std::string DetectSystemLanguage() const;
 
     friend class client::ClientUI;
 };

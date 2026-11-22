@@ -20,6 +20,25 @@
 
 namespace game::server {
 
+namespace {
+
+// 掉落物初始散射方向，映射到 [-1, 1)。
+// 铁律 5 要求世界逻辑只用 xorshift32：这里不再用 std::mt19937。
+// 散射只是表现层扰动，不需要可复现的种子链，一个 thread_local 状态足够。
+constexpr uint32_t kDropScatterSeed = 0x9E3779B9u;
+constexpr float kInv65536 = 1.0f / 65536.0f;
+
+float NextDropScatter() {
+    thread_local uint32_t state = kDropScatterSeed;
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    // 取高 16 位，避免 xorshift 低位周期性带来的方向聚簇
+    return static_cast<float>(state >> 16) * kInv65536 * 2.0f - 1.0f;
+}
+
+}  // namespace
+
 // ============================================================
 // ECS 辅助方法
 // ============================================================
@@ -394,10 +413,13 @@ bool GameServer::Start(uint16_t port, const std::string& worldId, bool useMemory
             e->transform.position = m_spawnPos;
             e->serverPlayer = ServerPlayerComponent{};
             e->serverPlayer->clientId = netId;
-            e->serverPlayer->inventory[0].type = m_registry.Get("mycraft:grass_block").id;
-            e->serverPlayer->inventory[0].count = 64;
-            e->serverPlayer->inventory[1].type = m_registry.Get("mycraft:dirt").id;
-            e->serverPlayer->inventory[1].count = 64;
+
+            // 初始物资：方块 → 其对应物品。GetItemForBlock 在没有对应物品时返回 NO_ITEM，
+            // 那时 MakeItemStack 会给出一个空堆叠，相当于没有出生物资。
+            const game::data::ItemId grassItem = m_registry.GetItemForBlock(m_registry.Get("mycraft:grass_block").id);
+            const game::data::ItemId dirtItem = m_registry.GetItemForBlock(m_registry.Get("mycraft:dirt").id);
+            e->serverPlayer->inventory[0] = MakeItemStack(m_registry, grassItem, 64);
+            e->serverPlayer->inventory[1] = MakeItemStack(m_registry, dirtItem, 64);
         }
 
         // 2. 发送网络包 (无需加锁)
@@ -426,7 +448,7 @@ bool GameServer::Start(uint16_t port, const std::string& worldId, bool useMemory
                 w.Write(static_cast<uint8_t>(game::net::MessageType::EntitySpawn));
                 w.Write<uint32_t>(itemNetId);
                 w.WriteVec3(ent.transform.position);
-                w.Write<uint16_t>(ent.item->itemType);
+                w.Write<uint16_t>(static_cast<uint16_t>(ent.item->itemType));
                 m_server->SendTo(id, w.GetBuffer());
             }
         }
@@ -439,8 +461,9 @@ bool GameServer::Start(uint16_t port, const std::string& worldId, bool useMemory
     m_server->SetMessageCallback([this](int id, const std::vector<uint8_t>& data) { HandleMessage(id, data); });
 
     m_server->SetDisconnectCallback([this](int id) {
+        m_rejectedClients.erase(id);
         std::lock_guard<std::mutex> lock(m_worldMutex);
-        uint32_t netId = (uint32_t)id;
+        uint32_t netId = static_cast<uint32_t>(id);
         auto it = m_netToEcsMap.find(netId);
         if (it != m_netToEcsMap.end()) {
             auto* e = m_ecsWorld.GetEntity(it->second);
@@ -497,6 +520,9 @@ std::shared_ptr<Eng::tool::MemoryPipe> GameServer::GetMemoryPipe() const {
 void GameServer::HandleMessage(int clientId, const std::vector<uint8_t>& data) {
     if (data.empty())
         return;
+    if (m_rejectedClients.contains(clientId))
+        return;
+
     auto type = static_cast<game::net::MessageType>(data[0]);
     Eng::tool::MessageReader r(std::span<const uint8_t>(data).subspan(1));
 
@@ -508,7 +534,7 @@ void GameServer::HandleMessage(int clientId, const std::vector<uint8_t>& data) {
             in.jump = r.Read<uint8_t>() != 0;
             in.dig = r.Read<uint8_t>() != 0;
             in.place = r.Read<uint8_t>() != 0;
-            in.placeBlock = r.Read<uint16_t>();
+            in.placeItem = r.Read<uint16_t>();
             in.fly = r.Read<uint8_t>() != 0;
             ApplyPlayerInput(clientId, in);
             if (in.place)
@@ -522,18 +548,28 @@ void GameServer::HandleMessage(int clientId, const std::vector<uint8_t>& data) {
             break;
         }
         case game::net::MessageType::ClientHello: {
+            const uint16_t clientVersion = r.Read<uint16_t>();
+            if (clientVersion != game::net::PROTOCOL_VERSION) {
+                RejectClient(clientId, "protocol mismatch: client v" + std::to_string(clientVersion) + ", server v" +
+                                           std::to_string(game::net::PROTOCOL_VERSION) +
+                                           ". Rebuild both sides from the same commit.");
+                break;
+            }
+
             uint8_t nlen = r.Read<uint8_t>();
             if (nlen > 32)
                 nlen = 32;
             auto bytes = r.ReadBytes(nlen);
             std::string name(bytes.begin(), bytes.end());
+
             std::lock_guard<std::mutex> lock(m_worldMutex);
             auto* e = GetEntityByNetId((uint32_t)clientId);
             if (e && e->serverPlayer) {
                 e->serverPlayer->name = name;
                 glm::vec3 sp;
                 float sy = 0, spitch = 0;
-                if (m_save && m_save->LoadPlayer(name, sp, sy, spitch, e->serverPlayer->inventory, m_registry)) {
+                if (m_save && !name.empty() &&
+                    m_save->LoadPlayer(name, sp, sy, spitch, e->serverPlayer->inventory, m_registry)) {
                     e->transform.position = sp;
                     e->serverPlayer->yaw = sy;
                     e->serverPlayer->pitch = spitch;
@@ -568,7 +604,20 @@ void GameServer::ApplyPlayerInput(int clientId, const net::PlayerInput& in) {
     if (in.dig)
         HandleDig(*e);
     if (in.place)
-        HandlePlace(*e, in.placeBlock);
+        HandlePlace(*e, static_cast<game::data::ItemId>(in.placeItem));
+}
+
+void GameServer::RejectClient(int clientId, const std::string& reason) {
+    Eng::tool::MessageWriter w;
+    w.Write(static_cast<uint8_t>(game::net::MessageType::ServerDisconnect));
+    const auto len = static_cast<uint8_t>(std::min<size_t>(reason.size(), 255));
+    w.Write<uint8_t>(len);
+    for (size_t i = 0; i < len; ++i)
+        w.Write<uint8_t>(static_cast<uint8_t>(reason[i]));
+
+    m_server->SendTo(clientId, w.GetBuffer());
+    m_rejectedClients.insert(clientId);
+    stLogWarning("[Server] rejected client " << clientId << ": " << reason);
 }
 
 void GameServer::TickWorld(float dt) {
@@ -593,9 +642,10 @@ void GameServer::TickWorld(float dt) {
     }
 }
 
-void GameServer::SpawnItemDrop(const glm::vec3& pos, BlockId id) {
-    static thread_local std::mt19937 s_rng(std::random_device{}());
-    static thread_local std::uniform_real_distribution<float> s_dist(-1.0f, 1.0f);
+void GameServer::SpawnItemDrop(const glm::vec3& pos, game::data::ItemId id) {
+    if (id == game::data::NO_ITEM)
+        return;
+
     uint32_t netId = 0;
     auto eid = CreateNetworkEntity(netId);
     auto* e = m_ecsWorld.GetEntity(eid);
@@ -603,11 +653,11 @@ void GameServer::SpawnItemDrop(const glm::vec3& pos, BlockId id) {
         return;
 
     e->transform.position = pos;
-    e->velocity =
-        game::core::ecs::VelocityComponent{.moveDir = glm::normalize(glm::vec3(s_dist(s_rng), 0.0f, s_dist(s_rng))),
-                                           .speed = 2.0f,
-                                           .yVelocity = 2.5f,
-                                           .onGround = false};
+    e->velocity = game::core::ecs::VelocityComponent{
+        .moveDir = glm::normalize(glm::vec3(NextDropScatter(), 0.0f, NextDropScatter())),
+        .speed = 2.0f,
+        .yVelocity = 2.5f,
+        .onGround = false};
     e->aabb = game::core::ecs::AABBComponent{.halfExtents = glm::vec3(0.15f, 0.15f, 0.15f), .positionIsFeet = false};
     e->item =
         game::core::ecs::ItemComponent{.itemType = id, .count = 1, .pickupDelay = 0.5f, .bobTime = 0.0f, .age = 0.0f};
@@ -616,7 +666,7 @@ void GameServer::SpawnItemDrop(const glm::vec3& pos, BlockId id) {
     w.Write(static_cast<uint8_t>(game::net::MessageType::EntitySpawn));
     w.Write<uint32_t>(netId);
     w.WriteVec3(pos);
-    w.Write<uint16_t>(id);
+    w.Write<uint16_t>(static_cast<uint16_t>(id));
     m_server->Broadcast(w.GetBuffer());
 }
 
@@ -676,7 +726,7 @@ void GameServer::TickEntities(float dt) {
                         w.WriteU32BE(playerEnt.serverPlayer->clientId);
                         m_server->Broadcast(w.GetBuffer());
 
-                        AddToInventory(playerEnt, item.itemType, 1);
+                        AddToInventory(playerEnt, static_cast<game::data::ItemId>(item.itemType), 1);
                         playerEnt.serverPlayer->inventoryStateId++;
                         clientsToSync.push_back(playerEnt.serverPlayer->clientId);
                         toDestroy.push_back(e.id);
@@ -745,13 +795,22 @@ void GameServer::HandleDig(ServerEntity& playerEntity) {
     if (it != m_chunks.end())
         game::LightEngine::OnBlockChanged(m_registry, it->second, lx, hit.by, lz, oldBlock, AIR_ID);
 
-    SpawnItemDrop(glm::vec3(hit.bx + 0.5f, hit.by + 0.5f, hit.bz + 0.5f), oldBlock);
+    // 掉什么由方块 → 物品的映射决定：没有对应物品的方块（水）不掉东西。
+    const game::data::ItemId dropItem = m_registry.GetItemForBlock(oldBlock);
+    if (dropItem != game::data::NO_ITEM)
+        SpawnItemDrop(glm::vec3(hit.bx + 0.5f, hit.by + 0.5f, hit.bz + 0.5f), dropItem);
 }
 
-void GameServer::HandlePlace(ServerEntity& playerEntity, BlockId type) {
+void GameServer::HandlePlace(ServerEntity& playerEntity, game::data::ItemId itemType) {
     if (!playerEntity.active || !playerEntity.serverPlayer.has_value())
         return;
 
+    // 物品 → 方块。客户端只能提名物品，能不能放、放成什么，由这里说了算。
+    const auto& itemDef = m_registry.GetItem(itemType);
+    if (itemDef.id == game::data::NO_ITEM || itemDef.placeBlock == UNKNOWN_ID)
+        return;
+
+    const BlockId type = itemDef.placeBlock;
     if (m_registry.Get(type).id == UNKNOWN_ID)
         return;
 
@@ -759,7 +818,7 @@ void GameServer::HandlePlace(ServerEntity& playerEntity, BlockId type) {
 
     int slotIndex = -1;
     for (int i = 0; i < 36; ++i) {
-        if (p.inventory[i].type == type && p.inventory[i].count > 0) {
+        if (p.inventory[i].type == itemType && p.inventory[i].count > 0) {
             slotIndex = i;
             break;
         }
@@ -806,18 +865,23 @@ void GameServer::HandlePlace(ServerEntity& playerEntity, BlockId type) {
     p.inventoryStateId++;
 }
 
-void GameServer::AddToInventory(ServerEntity& playerEntity, BlockId id, int count) {
+void GameServer::AddToInventory(ServerEntity& playerEntity, game::data::ItemId id, int count) {
     if (!playerEntity.active || !playerEntity.serverPlayer.has_value())
         return;
 
-    if (id == AIR_ID || count <= 0)
+    if (id == game::data::NO_ITEM || count <= 0)
         return;
 
+    const auto& def = m_registry.GetItem(id);
+    if (def.id == game::data::NO_ITEM || def.maxStackSize <= 0)
+        return;
+
+    const int maxStack = def.maxStackSize;
     auto& inv = playerEntity.serverPlayer->inventory;
 
     for (int i = 0; i < 9; ++i) {
-        if (inv[i].type == id && inv[i].count < 64) {
-            int move = std::min(64 - inv[i].count, count);
+        if (inv[i].type == id && inv[i].count < maxStack) {
+            const int move = std::min(maxStack - inv[i].count, count);
             inv[i].count += move;
             count -= move;
             if (count <= 0)
@@ -826,14 +890,13 @@ void GameServer::AddToInventory(ServerEntity& playerEntity, BlockId id, int coun
     }
     for (int i = 0; i < 9; ++i) {
         if (inv[i].isEmpty()) {
-            inv[i].type = id;
-            inv[i].count = count;
+            inv[i] = MakeItemStack(m_registry, id, count);
             return;
         }
     }
     for (int i = 9; i < 36; ++i) {
-        if (inv[i].type == id && inv[i].count < 64) {
-            int move = std::min(64 - inv[i].count, count);
+        if (inv[i].type == id && inv[i].count < maxStack) {
+            const int move = std::min(maxStack - inv[i].count, count);
             inv[i].count += move;
             count -= move;
             if (count <= 0)
@@ -842,8 +905,7 @@ void GameServer::AddToInventory(ServerEntity& playerEntity, BlockId id, int coun
     }
     for (int i = 9; i < 36; ++i) {
         if (inv[i].isEmpty()) {
-            inv[i].type = id;
-            inv[i].count = count;
+            inv[i] = MakeItemStack(m_registry, id, count);
             return;
         }
     }
@@ -953,7 +1015,7 @@ void GameServer::HandleClickContainer(int clientId, Eng::tool::MessageReader& r)
     // 把要生成的掉落物先记录下来，出锁之后再真正生成
     struct DropInfo {
         glm::vec3 pos;
-        BlockId type;
+        game::data::ItemId type;
         int count;
     };
     std::vector<DropInfo> dropsToSpawn;
@@ -999,8 +1061,8 @@ void GameServer::HandleClickContainer(int clientId, Eng::tool::MessageReader& r)
                     } else if (inv.isEmpty()) {
                         inv = held;
                         held = {};
-                    } else if (inv.type == held.type && inv.count < 64) {
-                        int move = std::min(64 - inv.count, held.count);
+                    } else if (inv.type == held.type && inv.count < inv.getMaxStackSize()) {
+                        const int move = std::min(inv.getMaxStackSize() - inv.count, held.count);
                         inv.count += move;
                         held.count -= move;
                         if (held.count <= 0)
@@ -1009,20 +1071,20 @@ void GameServer::HandleClickContainer(int clientId, Eng::tool::MessageReader& r)
                         std::swap(inv, held);
                 } else if (button == 1) {
                     if (held.isEmpty()) {
-                        int half = (inv.count + 1) / 2;
+                        const int half = (inv.count + 1) / 2;
                         held = inv;
                         held.count = half;
                         inv.count -= half;
                         if (inv.count <= 0)
                             inv = {};
                     } else if (inv.isEmpty()) {
-                        int half = (held.count + 1) / 2;
+                        const int half = (held.count + 1) / 2;
                         inv = held;
                         inv.count = half;
                         held.count -= half;
                         if (held.count <= 0)
                             held = {};
-                    } else if (inv.type == held.type && inv.count < 64) {
+                    } else if (inv.type == held.type && inv.count < inv.getMaxStackSize()) {
                         inv.count++;
                         held.count--;
                         if (held.count <= 0)

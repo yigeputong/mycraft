@@ -1,6 +1,8 @@
 #pragma once
-#include "game/core/BlockRegistry.h"
 #include <map>
+
+#include "game/data/GameData.h"
+#include "game/data/ItemTypes.h"
 
 namespace game {
 
@@ -18,28 +20,49 @@ public:
         return it == m_ints.end() ? nullptr : &it->second;
     }
     bool has(DataComponentType type) const { return m_ints.count(type) > 0; }
+
 private:
     std::map<DataComponentType, int> m_ints;
 };
 
 // ==================== 物品堆叠 ====================
+// type 是 ItemId，不是 BlockId。想知道它能不能放成方块，查 ItemDefinition::placeBlock。
 struct ItemStack {
-    BlockId         type  = AIR_ID;
-    int             count = 0;
+    data::ItemId type = data::NO_ITEM;
+    int count = 0;
     DataComponentMap components;
 
-    int getMaxStackSize() const {
-        if (auto* v = components.get(DataComponentType::MaxStackSize)) return *v;
+    [[nodiscard]] int getMaxStackSize() const {
+        if (auto* v = components.get(DataComponentType::MaxStackSize))
+            return *v;
         return 64;
     }
-    bool isEmpty() const { return type == AIR_ID || count <= 0; }
+    [[nodiscard]] bool isEmpty() const { return type == data::NO_ITEM || count <= 0; }
 };
 
-inline ItemStack MakeItemStack(BlockId type, int count = 1) {
+// 创建时把 max_stack_size 快照进组件表；网络与存档只传 type + count，
+// 读回时再用 GameData 重新灌一次，避免组件表进序列化。
+inline ItemStack MakeItemStack(const data::GameData& gameData, data::ItemId type, int count = 1) {
     ItemStack s;
-    s.type  = type;
+    s.type = type;
     s.count = count;
+    if (type != data::NO_ITEM) {
+        const auto& def = gameData.GetItem(type);
+        s.components.set(DataComponentType::MaxStackSize, def.maxStackSize);
+    }
     return s;
+}
+
+// 序列化/反序列化后重新对齐组件表（count 也要夹到 max 以内）。
+inline void RefreshItemStackComponents(const data::GameData& gameData, ItemStack& stack) {
+    if (stack.type == data::NO_ITEM) {
+        stack.count = 0;
+        return;
+    }
+    const auto& def = gameData.GetItem(stack.type);
+    stack.components.set(DataComponentType::MaxStackSize, def.maxStackSize);
+    if (stack.count > def.maxStackSize)
+        stack.count = def.maxStackSize;
 }
 
 // C -> S: 点击格子请求
@@ -50,4 +73,4 @@ struct ClickContainerPacket {
     uint8_t mode;     // 0=普通点击, 4=丢弃 (Q)
 };
 
-} // namespace game
+}  // namespace game

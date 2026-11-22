@@ -29,6 +29,11 @@ struct WorldMetadata {
 
 class WorldSave {
 public:
+    // 世界存档格式版本。
+    //   2: v0.4.0，方块与物品都用数字 id
+    //   3: v0.5.0，方块用 resource location，背包用物品 resource location
+    static constexpr int kWorldSaveVersion = 3;
+
     // 传入纯 ID（如 "world_123"），内部自动补全为 "saves/world_123"
     explicit WorldSave(std::string worldId);
 
@@ -41,7 +46,7 @@ public:
     bool IsLocked() const;
 
     // --- 核心数据读写 ---
-    // level.json (V2 格式，包含元数据)
+    // level.json (包含版本、元数据、出生点)
     bool LoadLevel(WorldMetadata& outMeta, glm::vec3& outSpawn);
     void SaveLevel(const WorldMetadata& meta, const glm::vec3& spawn);
 
@@ -49,7 +54,8 @@ public:
     std::vector<BlockChange> LoadChanges(const game::data::GameData& data);
     void SaveChanges(const std::vector<BlockChange>& changes, const game::data::GameData& data);
 
-    // players/<name>.json
+    // players/<name>.json：背包以物品 resource location 存储，
+    // 读回时按当前物品表解析并重灌堆叠上限组件。
     bool LoadPlayer(const std::string& name, glm::vec3& pos, float& yaw, float& pitch,
                     std::array<ItemStack, 36>& inventory, const game::data::GameData& data);
     void SavePlayer(const std::string& name, const glm::vec3& pos, float yaw, float pitch,

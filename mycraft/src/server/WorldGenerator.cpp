@@ -32,12 +32,12 @@ constexpr float CONT_NEAR_INLAND = 0.03f;
 constexpr float CONT_MID_INLAND = 0.3f;
 
 // 怪异度 (Weirdness) 切片阈值
-constexpr float W_VALLEY = 0.05f;
-constexpr float W_LOW_START = 0.26666668f;
-constexpr float W_MID_START = 0.4f;
-constexpr float W_HIGH_START = 0.56666666f;
-constexpr float W_PEAK_START = 0.7666667f;
-constexpr float W_PEAK_END = 0.93333334f;
+// constexpr float W_VALLEY = 0.05f;
+// constexpr float W_LOW_START = 0.26666668f;
+// constexpr float W_MID_START = 0.4f;
+// constexpr float W_HIGH_START = 0.56666666f;
+// constexpr float W_PEAK_START = 0.7666667f;
+// constexpr float W_PEAK_END = 0.93333334f;
 
 // 基础群系查表 (行: 温度 0~4, 列: 湿度 0~4)
 constexpr Biome MIDDLE_BIOMES[5][5] = {{Biome::Snow, Biome::Snow, Biome::Snow, Biome::Snow, Biome::Snow},
@@ -342,14 +342,14 @@ TerrainGenerator::TerrainGenerator(uint32_t seed, const BlockRegistry& reg) : m_
 // 默认硬编码密度（作为 JSON 未加载时的回退路径）
 void TerrainGenerator::BuildDefaultDensity() {
     // 1. offset 节点 (大陆性基准)
-    auto offsetNode = std::make_shared<LambdaDF>([this](float x, float y, float z) {
+    auto offsetNode = std::make_shared<LambdaDF>([this](float x, float /*y*/, float z) {
         auto p = this->ComputeParams(static_cast<int>(x), static_cast<int>(z));
         return SampleSpline(MCBiomeParams::kVanillaOffsetSpline, std::size(MCBiomeParams::kVanillaOffsetSpline),
                             p.cont);
     });
 
     // 2. factor 节点 (侵蚀度决定陡峭度)
-    auto factorNode = std::make_shared<LambdaDF>([this](float x, float y, float z) {
+    auto factorNode = std::make_shared<LambdaDF>([this](float x, float /*y*/, float z) {
         auto p = this->ComputeParams(static_cast<int>(x), static_cast<int>(z));
         return SampleSpline(MCBiomeParams::kVanillaFactorSpline, std::size(MCBiomeParams::kVanillaFactorSpline),
                             p.cont);
@@ -733,7 +733,7 @@ float TerrainGenerator::ComputeDensity(int wx, int wy, int wz, const ChunkGenCon
 // ============================================================
 // 在 WorldGenerator.cpp 中
 
-Biome TerrainGenerator::DetermineBiome(const ChunkGenContext::DensityParams& p, int surfaceY) const {
+Biome TerrainGenerator::DetermineBiome(const ChunkGenContext::DensityParams& p, int /*surfaceY*/) const {
     using namespace MCBiomeParams;
 
     auto getIndex = [](float val, const float* thresholds, int count) {
@@ -768,7 +768,7 @@ Biome TerrainGenerator::DetermineBiome(const ChunkGenContext::DensityParams& p, 
     auto pickMiddle = [&](int ti, int hi) -> Biome { return MIDDLE_BIOMES[ti][hi]; };
     auto pickPlateau = [&](int ti, int hi) -> Biome { return PLATEAU_BIOMES[ti][hi]; };
     auto pickShattered = [&](int ti, int hi) -> Biome { return SHATTERED_BIOMES[ti][hi]; };
-    auto pickPeak = [&](int ti, int hi) -> Biome {
+    auto pickPeak = [&](int ti, int /*hi*/) -> Biome {
         if (ti <= 2)
             return (w < 0) ? Biome::Snow : Biome::StonyPeaks;  // Jagged/Frozen peaks
         if (ti == 3)
@@ -972,7 +972,7 @@ BlockId TerrainGenerator::ApplySurfaceRule(Biome biome, int surfaceY, bool nearW
 }
 
 // 决定次表层方块 (Sub-Surface Layer)
-BlockId TerrainGenerator::ApplySubSurfaceRule(Biome biome, int surfaceY, int currentY, bool nearWater) const {
+BlockId TerrainGenerator::ApplySubSurfaceRule(Biome biome, int surfaceY, int currentY, bool /*nearWater*/) const {
     int depth = surfaceY - currentY;  // 距离地表几格
 
     if (biome == Biome::Ocean || biome == Biome::DeepOcean || biome == Biome::Beach) {

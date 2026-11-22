@@ -4,6 +4,7 @@
 #include "Engine/tool/Platform.h"
 
 #include "game/client/MeshBuilderUtils.h"
+#include "game/client/RenderTypes.h"
 #include "game/client/TextureArray.h"
 
 namespace game::client {
@@ -244,7 +245,7 @@ void MeshManager::BuildChunkMeshData(const MeshTask& task, MeshResult& result) {
                 const auto& def = reg.Get(type);
 
                 if (def.render.isCross) {
-                    std::vector<Eng::service::Vertex> tmpV;
+                    std::vector<TerrainVertex> tmpV;
                     std::vector<uint32_t> tmpI;
                     glm::vec4 light =
                         (def.render.luminance > 0) ? glm::vec4(0.0f, 1.0f, 0.6f, 0.2f) : getLight(lx, ly, lz);
@@ -300,7 +301,7 @@ void MeshManager::BuildChunkMeshData(const MeshTask& task, MeshResult& result) {
                     int Nx = normals[f].x, Ny = normals[f].y, Nz = normals[f].z;
 
                     for (int v = 0; v < 4; ++v) {
-                        Eng::service::Vertex vert;
+                        TerrainVertex vert;
 
                         float vx = faceOffsets[f][v][0];
                         float vy = faceOffsets[f][v][1];

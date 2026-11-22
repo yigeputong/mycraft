@@ -48,6 +48,10 @@ struct BlockDefinition {
     std::string displayName = "Air";
     BlockRender render;
     BlockProperties props;
+
+    // false 表示这个方块不进物品表（水、空气这类）。
+    // JSON 里写 "item": false 关闭。
+    bool providesItem = true;
 };
 
 }  // namespace game

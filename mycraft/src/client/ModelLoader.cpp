@@ -7,6 +7,9 @@
 
 #include "Engine/tool/Log.h"
 
+#include "game/client/RenderTypes.h"
+
+
 namespace game::client {
 
 std::unique_ptr<LoadedModel> ModelLoader::Load(Eng::service::IRenderService* renderer,
@@ -33,11 +36,11 @@ std::unique_ptr<LoadedModel> ModelLoader::Load(Eng::service::IRenderService* ren
     // 1. 解析所有的 Mesh
     for (unsigned int i = 0; i < scene->mNumMeshes; i++) {
         aiMesh* mesh = scene->mMeshes[i];
-        std::vector<Eng::service::Vertex> vertices;
+        std::vector<TerrainVertex> vertices;
         std::vector<uint32_t> indices;
 
         for (unsigned int v = 0; v < mesh->mNumVertices; v++) {
-            Eng::service::Vertex vertex;
+            TerrainVertex vertex;
             vertex.position = {mesh->mVertices[v].x, mesh->mVertices[v].y, mesh->mVertices[v].z};
             if (mesh->HasNormals()) {
                 vertex.normal = {mesh->mNormals[v].x, mesh->mNormals[v].y, mesh->mNormals[v].z};
@@ -60,7 +63,7 @@ std::unique_ptr<LoadedModel> ModelLoader::Load(Eng::service::IRenderService* ren
 
         Eng::client::RenderMesh renderMesh;
         renderMesh.vbo = renderer->CreateBuffer(
-            {.size = vertices.size() * sizeof(Eng::service::Vertex), .usage = Eng::service::rhi::BufferUsage::Vertex});
+            {.size = vertices.size() * sizeof(TerrainVertex), .usage = Eng::service::rhi::BufferUsage::Vertex});
         renderer->UpdateBuffer(renderMesh.vbo, 0, std::as_bytes(std::span(vertices)));
         renderMesh.ibo = renderer->CreateBuffer(
             {.size = indices.size() * sizeof(uint32_t), .usage = Eng::service::rhi::BufferUsage::Index});
