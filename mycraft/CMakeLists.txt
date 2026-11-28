@@ -8,6 +8,7 @@ add_library(game-server STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/server/DensityFunctionJson.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/LightEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/data/DataLoader.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/tool/SelfTest.cpp
 )
 target_include_directories(game-server PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
