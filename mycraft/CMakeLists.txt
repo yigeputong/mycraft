@@ -123,48 +123,150 @@ if(DEFINED ASAN_DLL_FILE AND NOT ANDROID)
 endif()
 
 # ============================================================
-# mc：v0.5.0 重写的新引擎静态库
-# 与旧的 mc-core / mc-net / mc-client 并存，逐模块替换，切换完成后整体删除旧目标。
-# 当前包含 R1（error/log/file/platform/clock/init）与 R2（window/input/imgui 平台层）。
+# 新引擎（v0.5.0 重写）：按模块拆成多个静态库
+#
+# 为什么拆：静态库的链接单位是 .obj，`createDevice` 的 switch 同时引用两个后端工厂，
+# 所以哪怕只想要 OpenGL，Vulkan 的 .obj（连带 volk/VMA）也会被整份拉进来。
+# 拆成独立 target 之后，"不链 = 不存在"，不需要在代码里写 #if。
+#
+# 默认值：所有可选模块 OFF。新消费者什么都不配，得到的就是最小内核 mce-core。
+# 本仓库（游戏侧）在根 CMakeLists.txt 里按需打开。
+#
+# 命名：暂时用 mce- 前缀，避免和仍在服役的旧引擎 mc-core / mc-net / mc-client 撞名；
+# 旧引擎删除时统一改回 mc- 前缀（只动 CMake，不动代码）。
 # ============================================================
-add_library(mc STATIC
+option(MC_ENABLE_WINDOW "MyCraft: 窗口与输入（SDL video）" OFF)
+option(MC_ENABLE_IMGUI "MyCraft: ImGui 平台层" OFF)
+option(MC_ENABLE_RHI_GL "MyCraft: OpenGL 4.6 后端" OFF)
+option(MC_ENABLE_RHI_VK "MyCraft: Vulkan 1.3 后端" OFF)
+
+# 引擎层的诊断日志（Logger::debug）只在 Debug / RelWithDebInfo 下参与编译。
+# 其余配置里它是空操作，连 std::format 都不会执行——错误本身通过 Expected / Status
+# 交给业务层，由业务层决定怎么呈现。
+set(MC_DETAIL_LOG_DEFS
+    $<$<CONFIG:Debug>:MC_DETAIL_LOGS>
+    $<$<CONFIG:RelWithDebInfo>:MC_DETAIL_LOGS>
+)
+
+# ---- mce-core：日志 / 文件 / 平台 / 时钟 / 生命周期（永远存在）----
+add_library(mce-core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/init.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/log.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/file.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/platform.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/clock.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/window.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/imgui.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/rhi.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/backend_opengl.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/backend_vulkan.cpp
-    # VMA 的实现体必须单独占一个 TU（见文件头注释）
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/vma_impl.cpp
-
-    # ImGui 平台层（R2 只需要核心 + SDL3 后端）
-    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_draw.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_tables.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_widgets.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends/imgui_impl_sdl3.cpp
 )
-
-target_include_directories(mc PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui
-    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends
-)
-
-target_link_libraries(mc
+target_include_directories(mce-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(mce-core
     PUBLIC SDL3::SDL3
-    PRIVATE
-        glad::glad
-        volk::volk
-        Vulkan::Vulkan
-        GPUOpen::VulkanMemoryAllocator
-        project_options
-        project_sanitizer
+    PRIVATE project_options project_sanitizer
 )
+target_compile_definitions(mce-core
+    PUBLIC MC_ENABLE_CORE=1
+    PRIVATE ${MC_DETAIL_LOG_DEFS}
+)
+
+# ---- mce-window：窗口、事件、输入 ----
+if(MC_ENABLE_WINDOW)
+    add_library(mce-window STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/window.cpp)
+    target_link_libraries(mce-window
+        PUBLIC mce-core
+        PRIVATE project_options project_sanitizer
+    )
+    target_compile_definitions(mce-window PUBLIC MC_ENABLE_WINDOW=1)
+endif()
+
+# ---- mce-imgui：ImGui 平台层（事件 + NewFrame，不含渲染后端）----
+if(MC_ENABLE_IMGUI)
+    add_library(mce-imgui STATIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/imgui.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_draw.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_tables.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_widgets.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends/imgui_impl_sdl3.cpp
+    )
+    target_include_directories(mce-imgui PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends
+    )
+    target_link_libraries(mce-imgui
+        PUBLIC mce-window
+        PRIVATE project_options project_sanitizer
+    )
+    target_compile_definitions(mce-imgui PUBLIC MC_ENABLE_IMGUI=1)
+endif()
+
+# ---- mce-rhi：接口 / 句柄池 / 设备分发（不含具体后端）----
+if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
+    add_library(mce-rhi STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/rhi.cpp)
+    target_link_libraries(mce-rhi
+        PUBLIC mce-window
+        PRIVATE project_options project_sanitizer
+    )
+    target_compile_definitions(mce-rhi PUBLIC MC_ENABLE_RHI=1)
+
+    # 这两个宏必须也加到 mce-rhi 上：rhi.cpp 的分发表要用它们决定编进哪个 case。
+    # 只挂在后端 target 上不行——后端是 mce-rhi 的消费者，不是它的依赖。
+    if(MC_ENABLE_RHI_GL)
+        target_compile_definitions(mce-rhi PUBLIC MC_ENABLE_RHI_GL=1)
+    endif()
+    if(MC_ENABLE_RHI_VK)
+        target_compile_definitions(mce-rhi PUBLIC MC_ENABLE_RHI_VK=1)
+    endif()
+endif()
+
+if(MC_ENABLE_RHI_GL)
+    add_library(mce-rhi-gl STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/backend_opengl.cpp)
+    target_link_libraries(mce-rhi-gl
+        PUBLIC mce-rhi
+        PRIVATE glad::glad project_options project_sanitizer
+    )
+    target_compile_definitions(mce-rhi-gl PUBLIC MC_ENABLE_RHI_GL=1)
+endif()
+
+if(MC_ENABLE_RHI_VK)
+    add_library(mce-rhi-vk STATIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/backend_vulkan.cpp
+        # VMA 的实现体必须单独占一个 TU（见文件头注释）
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/vma_impl.cpp
+    )
+    target_link_libraries(mce-rhi-vk
+        PUBLIC mce-rhi
+        PRIVATE
+            volk::volk
+            Vulkan::Vulkan
+            GPUOpen::VulkanMemoryAllocator
+            project_options
+            project_sanitizer
+    )
+    target_compile_definitions(mce-rhi-vk PUBLIC MC_ENABLE_RHI_VK=1)
+endif()
+
+# ---- 聚合目标 ----
+# mc：本仓库用的全集（业务层链这一个就够）；mc-headless：无窗口/无图形的最小组合，
+# 它同时是一份可编译的断言——core 里一旦混进窗口依赖，它就编不过。
+add_library(mc INTERFACE)
+target_link_libraries(mc INTERFACE mce-core)
+
+add_library(mc-headless INTERFACE)
+target_link_libraries(mc-headless INTERFACE mce-core)
+
+if(MC_ENABLE_WINDOW)
+    target_link_libraries(mc INTERFACE mce-window)
+endif()
+if(MC_ENABLE_IMGUI)
+    target_link_libraries(mc INTERFACE mce-imgui)
+endif()
+if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
+    target_link_libraries(mc INTERFACE mce-rhi)
+endif()
+if(MC_ENABLE_RHI_GL)
+    target_link_libraries(mc INTERFACE mce-rhi-gl)
+endif()
+if(MC_ENABLE_RHI_VK)
+    target_link_libraries(mc INTERFACE mce-rhi-vk)
+endif()
 
 # ============================================================
 # mc-smoke：RHI 冒烟测试（不参与游戏发布，只是"新引擎长什么样"的可运行样本）

@@ -251,5 +251,13 @@ function(add_glsl_shader TARGET NAME)
     add_custom_target(${TARGET} DEPENDS ${VERT_VK} ${FRAG_VK} ${VERT_GL} ${FRAG_GL})
 endfunction()
 
+# ---- 本项目（游戏侧）用到的引擎模块 --------------------------------
+# 引擎自己的默认值是"全关"：新消费者什么都不配就得到最小内核 mc-core。
+# 这里是本仓库的消费者声明，改这里而不是改引擎默认值。
+set(MC_ENABLE_WINDOW ON CACHE BOOL "" FORCE)
+set(MC_ENABLE_IMGUI  ON CACHE BOOL "" FORCE)
+set(MC_ENABLE_RHI_GL ON CACHE BOOL "" FORCE)
+set(MC_ENABLE_RHI_VK ON CACHE BOOL "" FORCE)
+
 add_subdirectory(mycraft)
 add_subdirectory(mycraft-game)

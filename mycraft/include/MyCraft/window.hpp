@@ -24,6 +24,10 @@
 
 #include "MyCraft/input.hpp"
 
+#if !defined(MC_ENABLE_WINDOW)
+#error "MyCraft: 窗口模块未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_WINDOW ON)，并链接 mc。"
+#endif
+
 struct SDL_Window;
 union SDL_Event;
 

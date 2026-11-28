@@ -12,8 +12,18 @@
 // 日志行格式：
 //     [2026-11-28 21:06:22.789 #1a3f INFO ] [render]: chunk 12 meshed in 3.4 ms
 //
+// 级别语义（由重到轻）：
+//     Fatal   程序要崩了，写这条之前就该准备退出
+//     Error   某个部分不能用了（一条管线没建起来、一个文件读不了），其余功能继续
+//     Warn    可能出问题，但当前这次调用是能用的
+//     Info    正常行为（初始化完成、玩家进入世界）
+//     Debug   细节，只在 Debug / RelWithDebInfo 配置下参与编译
+//
 // 约定：
-//   - 级别过滤在 Logger 内部完成：被过滤掉的调用不会付出 std::format 的代价；
+//   - 引擎层只写 Debug：错误本身通过 Expected / Status 交给业务层，
+//     引擎自己再写一条 Debug 把细节留在日志里；业务层决定怎么呈现；
+//   - Debug 在 Release 下是空操作（连 std::format 都不会执行）；
+//   - 级别过滤在 Logger 内部完成：被过滤掉的调用不会付出格式化的代价；
 //   - 输出目标由全局 sink 注册表决定（addSink / removeAllSinks）；
 //     init() 不挂任何 sink，谁要输出谁自己 addSink；
 //   - 没有全局 Logger 实例，也没有日志宏。
@@ -31,12 +41,19 @@ struct SDL_IOStream;
 
 namespace mc {
 
+// 引擎内部诊断日志是否参与编译。CMake 只在 Debug / RelWithDebInfo 下定义它。
+#if defined(MC_DETAIL_LOGS)
+inline constexpr bool kDetailLogs = true;
+#else
+inline constexpr bool kDetailLogs = false;
+#endif
+
 enum class LogLevel : std::uint8_t {
-    Trace = 0,
-    Debug,
+    Debug = 0,
     Info,
     Warn,
     Error,
+    Fatal,
 };
 
 [[nodiscard]] const char* logLevelName(LogLevel level) noexcept;
@@ -103,14 +120,14 @@ public:
         return static_cast<std::uint8_t>(level) >= static_cast<std::uint8_t>(m_level);
     }
 
-    template <typename... Args>
-    void trace(std::format_string<Args...> fmt, Args&&... args) {
-        emit(LogLevel::Trace, fmt, std::forward<Args>(args)...);
-    }
-
+    // 引擎层的诊断入口：Release 下整段被编译器丢掉，参数也不会被求值。
     template <typename... Args>
     void debug(std::format_string<Args...> fmt, Args&&... args) {
-        emit(LogLevel::Debug, fmt, std::forward<Args>(args)...);
+        if constexpr (!kDetailLogs) {
+            return;
+        } else {
+            emit(LogLevel::Debug, fmt, std::forward<Args>(args)...);
+        }
     }
 
     template <typename... Args>
@@ -126,6 +143,12 @@ public:
     template <typename... Args>
     void error(std::format_string<Args...> fmt, Args&&... args) {
         emit(LogLevel::Error, fmt, std::forward<Args>(args)...);
+    }
+
+    // 准备退出前的最后一条：写它的人接下来就该 return / std::abort。
+    template <typename... Args>
+    void fatal(std::format_string<Args...> fmt, Args&&... args) {
+        emit(LogLevel::Fatal, fmt, std::forward<Args>(args)...);
     }
 
     // 已经拼好的字符串走这里（例如把 std::exception::what() 直接转出去）。

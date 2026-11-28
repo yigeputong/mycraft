@@ -43,6 +43,10 @@
 // =============================================================================
 
 #include <cstddef>
+
+#if !defined(MC_ENABLE_RHI)
+#error "MyCraft: RHI 未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_RHI_GL ON) 和/或 set(MC_ENABLE_RHI_VK ON)，并链接 mc。"
+#endif
 #include <cstdint>
 #include <memory>
 #include <span>

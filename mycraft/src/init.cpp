@@ -49,7 +49,7 @@ Status init(const Config& config) {
 
     g_initialized = 1;
 
-    g_core_log.info("{} {} on {} (features={:#04x}, assets=\"{}\")",
+    g_core_log.debug("{} {} on {} (features={:#04x}, assets=\"{}\")",
                     g_config.app_name, g_config.version,
                     platformName(currentPlatform()),
                     static_cast<unsigned>(g_config.features),
@@ -62,7 +62,7 @@ void shutdown() {
         return;
     }
 
-    g_core_log.info("shutting down {} {}", g_config.app_name, g_config.version);
+    g_core_log.debug("shutting down {} {}", g_config.app_name, g_config.version);
 
     flushSinks();
     removeAllSinks();

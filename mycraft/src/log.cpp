@@ -15,8 +15,8 @@
 namespace mc {
 namespace {
 
-// 前缀颜色：Trace 灰、Debug 青、Info 白、Warn 黄、Error 红。
-constexpr std::array<const char*, 5> kColors{"\x1b[90m", "\x1b[36m", "\x1b[0m", "\x1b[33m", "\x1b[31m"};
+// 前缀颜色：Debug 青、Info 白、Warn 黄、Error 红、Fatal 亮红。
+constexpr std::array<const char*, 5> kColors{"\x1b[36m", "\x1b[0m", "\x1b[33m", "\x1b[31m", "\x1b[1;31m"};
 
 std::mutex g_sink_mutex;
 std::vector<std::shared_ptr<LogSink>> g_sinks;
@@ -51,11 +51,11 @@ std::vector<std::shared_ptr<LogSink>> g_sinks;
 
 const char* logLevelName(LogLevel level) noexcept {
     switch (level) {
-        case LogLevel::Trace: return "TRACE";
         case LogLevel::Debug: return "DEBUG";
         case LogLevel::Info: return "INFO";
         case LogLevel::Warn: return "WARN";
         case LogLevel::Error: return "ERROR";
+        case LogLevel::Fatal: return "FATAL";
     }
     return "?????";
 }

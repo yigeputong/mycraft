@@ -23,6 +23,10 @@
 
 #include <string>
 
+#if !defined(MC_ENABLE_IMGUI)
+#error "MyCraft: ImGui 模块未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_IMGUI ON)，并链接 mc。"
+#endif
+
 #include "MyCraft/window.hpp"
 
 namespace mc::imgui {

@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cstring>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "MyCraft/log.hpp"
@@ -282,6 +284,12 @@ public:
     void setSelf(std::weak_ptr<IDevice> self) { m_self = std::move(self); }
 
 private:
+    // 用"驱动编译出来的事实"对账顶点布局与 push constant。
+    // 布局与着色器是两次独立编写的，漂移不会在创建时报错，只会画出错误的东西：
+    // 属性恒 0、读到相邻属性的字节、矩阵错位。返回 false 表示存在会让着色器
+    // 读到越界数据的偏差，调用方必须丢弃这条管线。
+    bool validatePipelineProgram(std::uint32_t program, const PipelineDesc& desc);
+
     void applyPipelineState(const PipelineSlot& pipeline);
     void bindPipelineLayout(const PipelineSlot& pipeline);
 
@@ -311,14 +319,14 @@ GlDevice::GlDevice(const DeviceDesc& desc) : m_window(desc.window), m_sdl_window
 
     m_context = SDL_GL_CreateContext(m_sdl_window);
     if (m_context == nullptr) {
-        g_log.error("SDL_GL_CreateContext failed: {}", SDL_GetError());
+        g_log.debug("SDL_GL_CreateContext failed: {}", SDL_GetError());
         return;
     }
     SDL_GL_MakeCurrent(m_sdl_window, m_context);
     SDL_GL_SetSwapInterval(desc.vsync ? 1 : 0);
 
     if (gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress)) == 0) {
-        g_log.error("gladLoadGLLoader failed");
+        g_log.debug("gladLoadGLLoader failed");
         SDL_GL_DestroyContext(m_context);
         m_context = nullptr;
         return;
@@ -341,7 +349,7 @@ GlDevice::GlDevice(const DeviceDesc& desc) : m_window(desc.window), m_sdl_window
 
     m_frame_commands = std::make_unique<GlCommandBuffer>(*this);
 
-    g_log.info("OpenGL device ready: {} ({}), GL {}.{}", m_info.name, m_info.driver,
+    g_log.debug("OpenGL device ready: {} ({}), GL {}.{}", m_info.name, m_info.driver,
                m_info.api_major, m_info.api_minor);
 }
 
@@ -451,7 +459,7 @@ ShaderRef GlDevice::createShader(const ShaderDesc& desc) {
         glGetShaderiv(slot.id, GL_INFO_LOG_LENGTH, &log_length);
         std::string info(static_cast<std::size_t>(std::max(log_length, 1)), '\0');
         glGetShaderInfoLog(slot.id, log_length, nullptr, info.data());
-        g_log.error("shader '{}' compile failed: {}", desc.debug_name, info);
+        g_log.debug("shader '{}' compile failed: {}", desc.debug_name, info);
         glDeleteShader(slot.id);
         return {};
     }
@@ -465,7 +473,7 @@ PipelineRef GlDevice::createPipeline(const PipelineDesc& desc) {
     ShaderSlot* vs = m_shaders.get(desc.vertex_shader);
     ShaderSlot* fs = m_shaders.get(desc.fragment_shader);
     if (vs == nullptr || fs == nullptr) {
-        g_log.error("pipeline '{}' references an invalid shader", desc.debug_name);
+        g_log.debug("pipeline '{}' references an invalid shader", desc.debug_name);
         return {};
     }
 
@@ -485,7 +493,12 @@ PipelineRef GlDevice::createPipeline(const PipelineDesc& desc) {
         glGetProgramiv(slot.program, GL_INFO_LOG_LENGTH, &log_length);
         std::string info(static_cast<std::size_t>(std::max(log_length, 1)), '\0');
         glGetProgramInfoLog(slot.program, log_length, nullptr, info.data());
-        g_log.error("pipeline '{}' link failed: {}", desc.debug_name, info);
+        g_log.debug("pipeline '{}' link failed: {}", desc.debug_name, info);
+        glDeleteProgram(slot.program);
+        return {};
+    }
+
+    if (!validatePipelineProgram(slot.program, desc)) {
         glDeleteProgram(slot.program);
         return {};
     }
@@ -514,6 +527,173 @@ PipelineRef GlDevice::createPipeline(const PipelineDesc& desc) {
     const std::uint32_t index = m_pipelines.alloc(std::move(slot));
     const PipelineHandle handle{index, m_pipelines.slots[index].generation};
     return PipelineRef{m_self, handle, destroyPipelineThunk};
+}
+
+namespace {
+
+// 已链接程序里一个"活跃顶点输入"的形状。
+// components 是每个 location 的分量数；locations 是它占几个 location
+// （矩阵占 n 个，每个 location 一行）。
+struct ActiveInput {
+    int components = 0;
+    int locations = 0;
+};
+
+ActiveInput inputShape(GLenum type) {
+    switch (type) {
+        case GL_FLOAT:
+            return {1, 1};
+        case GL_FLOAT_VEC2:
+            return {2, 1};
+        case GL_FLOAT_VEC3:
+            return {3, 1};
+        case GL_FLOAT_VEC4:
+            return {4, 1};
+        case GL_FLOAT_MAT2:
+            return {2, 2};
+        case GL_FLOAT_MAT3:
+            return {3, 3};
+        case GL_FLOAT_MAT4:
+            return {4, 4};
+        default:
+            return {};
+    }
+}
+
+const char* inputTypeName(int components) {
+    switch (components) {
+        case 1:
+            return "float";
+        case 2:
+            return "vec2";
+        case 3:
+            return "vec3";
+        case 4:
+            return "vec4";
+        default:
+            return "?";
+    }
+}
+
+}  // namespace
+
+bool GlDevice::validatePipelineProgram(std::uint32_t program, const PipelineDesc& desc) {
+    bool ok = true;
+
+    // ---- 1) 顶点输入 ----
+    // 两边的形状都收集出来再比：布局声明了什么、着色器实际用了什么。
+    std::unordered_map<int, ActiveInput> used;
+    GLint attribute_count = 0;
+    glGetProgramiv(program, GL_ACTIVE_ATTRIBUTES, &attribute_count);
+    for (GLint i = 0; i < attribute_count; ++i) {
+        char name[128] = {};
+        GLsizei length = 0;
+        GLint array_size = 0;
+        GLenum type = 0;
+        glGetActiveAttrib(program, static_cast<GLuint>(i), static_cast<GLsizei>(sizeof(name)), &length,
+                          &array_size, &type, name);
+        const GLint location = glGetAttribLocation(program, name);
+        if (location < 0) {
+            continue;
+        }
+        const ActiveInput shape = inputShape(type);
+        if (shape.components == 0) {
+            // 非浮点输入（整数属性等）不在引擎约定范围内，跳过而不是误判。
+            continue;
+        }
+        used.emplace(static_cast<int>(location), shape);
+    }
+
+    std::unordered_map<int, int> declared;  // location -> 每个 location 的分量数
+    for (const VertexAttribute& attribute : desc.vertex_layout.attributes) {
+        const int components = static_cast<int>(componentCount(attribute.format));
+        const int locations = static_cast<int>(locationCount(attribute.format));
+        for (int row = 0; row < locations; ++row) {
+            declared[static_cast<int>(attribute.location) + row] = components;
+        }
+    }
+
+    for (const auto& [location, components] : declared) {
+        const auto it = used.find(location);
+        if (it == used.end()) {
+            // 着色器把这个输入优化掉了：无害，只是多传了一点数据。
+            continue;
+        }
+        if (it->second.components != components) {
+            g_log.debug(
+                "pipeline '{}' rejected: vertex attribute {} is {} in the layout but {} in the shader",
+                desc.debug_name, location, inputTypeName(components), inputTypeName(it->second.components));
+            ok = false;
+        }
+    }
+
+    int unused = 0;
+    for (const auto& [location, shape] : used) {
+        if (!declared.contains(location)) {
+            // 着色器要读一个布局里没有的输入：读到的是上一次绘制的残留，必须拒绝。
+            g_log.debug("pipeline '{}' rejected: shader reads vertex attribute {} ({}) but the layout "
+                        "does not provide it",
+                        desc.debug_name, location, inputTypeName(shape.components));
+            ok = false;
+        }
+    }
+    for (const auto& [location, components] : declared) {
+        if (!used.contains(location)) {
+            ++unused;
+        }
+    }
+    if (unused > 0) {
+        g_log.debug("pipeline '{}' warning: layout declares {} vertex attribute(s) the shader does not use",
+                   desc.debug_name, unused);
+    }
+
+    // ---- 2) push constant ----
+    // Vulkan 侧它是 push constant；GL 侧由引擎落成一个 UBO。
+    // 作者不会给这个块写 binding（Vulkan 的 push constant 没有 binding），
+    // 所以"binding 仍为 0 的 uniform 块"就是它——顺手绑到 globalBinding(0, 2)，
+    // 否则 PushConstants 写进去的 UBO 永远到不了着色器。
+    const GLuint push_index = static_cast<GLuint>(globalBinding(0, 2));
+    GLint push_block_size = -1;
+    GLint block_count = 0;
+    glGetProgramiv(program, GL_ACTIVE_UNIFORM_BLOCKS, &block_count);
+    for (GLint i = 0; i < block_count; ++i) {
+        GLint binding = 0;
+        GLint size = 0;
+        glGetActiveUniformBlockiv(program, static_cast<GLuint>(i), GL_UNIFORM_BLOCK_BINDING, &binding);
+        glGetActiveUniformBlockiv(program, static_cast<GLuint>(i), GL_UNIFORM_BLOCK_DATA_SIZE, &size);
+        if (binding == 0) {
+            glUniformBlockBinding(program, static_cast<GLuint>(i), push_index);
+            push_block_size = size;
+        } else if (binding == static_cast<GLint>(push_index)) {
+            push_block_size = size;
+        }
+    }
+
+    if (push_block_size >= 0) {
+        if (desc.push_constant_size == 0) {
+            // 着色器要读 push constant，但引擎没给这块数据留位置。
+            g_log.debug("pipeline '{}' rejected: shader reads a push constant block of {} byte(s) but "
+                        "push_constant_size is 0",
+                        desc.debug_name, push_block_size);
+            ok = false;
+        } else if (static_cast<std::uint32_t>(push_block_size) > desc.push_constant_size) {
+            // 块比声明的范围大：多出来的部分读到的是 UBO 之外的内存。
+            g_log.debug("pipeline '{}' rejected: push constant size mismatch (declared {}, shader block "
+                        "is {})",
+                        desc.debug_name, desc.push_constant_size, push_block_size);
+            ok = false;
+        } else if (static_cast<std::uint32_t>(push_block_size) < desc.push_constant_size) {
+            g_log.debug("pipeline '{}' warning: push constant size {} exceeds the shader block {}; the "
+                       "extra bytes are unused",
+                       desc.debug_name, desc.push_constant_size, push_block_size);
+        }
+    } else if (desc.push_constant_size > 0) {
+        g_log.debug("pipeline '{}' warning: push_constant_size is {} but the shader declares no uniform "
+                   "block for it",
+                   desc.debug_name, desc.push_constant_size);
+    }
+
+    return ok;
 }
 
 CommandBufferRef GlDevice::createCommandBuffer() {

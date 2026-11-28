@@ -50,7 +50,7 @@ bool check(VkResult result, const char* what) {
     if (result == VK_SUCCESS) {
         return true;
     }
-    vkLog().error("{} failed (VkResult {})", what, static_cast<int>(result));
+    vkLog().debug("{} failed (VkResult {})", what, static_cast<int>(result));
     return false;
 }
 
@@ -674,7 +674,7 @@ void VkCommandBufferImpl::bindIndexBuffer(BufferHandle buffer, bool wide_indices
 
 void VkCommandBufferImpl::bindUniformBuffer(BufferHandle buffer, std::uint32_t binding) {
     if (binding >= kMaxUniformBindings) {
-        vkLog().error("bindUniformBuffer binding {} exceeds {}", binding, kMaxUniformBindings);
+        vkLog().debug("bindUniformBuffer binding {} exceeds {}", binding, kMaxUniformBindings);
         return;
     }
     BufferSlot* slot = m_device.bufferSlot(buffer);
@@ -685,7 +685,7 @@ void VkCommandBufferImpl::bindUniformBuffer(BufferHandle buffer, std::uint32_t b
 
 void VkCommandBufferImpl::bindTexture(TextureHandle texture, std::uint32_t binding) {
     if (binding >= kMaxTextureBindings) {
-        vkLog().error("bindTexture binding {} exceeds {}", binding, kMaxTextureBindings);
+        vkLog().debug("bindTexture binding {} exceeds {}", binding, kMaxTextureBindings);
         return;
     }
     TextureSlot* slot = m_device.textureSlot(texture);
@@ -850,32 +850,32 @@ VkDeviceImpl::VkDeviceImpl(const DeviceDesc& desc) : m_desc(desc), m_window(desc
     // 设备往下走——后面每个 vk* 调用都会解引用空句柄，崩溃点会漂到很远的地方。
     createInstance();
     if (m_instance == VK_NULL_HANDLE) {
-        vkLog().error("Vulkan: instance creation failed, device is not usable");
+        vkLog().debug("Vulkan: instance creation failed, device is not usable");
         return;
     }
     createSurface();
     if (m_surface == VK_NULL_HANDLE) {
-        vkLog().error("Vulkan: surface creation failed, device is not usable");
+        vkLog().debug("Vulkan: surface creation failed, device is not usable");
         return;
     }
     pickPhysicalDevice();
     if (m_physical == VK_NULL_HANDLE) {
-        vkLog().error("Vulkan: no suitable physical device, device is not usable");
+        vkLog().debug("Vulkan: no suitable physical device, device is not usable");
         return;
     }
     createDevice();
     if (m_device == VK_NULL_HANDLE) {
-        vkLog().error("Vulkan: logical device creation failed, device is not usable");
+        vkLog().debug("Vulkan: logical device creation failed, device is not usable");
         return;
     }
     createAllocator();
     if (m_allocator == nullptr) {
-        vkLog().error("Vulkan: VMA allocator creation failed, device is not usable");
+        vkLog().debug("Vulkan: VMA allocator creation failed, device is not usable");
         return;
     }
     createSwapchain();
     if (m_swapchain == VK_NULL_HANDLE) {
-        vkLog().error("Vulkan: swapchain creation failed, device is not usable");
+        vkLog().debug("Vulkan: swapchain creation failed, device is not usable");
         return;
     }
     createSwapchainViews();
@@ -960,11 +960,11 @@ void VkDeviceImpl::createInstance() {
     // SDL_Vulkan_CreateSurface 都建立在"SDL 已经持有 loader 句柄"这个前提上。
     // 传 nullptr 表示用系统默认的 vulkan-1.dll。
     if (!SDL_Vulkan_LoadLibrary(nullptr)) {
-        vkLog().error("SDL_Vulkan_LoadLibrary failed: {}", SDL_GetError());
+        vkLog().debug("SDL_Vulkan_LoadLibrary failed: {}", SDL_GetError());
         return;
     }
     if (volkInitialize() != VK_SUCCESS) {
-        vkLog().error("volkInitialize failed: no Vulkan loader on this machine");
+        vkLog().debug("volkInitialize failed: no Vulkan loader on this machine");
         return;
     }
 
@@ -979,7 +979,7 @@ void VkDeviceImpl::createInstance() {
     std::uint32_t extension_count = 0;
     const char* const* sdl_extensions = SDL_Vulkan_GetInstanceExtensions(&extension_count);
     if (sdl_extensions == nullptr) {
-        vkLog().error("SDL_Vulkan_GetInstanceExtensions failed: {}", SDL_GetError());
+        vkLog().debug("SDL_Vulkan_GetInstanceExtensions failed: {}", SDL_GetError());
         return;
     }
     std::vector<const char*> extensions(sdl_extensions, sdl_extensions + extension_count);
@@ -1024,9 +1024,9 @@ void VkDeviceImpl::createInstance() {
                                    VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT* data,
                                    void*) -> VkBool32 {
         if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
-            vkLog().error("[validation] {}", data->pMessage);
+            vkLog().debug("[validation] {}", data->pMessage);
         } else {
-            vkLog().warn("[validation] {}", data->pMessage);
+            vkLog().debug("[validation] {}", data->pMessage);
         }
         return VK_FALSE;
     };
@@ -1038,7 +1038,7 @@ void VkDeviceImpl::createSurface() {
         return;
     }
     if (!SDL_Vulkan_CreateSurface(m_window->nativeHandle(), m_instance, nullptr, &m_surface)) {
-        vkLog().error("SDL_Vulkan_CreateSurface failed: {}", SDL_GetError());
+        vkLog().debug("SDL_Vulkan_CreateSurface failed: {}", SDL_GetError());
     }
 }
 
@@ -1049,7 +1049,7 @@ void VkDeviceImpl::pickPhysicalDevice() {
     std::uint32_t count = 0;
     vkEnumeratePhysicalDevices(m_instance, &count, nullptr);
     if (count == 0) {
-        vkLog().error("no Vulkan physical device");
+        vkLog().debug("no Vulkan physical device");
         return;
     }
     std::vector<VkPhysicalDevice> devices(count);
@@ -1102,7 +1102,7 @@ void VkDeviceImpl::pickPhysicalDevice() {
     }
 
     if (m_physical == VK_NULL_HANDLE) {
-        vkLog().error("no Vulkan 1.3 device with dynamic rendering and a present queue");
+        vkLog().debug("no Vulkan 1.3 device with dynamic rendering and a present queue");
     }
 }
 
@@ -1175,7 +1175,7 @@ void VkDeviceImpl::createAllocator() {
     info.device = m_device;
     info.pVulkanFunctions = &functions;
     if (vmaCreateAllocator(&info, &m_allocator) != VK_SUCCESS) {
-        vkLog().error("vmaCreateAllocator failed");
+        vkLog().debug("vmaCreateAllocator failed");
         m_allocator = nullptr;
     }
 }
@@ -1282,7 +1282,7 @@ void VkDeviceImpl::createDepthResources() {
 
     if (vmaCreateImage(m_allocator, &info, &allocation, &m_depth_image, &m_depth_allocation,
                        nullptr) != VK_SUCCESS) {
-        vkLog().error("depth image creation failed");
+        vkLog().debug("depth image creation failed");
         return;
     }
 
@@ -1423,7 +1423,7 @@ void VkDeviceImpl::createFallbackResources() {
     image_allocation.usage = VMA_MEMORY_USAGE_GPU_ONLY;
     if (vmaCreateImage(m_allocator, &image, &image_allocation, &m_white_image, &m_white_allocation,
                        nullptr) != VK_SUCCESS) {
-        vkLog().error("white texture creation failed");
+        vkLog().debug("white texture creation failed");
         return;
     }
 
@@ -1633,7 +1633,7 @@ BufferRef VkDeviceImpl::createBuffer(const BufferDesc& desc) {
     VmaAllocationInfo allocation_info{};
     if (vmaCreateBuffer(m_allocator, &info, &allocation, &slot.buffer, &slot.allocation,
                         &allocation_info) != VK_SUCCESS) {
-        vkLog().error("createBuffer failed ({} bytes)", desc.size);
+        vkLog().debug("createBuffer failed ({} bytes)", desc.size);
         return {};
     }
     slot.mapped = allocation_info.pMappedData;
@@ -1672,7 +1672,7 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
 
     if (vmaCreateImage(m_allocator, &info, &allocation, &slot.image, &slot.allocation, nullptr) !=
         VK_SUCCESS) {
-        vkLog().error("createTexture failed ({}x{})", desc.width, desc.height);
+        vkLog().debug("createTexture failed ({}x{})", desc.width, desc.height);
         return {};
     }
 
@@ -1710,7 +1710,7 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
 
 ShaderRef VkDeviceImpl::createShader(const ShaderDesc& desc) {
     if (desc.language != ShaderLanguage::SpirV) {
-        vkLog().error("createShader: Vulkan 后端只接受 SPIR-V，收到 GLSL/HLSL/MSL");
+        vkLog().debug("createShader: Vulkan 后端只接受 SPIR-V，收到 GLSL/HLSL/MSL");
         return {};
     }
     if (desc.bytecode.empty()) {
@@ -1724,7 +1724,7 @@ ShaderRef VkDeviceImpl::createShader(const ShaderDesc& desc) {
 
     ShaderSlot slot{};
     if (vkCreateShaderModule(m_device, &info, nullptr, &slot.module) != VK_SUCCESS) {
-        vkLog().error("vkCreateShaderModule failed ({})", desc.debug_name);
+        vkLog().debug("vkCreateShaderModule failed ({})", desc.debug_name);
         return {};
     }
 
@@ -1738,7 +1738,7 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
     ShaderSlot* fragment =
         m_shaders.get(desc.fragment_shader.index, desc.fragment_shader.generation);
     if (vertex == nullptr || fragment == nullptr) {
-        vkLog().error("createPipeline: shader handle is stale");
+        vkLog().debug("createPipeline: shader handle is stale");
         return {};
     }
 
@@ -2080,7 +2080,7 @@ bool VkDeviceImpl::beginFrame() {
         return false;
     }
     if (result != VK_SUCCESS) {
-        vkLog().error("vkAcquireNextImageKHR failed ({})", static_cast<int>(result));
+        vkLog().debug("vkAcquireNextImageKHR failed ({})", static_cast<int>(result));
         return false;
     }
 
@@ -2156,7 +2156,7 @@ void VkDeviceImpl::submit(ICommandBuffer& commands) {
     // 显式提交的命令缓冲：直接作为一次独立的队列提交（在帧提交之前完成）。
     // 目前只有 createCommandBuffer() 建出来的对象会走到这里。
     (void)commands;
-    vkLog().warn("Vulkan 后端的 submit(ICommandBuffer&) 暂未实现独立提交，已忽略");
+    vkLog().debug("Vulkan 后端的 submit(ICommandBuffer&) 暂未实现独立提交，已忽略");
 }
 
 void VkDeviceImpl::waitIdle() {
