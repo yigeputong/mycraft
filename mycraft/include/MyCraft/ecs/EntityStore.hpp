@@ -6,7 +6,7 @@
 #include <deque>
 #include <vector>
 
-#include "Engine/ecs/Entity.h"
+#include "MyCraft/ecs/Entity.hpp"
 
 namespace Eng::ecs {
 

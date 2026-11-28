@@ -7,9 +7,9 @@
 #include <cstdio>
 #include <string>
 
-#include "Engine/service/InputService.h"
-#include "Engine/tool/Platform.h"
-#include "Engine/tool/Window.h"
+#include "MyCraft/service/InputService.hpp"
+#include "MyCraft/tool/Platform.hpp"
+#include "MyCraft/tool/Window.hpp"
 
 #include "game/Game.h"
 #include "game/server/WorldSave.h"

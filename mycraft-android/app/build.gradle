@@ -95,7 +95,7 @@ android {
 
     sourceSets {
         main {
-            assets.srcDirs = ['../../mycraft/assets']
+            assets.srcDirs = ['../../mycraft-game/assets']
         }
     }
 

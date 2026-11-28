@@ -10,20 +10,20 @@
 // =============================================================================
 // 1. 基础工具层 (Tool)
 // =============================================================================
-#include "Engine/tool/Log.h"
-#include "Engine/tool/Configs.h"
+#include "MyCraft/tool/Log.hpp"
+#include "MyCraft/tool/Configs.hpp"
 
 // =============================================================================
 // 2. 全局服务层 (Service)
 // =============================================================================
-#include "Engine/service/WindowService.h"
+#include "MyCraft/service/WindowService.hpp"
 // IRenderService / AssetService / InputService 不在这里 include
 // Engine::~Engine() 显式定义在 Engine.cpp 中。
 
 // =============================================================================
 // 3. 引擎核心与业务接口
 // =============================================================================
-#include "Engine/IGame.h"
+#include "MyCraft/IGame.hpp"
 
 // 前向声明
 namespace Eng::tool {

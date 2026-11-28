@@ -1,4 +1,4 @@
-#include "Engine/service/OpenGLRenderService.h"
+#include "MyCraft/service/OpenGLRenderService.hpp"
 
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_video.h>
@@ -15,8 +15,8 @@
 #include <thread>
 #include <vector>
 
-#include "Engine/tool/Log.h"
-#include "Engine/tool/Window.h"
+#include "MyCraft/tool/Log.hpp"
+#include "MyCraft/tool/Window.hpp"
 
 #include "imgui.h"
 

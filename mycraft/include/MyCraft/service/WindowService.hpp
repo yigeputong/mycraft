@@ -4,7 +4,7 @@
 #include <vector>
 #include <unordered_map>
 #include <memory>
-#include "Engine/tool/Configs.h"
+#include "MyCraft/tool/Configs.hpp"
 
 namespace Eng::tool {
     class Window;

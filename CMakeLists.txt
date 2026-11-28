@@ -232,8 +232,8 @@ message(STATUS "glslc: ${GLSLC_EXECUTABLE}")
 function(add_glsl_shader TARGET NAME)
     # assets 位于 mycraft/ 业务层子目录，使用 PROJECT_SOURCE_DIR 显式定位，
     # 不依赖调用点的 CMAKE_CURRENT_SOURCE_DIR（原写法过于隐式）
-    set(SRC_DIR ${PROJECT_SOURCE_DIR}/mycraft/assets/shaders/src)
-    set(OUT_DIR ${PROJECT_SOURCE_DIR}/mycraft/assets/shaders/build/${NAME})
+    set(SRC_DIR ${PROJECT_SOURCE_DIR}/mycraft-game/assets/shaders/src)
+    set(OUT_DIR ${PROJECT_SOURCE_DIR}/mycraft-game/assets/shaders/build/${NAME})
     file(MAKE_DIRECTORY ${OUT_DIR})
 
     set(VERT_GLSL ${SRC_DIR}/${NAME}.vert)
@@ -251,5 +251,5 @@ function(add_glsl_shader TARGET NAME)
     add_custom_target(${TARGET} DEPENDS ${VERT_VK} ${FRAG_VK} ${VERT_GL} ${FRAG_GL})
 endfunction()
 
-add_subdirectory(Engine)
 add_subdirectory(mycraft)
+add_subdirectory(mycraft-game)

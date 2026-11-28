@@ -99,7 +99,7 @@ SystemHeaders: false
 # 检查白名单与黑名单（精准制导）
 # ==============================================================================
 # 只检查咱们自己写的代码（引擎核心和游戏业务层）
-HeaderFilterRegex: '.*(Engine|mycraft)[\/](include|src)[\/].*'
+HeaderFilterRegex: '.*(mycraft|mycraft-game)[\/](include|src)[\/].*'
 # 放过那些第三方库、图形底层库（Vulkan 和 ImGui 等如果被检查，会把终端刷爆）
 ExcludeHeaderFilterRegex: '.*vcpkg_installed.*|.*imgui.*|.*glm.*|.*SDL.*|.*volk.*|.*vulkan.*|.*assimp.*|.*nlohmann.*|.*stb.*|.*glad.*|.*vma.*|.*vulkan_raii.*|.*ImGui.*'
 

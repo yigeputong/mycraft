@@ -8,9 +8,9 @@
 #include <string_view>
 #include <utility>
 
-#include "Engine/tool/FileTool.h"
-#include "Engine/tool/Log.h"
-#include "Engine/tool/Platform.h"
+#include "MyCraft/tool/FileTool.hpp"
+#include "MyCraft/tool/Log.hpp"
+#include "MyCraft/tool/Platform.hpp"
 
 #include "game/core/BlockTypes.h"
 #include "game/data/GameData.h"

@@ -11,12 +11,12 @@
 #include <unordered_set>
 #include <vector>
 
-#include "Engine/tool/Log.h"
-#include "Engine/tool/MemoryTransport.h"
-#include "Engine/tool/MessageReader.h"
-#include "Engine/tool/RAIIThread.h"
-#include "Engine/tool/Transport.h"
-#include "Engine/tool/UniqueFunction.h"
+#include "MyCraft/tool/Log.hpp"
+#include "MyCraft/tool/MemoryTransport.hpp"
+#include "MyCraft/tool/MessageReader.hpp"
+#include "MyCraft/tool/RAIIThread.hpp"
+#include "MyCraft/tool/Transport.hpp"
+#include "MyCraft/tool/UniqueFunction.hpp"
 
 #include "game/Protocol.h"
 #include "game/core/BlockRegistry.h"

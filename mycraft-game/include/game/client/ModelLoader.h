@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "Engine/client/SceneRenderer.h"
+#include "MyCraft/client/SceneRenderer.hpp"
 
 #include "game/core/BlockRegistry.h"
 

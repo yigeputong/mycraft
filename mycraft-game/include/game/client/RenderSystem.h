@@ -3,8 +3,8 @@
 #include <functional>
 #include <glm/glm.hpp>
 
-#include "Engine/client/SceneRenderer.h"
-#include "Engine/service/IRenderService.h"
+#include "MyCraft/client/SceneRenderer.hpp"
+#include "MyCraft/service/IRenderService.hpp"
 
 #include "game/client/ClientEntity.h"
 #include "game/core/BlockRegistry.h"

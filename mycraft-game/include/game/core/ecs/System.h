@@ -3,8 +3,8 @@
 #include <functional>
 #include <glm/glm.hpp>
 
-#include "Engine/ecs/ISystem.h"
-#include "Engine/ecs/SystemScheduler.h"
+#include "MyCraft/ecs/ISystem.hpp"
+#include "MyCraft/ecs/SystemScheduler.hpp"
 
 namespace game::core::ecs {
 

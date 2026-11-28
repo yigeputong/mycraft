@@ -1,5 +1,5 @@
-#include "Engine/tool/NetworkServer.h"
-#include "Engine/tool/Log.h"
+#include "MyCraft/tool/NetworkServer.hpp"
+#include "MyCraft/tool/Log.hpp"
 
 namespace Eng::tool {
 

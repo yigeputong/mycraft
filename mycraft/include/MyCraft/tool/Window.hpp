@@ -8,9 +8,9 @@
 #include <SDL3/SDL.h>
 
 //clients
-#include "Engine/tool/Configs.h"
-#include "Engine/tool/Log.h"
-#include "Engine/service/IRenderService.h"
+#include "MyCraft/tool/Configs.hpp"
+#include "MyCraft/tool/Log.hpp"
+#include "MyCraft/service/IRenderService.hpp"
 
 namespace Eng::tool {
 

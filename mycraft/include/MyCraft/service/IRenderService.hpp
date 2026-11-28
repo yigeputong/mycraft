@@ -40,7 +40,7 @@
 #include <utility>
 #include <vector>
 
-#include "Engine/tool/Configs.h"
+#include "MyCraft/tool/Configs.hpp"
 
 namespace Eng::tool {
 class Window;

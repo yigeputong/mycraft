@@ -1,7 +1,7 @@
 #include "game/client/MeshManager.h"
 
-#include "Engine/tool/Log.h"
-#include "Engine/tool/Platform.h"
+#include "MyCraft/tool/Log.hpp"
+#include "MyCraft/tool/Platform.hpp"
 
 #include "game/client/MeshBuilderUtils.h"
 #include "game/client/RenderTypes.h"

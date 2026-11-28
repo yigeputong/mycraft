@@ -1,6 +1,6 @@
-#include "Engine/tool/Log.h"
-#include "Engine/tool/FileTool.h"
-#include "Engine/tool/Platform.h"
+#include "MyCraft/tool/Log.hpp"
+#include "MyCraft/tool/FileTool.hpp"
+#include "MyCraft/tool/Platform.hpp"
 #include <SDL3/SDL_log.h>
 
 namespace Eng::tool {

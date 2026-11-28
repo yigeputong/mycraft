@@ -1,7 +1,7 @@
 #include "game/core/BlockRegistry.h"
 #include <nlohmann/json.hpp>
-#include "Engine/tool/FileTool.h"
-#include "Engine/tool/Platform.h"
+#include "MyCraft/tool/FileTool.hpp"
+#include "MyCraft/tool/Platform.hpp"
 #include <SDL3/SDL_filesystem.h>
 #include <algorithm>
 #include <stdexcept>

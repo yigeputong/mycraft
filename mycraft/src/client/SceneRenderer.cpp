@@ -1,4 +1,4 @@
-#include "Engine/client/SceneRenderer.h"
+#include "MyCraft/client/SceneRenderer.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -7,7 +7,7 @@
 #include <span>
 #include <stdexcept>
 
-#include "Engine/tool/Log.h"
+#include "MyCraft/tool/Log.hpp"
 
 namespace Eng::client {
 

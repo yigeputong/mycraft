@@ -14,7 +14,7 @@ target_include_directories(game-server PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 target_link_libraries(game-server 
-    PUBLIC engine-core engine-net engine-ecs
+    PUBLIC mc-core mc-net mc-ecs
     PRIVATE nlohmann_json::nlohmann_json project_options project_sanitizer
 )
 
@@ -43,7 +43,7 @@ if(ANDROID)
     # 安卓下没有 SDL3::SDL3main 这个 Target，直接链接 SDL3::SDL3 即可。
     # 安卓的入口点是通过 Java 层的 SDLActivity 调用 JNI 处理的。
     target_link_libraries(main PRIVATE 
-        game-server engine-client project_options project_sanitizer 
+        game-server mc-client project_options project_sanitizer 
         SDL3::SDL3 GLESv3
     )
     target_compile_definitions(main PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
@@ -51,7 +51,7 @@ else()
     # 桌面平台：保持原样编译成 exe
     add_executable(mycraft ${CLIENT_SRCS})
     target_include_directories(mycraft PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_link_libraries(mycraft PRIVATE game-server engine-client project_options project_sanitizer)
+    target_link_libraries(mycraft PRIVATE game-server mc-client project_options project_sanitizer)
     target_compile_definitions(mycraft PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
 
     # 桌面端的 ASan 运行时拷贝
@@ -98,7 +98,7 @@ else()
     # 桌面端的 assets 同步（Android 不需要，因为 Gradle 会自动打进 apk）
     add_custom_target(copy_assets ALL
         COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${PROJECT_SOURCE_DIR}/mycraft/assets
+            ${PROJECT_SOURCE_DIR}/mycraft-game/assets
             $<TARGET_FILE_DIR:mycraft>/assets
         COMMENT "Copying assets to output directory"
     )

@@ -4,10 +4,10 @@
 #include <cstddef>
 #include <random>
 
-#include "Engine/tool/MessageReader.h"
-#include "Engine/tool/MessageWriter.h"
-#include "Engine/tool/NetworkTransport.h"
-#include "Engine/tool/Transport.h"
+#include "MyCraft/tool/MessageReader.hpp"
+#include "MyCraft/tool/MessageWriter.hpp"
+#include "MyCraft/tool/NetworkTransport.hpp"
+#include "MyCraft/tool/Transport.hpp"
 
 #include "game/GameServer.h"
 #include "game/Protocol.h"

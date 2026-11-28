@@ -2,7 +2,7 @@
 #include <glm/glm.hpp>
 #include <optional>
 
-#include "Engine/ecs/EntityStore.h"
+#include "MyCraft/ecs/EntityStore.hpp"
 
 #include "game/core/ecs/ComponentsShared.h"
 

@@ -1,4 +1,4 @@
-#include "Engine/service/AssetService.h"
+#include "MyCraft/service/AssetService.hpp"
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
@@ -15,7 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "Engine/tool/Platform.h"
+#include "MyCraft/tool/Platform.hpp"
 
 namespace Eng::service {
 

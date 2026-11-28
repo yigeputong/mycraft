@@ -1,8 +1,8 @@
-#include "Engine/tool/FileTool.h"
+#include "MyCraft/tool/FileTool.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_log.h>
 #include <string>
-#include "Engine/tool/Platform.h"
+#include "MyCraft/tool/Platform.hpp"
 
 #ifdef __APPLE__
 #include <TargetConditionals.h>

@@ -2,7 +2,7 @@
 
 #include <optional>
 
-#include "Engine/ecs/EntityStore.h"
+#include "MyCraft/ecs/EntityStore.hpp"
 
 #include "game/core/ecs/EntityCommon.h"
 #include "game/server/Components.h"

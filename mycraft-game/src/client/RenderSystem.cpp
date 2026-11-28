@@ -5,7 +5,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "Engine/ecs/Entity.h"
+#include "MyCraft/ecs/Entity.hpp"
 
 #include "game/client/RenderTypes.h"
 

@@ -8,9 +8,9 @@
 #include <unordered_set>
 #include <vector>
 
-#include "Engine/client/SceneRenderer.h"
-#include "Engine/service/IRenderService.h"
-#include "Engine/tool/RAIIThread.h"
+#include "MyCraft/client/SceneRenderer.hpp"
+#include "MyCraft/service/IRenderService.hpp"
+#include "MyCraft/tool/RAIIThread.hpp"
 
 #include "game/client/ClientWorld.h"
 #include "game/server/WorldGenerator.h"

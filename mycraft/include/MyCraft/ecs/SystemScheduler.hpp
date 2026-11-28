@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "Engine/ecs/ISystem.h"
+#include "MyCraft/ecs/ISystem.hpp"
 
 namespace Eng::ecs {
 

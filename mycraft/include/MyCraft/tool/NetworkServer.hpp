@@ -1,6 +1,6 @@
 #pragma once
-#include "Engine/tool/NetworkChannel.h"
-#include "Engine/tool/Log.h"
+#include "MyCraft/tool/NetworkChannel.hpp"
+#include "MyCraft/tool/Log.hpp"
 #include <functional>
 #include <memory>
 

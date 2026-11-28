@@ -6,8 +6,8 @@
 #include <memory>
 #include <string>
 
-#include "Engine/tool/Log.h"
-#include "Engine/tool/Platform.h"
+#include "MyCraft/tool/Log.hpp"
+#include "MyCraft/tool/Platform.hpp"
 #include "game/GameServer.h"
 
 int main(int argc, char* argv[]) {

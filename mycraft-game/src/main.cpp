@@ -7,9 +7,9 @@
 #include <memory>
 #include <string>
 
-#include "Engine/Engine.h"
-#include "Engine/tool/Log.h"
-#include "Engine/tool/Platform.h"
+#include "MyCraft/Engine.hpp"
+#include "MyCraft/tool/Log.hpp"
+#include "MyCraft/tool/Platform.hpp"
 
 #include "game/Game.h"
 #include "game/tool/SelfTest.h"
