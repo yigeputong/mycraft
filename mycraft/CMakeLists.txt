@@ -275,4 +275,44 @@ endif()
 if(NOT ANDROID)
     add_executable(mc-smoke ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke_rhi.cpp)
     target_link_libraries(mc-smoke PRIVATE mc)
+
+    # ---- 冒烟测试的着色器：同一份源码，出 Vulkan / OpenGL 两套 SPIR-V ----
+    # 不用根目录的 add_glsl_shader()：那个是给游戏资源目录（assets/shaders）用的，
+    # 产物位置和游戏绑定，测试要自己一份放可执行文件旁边。
+    if(GLSLC_EXECUTABLE)
+        set(MCE_SMOKE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/smoke_shaders)
+        set(MCE_SMOKE_SHADER_OUTPUTS "")
+
+        foreach(SHADER quad.vert quad.frag inst.vert inst.frag)
+            set(SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders/${SHADER})
+            foreach(VARIANT vk gl)
+                if(VARIANT STREQUAL "vk")
+                    set(GLSLC_FLAGS --target-env=vulkan1.2)
+                else()
+                    set(GLSLC_FLAGS --target-env=opengl4.5 -DUSE_OPENGL)
+                endif()
+                set(SHADER_OUT ${MCE_SMOKE_SHADER_DIR}/${SHADER}.${VARIANT}.spv)
+                add_custom_command(
+                    OUTPUT ${SHADER_OUT}
+                    COMMAND ${CMAKE_COMMAND} -E make_directory ${MCE_SMOKE_SHADER_DIR}
+                    COMMAND ${GLSLC_EXECUTABLE} ${GLSLC_FLAGS} ${SHADER_SRC} -o ${SHADER_OUT}
+                    DEPENDS ${SHADER_SRC}
+                    COMMENT "glslc ${SHADER} -> ${VARIANT}.spv"
+                    VERBATIM
+                )
+                list(APPEND MCE_SMOKE_SHADER_OUTPUTS ${SHADER_OUT})
+            endforeach()
+        endforeach()
+
+        add_custom_target(mc-smoke-shaders DEPENDS ${MCE_SMOKE_SHADER_OUTPUTS})
+        add_dependencies(mc-smoke mc-smoke-shaders)
+        add_custom_command(TARGET mc-smoke POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                ${MCE_SMOKE_SHADER_DIR}
+                $<TARGET_FILE_DIR:mc-smoke>/shaders
+            COMMENT "Copying smoke shaders next to mc-smoke"
+        )
+    else()
+        message(WARNING "glslc 未找到：mc-smoke 加载不到着色器，绘制用例会被跳过")
+    endif()
 endif()

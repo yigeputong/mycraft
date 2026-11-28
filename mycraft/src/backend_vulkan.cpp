@@ -250,9 +250,14 @@ struct TextureSlot {
     VkImageView view = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
     TextureFormat format = TextureFormat::RGBA8_UNorm;
+    // 上传要用它算 copy region 的 extent；少了这两个字段，
+    // vkCmdCopyBufferToImage 的 region 就是 0×0，一行都不会拷进去（贴图全黑）。
+    std::uint32_t width = 1;
+    std::uint32_t height = 1;
     std::uint32_t layers = 1;
     std::uint32_t mips = 1;
     bool sampled = false;
+    TextureUsage usage = TextureUsage::Sampled;
 };
 
 struct ShaderSlot {
@@ -266,6 +271,9 @@ struct PipelineSlot {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VertexLayout vertex_layout;
     std::uint32_t push_constant_size = 0;
+    // 正面绕序记在槽里：离屏目标不翻转视口，光栅化后的绕序与窗口那趟相反，
+    // 必须把 frontFace 一起反过来，否则背面剔除会把几何体整个剔掉。
+    VkFrontFace front_face = VK_FRONT_FACE_COUNTER_CLOCKWISE;
 };
 
 struct CommandBufferSlot {
@@ -297,6 +305,7 @@ public:
 
     void bindPipeline(PipelineHandle pipeline) override;
     void bindVertexBuffer(BufferHandle buffer, std::uint64_t offset = 0) override;
+    void bindInstanceBuffer(BufferHandle buffer, std::uint64_t offset = 0) override;
     void bindIndexBuffer(BufferHandle buffer, bool wide_indices = false,
                          std::uint64_t offset = 0) override;
     void bindUniformBuffer(BufferHandle buffer, std::uint32_t binding) override;
@@ -319,13 +328,20 @@ public:
     void drawIndexedIndirect(BufferHandle buffer, std::uint64_t offset, std::uint32_t draw_count,
                              std::uint32_t stride = sizeof(DrawIndirectCommand)) override;
 
+    void beginRenderPass(TextureHandle color, TextureHandle depth) override;
+    void endRenderPass() override;
+
     // 由设备在 beginFrame 时调用：记下这一帧的交换链图像下标。
     void prepareFrame(std::uint32_t image_index);
 
 private:
     void ensureRendering();
+    void applyFrontFace();
     void finishRendering();
     void flushBindings();
+    // 一次性绑定两条顶点流（binding 0 = 顶点、binding 1 = 实例）。
+    // 分成两条流是管线布局决定的：漏绑 binding 1 的后果是实例属性全读到 0。
+    void bindVertexStreams();
 
     VkDeviceImpl& m_device;
     VkCommandBuffer m_buffer = VK_NULL_HANDLE;
@@ -334,6 +350,19 @@ private:
 
     bool m_recording = false;
     bool m_rendering = false;
+    // 这一帧的窗口渲染是否还没清过屏（见 ensureRendering 的 loadOp 选择）。
+    bool m_swapchain_clear_pending = true;
+    // 当前渲染目标的尺寸：视口/裁剪框换算用它，而不是永远用窗口尺寸。
+    VkExtent2D m_target_extent{};
+    // 当前目标是否是"上下翻转"的（窗口翻转、离屏不翻转，见 ensureRendering）。
+    bool m_flip_viewport = true;
+    // 当前管线的正面绕序（动态状态，每帧/每目标都要重新下发）。
+    VkFrontFace m_front_face = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+
+    // 离屏渲染期间的目标：为空表示写交换链。
+    bool m_offscreen = false;
+    TextureHandle m_target_color{};
+    TextureHandle m_target_depth{};
 
     float m_clear_color[4] = {0.0f, 0.0f, 0.0f, 1.0f};
     float m_clear_depth = 1.0f;
@@ -343,6 +372,10 @@ private:
     std::uint32_t m_push_size = 0;
 
     VkBuffer m_vertex_buffer = VK_NULL_HANDLE;
+    VkDeviceSize m_vertex_offset = 0;
+    // 实例流（binding 1）。
+    VkBuffer m_instance_buffer = VK_NULL_HANDLE;
+    VkDeviceSize m_instance_offset = 0;
     VkBuffer m_index_buffer = VK_NULL_HANDLE;
     VkIndexType m_index_type = VK_INDEX_TYPE_UINT32;
 
@@ -523,6 +556,10 @@ void VkCommandBufferImpl::prepareFrame(std::uint32_t image_index) {
     m_image_index = image_index;
     m_recording = false;
     m_rendering = false;
+    m_swapchain_clear_pending = true;
+    m_offscreen = false;
+    m_target_color = {};
+    m_target_depth = {};
 }
 
 void VkCommandBufferImpl::begin() {
@@ -534,6 +571,9 @@ void VkCommandBufferImpl::begin() {
     m_pipeline = VK_NULL_HANDLE;
     m_pipeline_layout = VK_NULL_HANDLE;
     m_vertex_buffer = VK_NULL_HANDLE;
+    m_vertex_offset = 0;
+    m_instance_buffer = VK_NULL_HANDLE;
+    m_instance_offset = 0;
     m_index_buffer = VK_NULL_HANDLE;
     m_uniform_buffers.fill(VK_NULL_HANDLE);
     m_uniform_offsets.fill(0);
@@ -549,63 +589,114 @@ void VkCommandBufferImpl::ensureRendering() {
         return;
     }
 
+    // 目标是交换链还是离屏贴图，只影响"用哪张图、多大、转成什么布局"。
+    TextureSlot* target_slot = m_offscreen ? m_device.textureSlot(m_target_color) : nullptr;
+    TextureSlot* target_depth = (m_offscreen && m_target_depth.valid())
+                                    ? m_device.textureSlot(m_target_depth)
+                                    : nullptr;
+
+    VkImage color_image = VK_NULL_HANDLE;
+    VkImageView color_view = VK_NULL_HANDLE;
+    VkImage depth_image = VK_NULL_HANDLE;
+    VkImageView depth_view = VK_NULL_HANDLE;
+    VkExtent2D target_extent{};
+    std::uint32_t color_aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+
+    if (target_slot != nullptr) {
+        color_image = target_slot->image;
+        color_view = target_slot->view;
+        target_extent = {target_slot->width, target_slot->height};
+        if (target_depth != nullptr) {
+            depth_image = target_depth->image;
+            depth_view = target_depth->view;
+        }
+    } else {
+        color_image = m_device.swapchainImage(m_image_index);
+        color_view = m_device.swapchainView(m_image_index);
+        target_extent = m_device.extent();
+        depth_image = m_device.depthImage();
+        depth_view = m_device.depthView();
+    }
+
     VkImageMemoryBarrier barriers[2]{};
     barriers[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    // UNDEFINED 表示"内容可以丢弃"：每帧都清屏，所以不需要把上一帧的内容带过来。
     barriers[0].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     barriers[0].newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     barriers[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barriers[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barriers[0].image = m_device.swapchainImage(m_image_index);
-    barriers[0].subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    barriers[0].image = color_image;
+    barriers[0].subresourceRange = {color_aspect, 0, 1, 0, 1};
     barriers[0].srcAccessMask = 0;
     // 注意：阶段掩码属于 vkCmdPipelineBarrier 的参数，不属于 barrier 结构体本身。
     barriers[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
 
-    barriers[1] = barriers[0];
-    barriers[1].image = m_device.depthImage();
-    barriers[1].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    barriers[1].newLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-    barriers[1].subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
-    barriers[1].dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    std::uint32_t barrier_count = 1;
+    if (depth_image != VK_NULL_HANDLE) {
+        barriers[1] = barriers[0];
+        barriers[1].image = depth_image;
+        barriers[1].newLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        barriers[1].subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        barriers[1].dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        barrier_count = 2;
+    }
 
     vkCmdPipelineBarrier(m_buffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                          VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
                              VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
-                         0, 0, nullptr, 0, nullptr, 2, barriers);
+                         0, 0, nullptr, 0, nullptr, barrier_count, barriers);
 
     VkRenderingAttachmentInfo color{};
     color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    color.imageView = m_device.swapchainView(m_image_index);
+    color.imageView = color_view;
     color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    // 窗口那一趟一帧只清一次：离屏渲染结束后会重新 beginRendering，
+    // 第二次若再 CLEAR，就会把这一帧先前画好的东西擦掉。
+    const bool clear_now = m_offscreen || m_swapchain_clear_pending;
+    color.loadOp = clear_now ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
     color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     color.clearValue.color = {{m_clear_color[0], m_clear_color[1], m_clear_color[2],
                                m_clear_color[3]}};
 
     VkRenderingAttachmentInfo depth{};
     depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    depth.imageView = m_device.depthView();
+    depth.imageView = depth_view;
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-    depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depth.loadOp = clear_now ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
     depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     depth.clearValue.depthStencil = {m_clear_depth, 0};
 
     VkRenderingInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    rendering.renderArea = {{0, 0}, m_device.extent()};
+    rendering.renderArea = {{0, 0}, target_extent};
     rendering.layerCount = 1;
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &color;
-    rendering.pDepthAttachment = &depth;
+    rendering.pDepthAttachment = (depth_image != VK_NULL_HANDLE) ? &depth : nullptr;
     vkCmdBeginRendering(m_buffer, &rendering);
     m_rendering = true;
 
-    const VkExtent2D extent = m_device.extent();
-    VkViewport viewport{0.0f, 0.0f, static_cast<float>(extent.width),
-                        static_cast<float>(extent.height), 0.0f, 1.0f};
+    const float target_height = static_cast<float>(target_extent.height);
+    // 负高度视口 = 把 Vulkan 的 "NDC 里 Y 向下" 翻成 OpenGL 的 "Y 向上"。
+    // 但这只对**窗口**目标成立：离屏贴图要的是"行序与 GL 一致"，
+    // 也就是 clip 空间的底边落在贴图第 0 行。若对离屏也翻转，
+    // 贴图里存的就是上下颠倒的内容，采样出来必然镜像。
+    const bool flip = target_slot == nullptr;
+    // 视口/裁剪框的换算要按当前目标的尺寸与方向来（离屏时都不是窗口那一套）。
+    m_target_extent = target_extent;
+    m_flip_viewport = flip;
+    if (!m_offscreen) {
+        m_swapchain_clear_pending = false;
+    }
+
+    const VkViewport viewport{
+        0.0f, flip ? target_height : 0.0f, static_cast<float>(target_extent.width),
+        flip ? -target_height : target_height, 0.0f, 1.0f};
     vkCmdSetViewport(m_buffer, 0, 1, &viewport);
-    VkRect2D scissor{{0, 0}, extent};
+    VkRect2D scissor{{0, 0}, target_extent};
     vkCmdSetScissor(m_buffer, 0, 1, &scissor);
+    // frontFace 是动态状态，每换一次目标都要按新方向重新下发。
+    applyFrontFace();
 }
 
 void VkCommandBufferImpl::finishRendering() {
@@ -615,19 +706,63 @@ void VkCommandBufferImpl::finishRendering() {
     vkCmdEndRendering(m_buffer);
     m_rendering = false;
 
+    TextureSlot* target_slot = m_offscreen ? m_device.textureSlot(m_target_color) : nullptr;
+
     VkImageMemoryBarrier barrier{};
     barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
     barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    // 离屏图之后要被采样，交换链图之后要交给呈现引擎。
+    barrier.newLayout = (target_slot != nullptr) ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                                                 : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = m_device.swapchainImage(m_image_index);
+    barrier.image = (target_slot != nullptr) ? target_slot->image
+                                             : m_device.swapchainImage(m_image_index);
     barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    barrier.dstAccessMask = 0;
+    barrier.dstAccessMask = (target_slot != nullptr) ? VK_ACCESS_SHADER_READ_BIT : 0;
     vkCmdPipelineBarrier(m_buffer, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1,
-                         &barrier);
+                         (target_slot != nullptr) ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+                                                  : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &barrier);
+}
+
+void VkCommandBufferImpl::beginRenderPass(TextureHandle color, TextureHandle depth) {
+    TextureSlot* color_slot = m_device.textureSlot(color);
+    if (color_slot == nullptr || !hasFlag(color_slot->usage, TextureUsage::RenderTarget)) {
+        vkLog().debug("beginRenderPass: color texture is not a render target");
+        return;
+    }
+    TextureSlot* depth_slot = depth.valid() ? m_device.textureSlot(depth) : nullptr;
+    if (depth.valid() &&
+        (depth_slot == nullptr || !hasFlag(depth_slot->usage, TextureUsage::DepthTarget))) {
+        vkLog().debug("beginRenderPass: depth texture is not a depth target");
+        return;
+    }
+    if (depth_slot != nullptr &&
+        (depth_slot->width != color_slot->width || depth_slot->height != color_slot->height)) {
+        vkLog().debug("beginRenderPass: color {}x{} and depth {}x{} size mismatch",
+                      color_slot->width, color_slot->height, depth_slot->width, depth_slot->height);
+        return;
+    }
+
+    // 先把窗口那一趟收尾（如果已经开了），再切到离屏目标。
+    finishRendering();
+    m_offscreen = true;
+    m_target_color = color;
+    m_target_depth = depth;
+    ensureRendering();
+}
+
+void VkCommandBufferImpl::endRenderPass() {
+    if (!m_offscreen) {
+        return;
+    }
+    // finishRendering 会把离屏图转到 SHADER_READ_ONLY，之后才能被采样。
+    finishRendering();
+    m_offscreen = false;
+    m_target_color = {};
+    m_target_depth = {};
 }
 
 void VkCommandBufferImpl::end() {
@@ -648,6 +783,12 @@ void VkCommandBufferImpl::bindPipeline(PipelineHandle pipeline) {
     m_pipeline = slot->pipeline;
     m_pipeline_layout = slot->layout;
     m_push_size = slot->push_constant_size;
+    m_front_face = slot->front_face;
+    // 管线里的 frontFace 是动态状态，必须在这里显式下发一次；
+    // 离屏目标不翻转视口，光栅化绕序与窗口那趟相反，所以要跟着翻过来。
+    if (m_rendering) {
+        applyFrontFace();
+    }
 }
 
 void VkCommandBufferImpl::bindVertexBuffer(BufferHandle buffer, std::uint64_t offset) {
@@ -656,7 +797,26 @@ void VkCommandBufferImpl::bindVertexBuffer(BufferHandle buffer, std::uint64_t of
         return;
     }
     m_vertex_buffer = slot->buffer;
-    (void)offset;  // 顶点缓冲偏移在 draw 里通过 first_vertex 表达，绑定固定在 0。
+    m_vertex_offset = offset;
+}
+
+void VkCommandBufferImpl::bindVertexStreams() {
+    if (m_vertex_buffer == VK_NULL_HANDLE) {
+        return;
+    }
+    VkBuffer buffers[2] = {m_vertex_buffer, m_instance_buffer};
+    VkDeviceSize offsets[2] = {m_vertex_offset, m_instance_offset};
+    const std::uint32_t count = m_instance_buffer != VK_NULL_HANDLE ? 2u : 1u;
+    vkCmdBindVertexBuffers(m_buffer, 0, count, buffers, offsets);
+}
+
+void VkCommandBufferImpl::bindInstanceBuffer(BufferHandle buffer, std::uint64_t offset) {
+    BufferSlot* slot = m_device.bufferSlot(buffer);
+    if (slot == nullptr) {
+        return;
+    }
+    m_instance_buffer = slot->buffer;
+    m_instance_offset = offset;
 }
 
 void VkCommandBufferImpl::bindIndexBuffer(BufferHandle buffer, bool wide_indices,
@@ -778,14 +938,32 @@ void VkCommandBufferImpl::clearColorAndDepth(const float color[4], float depth) 
 void VkCommandBufferImpl::setViewport(float x, float y, float width, float height, float min_depth,
                                      float max_depth) {
     ensureRendering();
-    VkViewport viewport{x, y, width, height, min_depth, max_depth};
+    // 视口 y 按 GL 习惯：给出的 (x, y) 是**左下角**。
+    // 窗口目标是翻转的，锚点 = 高度 - y、高度取负；
+    // 离屏目标不翻转，锚点就是 y、高度取正。
+    const float target_height = static_cast<float>(m_target_extent.height);
+    const float anchor = m_flip_viewport ? (target_height - y) : y;
+    const float signed_height = m_flip_viewport ? -height : height;
+    const VkViewport viewport{x, anchor, width, signed_height, min_depth, max_depth};
     vkCmdSetViewport(m_buffer, 0, 1, &viewport);
+}
+
+void VkCommandBufferImpl::applyFrontFace() {
+    // 视口翻转时，光栅化后的绕序和 clip 空间一致；不翻转时整个画面被上下镜像，
+    // 绕序也跟着反过来。所以"正面"要按目标方向取反，否则背面剔除会剔错一半几何体。
+    const VkFrontFace opposite = m_front_face == VK_FRONT_FACE_COUNTER_CLOCKWISE
+                                     ? VK_FRONT_FACE_CLOCKWISE
+                                     : VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    vkCmdSetFrontFace(m_buffer, m_flip_viewport ? m_front_face : opposite);
 }
 
 void VkCommandBufferImpl::setScissor(std::int32_t x, std::int32_t y, std::uint32_t width,
                                      std::uint32_t height) {
     ensureRendering();
-    VkRect2D rect{{x, y}, {width, height}};
+    // 视口被翻过来了，裁剪框也要跟着换算：GL 的 y 从底边算，Vulkan 的从顶边算。
+    const std::int32_t target_height = static_cast<std::int32_t>(m_target_extent.height);
+    const std::int32_t rect_y = m_flip_viewport ? target_height - y - static_cast<std::int32_t>(height) : y;
+    VkRect2D rect{{x, rect_y}, {width, height}};
     vkCmdSetScissor(m_buffer, 0, 1, &rect);
 }
 
@@ -797,10 +975,7 @@ void VkCommandBufferImpl::draw(std::uint32_t vertex_count, std::uint32_t instanc
     }
     vkCmdBindPipeline(m_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
     flushBindings();
-    if (m_vertex_buffer != VK_NULL_HANDLE) {
-        constexpr VkDeviceSize offsets[1] = {0};
-        vkCmdBindVertexBuffers(m_buffer, 0, 1, &m_vertex_buffer, offsets);
-    }
+    bindVertexStreams();
     vkCmdDraw(m_buffer, vertex_count, instance_count, first_vertex, first_instance);
 }
 
@@ -813,10 +988,7 @@ void VkCommandBufferImpl::drawIndexed(std::uint32_t index_count, std::uint32_t i
     }
     vkCmdBindPipeline(m_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
     flushBindings();
-    if (m_vertex_buffer != VK_NULL_HANDLE) {
-        constexpr VkDeviceSize offsets[1] = {0};
-        vkCmdBindVertexBuffers(m_buffer, 0, 1, &m_vertex_buffer, offsets);
-    }
+    bindVertexStreams();
     vkCmdDrawIndexed(m_buffer, index_count, instance_count, first_index, vertex_offset,
                      first_instance);
 }
@@ -830,10 +1002,7 @@ void VkCommandBufferImpl::drawIndexedIndirect(BufferHandle buffer, std::uint64_t
     }
     vkCmdBindPipeline(m_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
     flushBindings();
-    if (m_vertex_buffer != VK_NULL_HANDLE) {
-        constexpr VkDeviceSize offsets[1] = {0};
-        vkCmdBindVertexBuffers(m_buffer, 0, 1, &m_vertex_buffer, offsets);
-    }
+    bindVertexStreams();
     vkCmdDrawIndexedIndirect(m_buffer, slot->buffer, offset, draw_count, stride);
 }
 
@@ -1650,9 +1819,12 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
 
     TextureSlot slot{};
     slot.format = desc.format;
+    slot.width = std::max(1u, desc.width);
+    slot.height = std::max(1u, desc.height);
     slot.layers = std::max(1u, desc.array_layers);
     slot.mips = std::max(1u, desc.mip_levels);
     slot.sampled = hasFlag(desc.usage, TextureUsage::Sampled);
+    slot.usage = desc.usage;
 
     VkImageCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -1679,7 +1851,9 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
     VkImageViewCreateInfo view{};
     view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     view.image = slot.image;
-    view.viewType = slot.layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
+    // 视图类型跟着引擎的约定走：贴图一律按 2D 数组暴露（层数 1 也是数组），
+    // 这样 sampler2DArray 在两边的语义完全一致。
+    view.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
     view.format = toVkFormat(desc.format);
     view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, slot.mips, 0, slot.layers};
     vkCreateImageView(m_device, &view, nullptr, &slot.view);
@@ -1754,19 +1928,29 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
 
     std::vector<VkVertexInputBindingDescription> bindings;
     std::vector<VkVertexInputAttributeDescription> attributes;
-    if (desc.vertex_layout.valid() && !desc.vertex_layout.attributes.empty()) {
+
+    if (vertexStreamsConflict(desc.vertex_layout, desc.instance_layout)) {
+        vkLog().debug("createPipeline: vertex layout and instance layout share a location ({})",
+                      desc.debug_name);
+        return {};
+    }
+    const auto append_stream = [&](const VertexLayout& layout, std::uint32_t binding_index,
+                                   VkVertexInputRate rate) {
+        if (!layout.valid() || layout.attributes.empty()) {
+            return;
+        }
         VkVertexInputBindingDescription binding{};
-        binding.binding = 0;
-        binding.stride = desc.vertex_layout.stride;
-        binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+        binding.binding = binding_index;
+        binding.stride = layout.stride;
+        binding.inputRate = rate;
         bindings.push_back(binding);
 
-        for (const VertexAttribute& attribute : desc.vertex_layout.attributes) {
+        for (const VertexAttribute& attribute : layout.attributes) {
             const std::uint32_t locations = locationCount(attribute.format);
             for (std::uint32_t row = 0; row < locations; ++row) {
                 VkVertexInputAttributeDescription description{};
                 description.location = attribute.location + row;
-                description.binding = 0;
+                description.binding = binding_index;
                 description.format = VK_FORMAT_R32G32B32A32_SFLOAT;
                 const std::uint32_t components = componentCount(attribute.format);
                 switch (components) {
@@ -1779,7 +1963,10 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
                 attributes.push_back(description);
             }
         }
-    }
+    };
+
+    append_stream(desc.vertex_layout, 0, VK_VERTEX_INPUT_RATE_VERTEX);
+    append_stream(desc.instance_layout, 1, VK_VERTEX_INPUT_RATE_INSTANCE);
 
     VkPipelineVertexInputStateCreateInfo vertex_input{};
     vertex_input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -1803,6 +1990,8 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
                                                              : VK_POLYGON_MODE_FILL;
     rasterizer.cullMode = toVkCullMode(desc.state.rasterizer.cull_mode);
     rasterizer.frontFace = toVkFrontFace(desc.state.rasterizer.front_face);
+    // frontFace 是动态状态（下面的 dynamic_states 里声明了），这里填的值只是初始值，
+    // 真正生效的是 ensureRendering()/bindPipeline() 里按目标方向调 vkCmdSetFrontFace。
     rasterizer.lineWidth = desc.state.rasterizer.line_width;
 
     VkPipelineMultisampleStateCreateInfo multisample{};
@@ -1839,11 +2028,12 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
     blend.attachmentCount = 1;
     blend.pAttachments = &blend_attachment;
 
-    const VkDynamicState dynamic_states[2] = {VK_DYNAMIC_STATE_VIEWPORT,
-                                              VK_DYNAMIC_STATE_SCISSOR};
+    const VkDynamicState dynamic_states[3] = {VK_DYNAMIC_STATE_VIEWPORT,
+                                              VK_DYNAMIC_STATE_SCISSOR,
+                                              VK_DYNAMIC_STATE_FRONT_FACE};
     VkPipelineDynamicStateCreateInfo dynamic{};
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-    dynamic.dynamicStateCount = 2;
+    dynamic.dynamicStateCount = 3;
     dynamic.pDynamicStates = dynamic_states;
 
     VkPipelineLayoutCreateInfo layout_info{};
@@ -1863,6 +2053,7 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
     PipelineSlot slot{};
     slot.vertex_layout = desc.vertex_layout;
     slot.push_constant_size = desc.push_constant_size;
+    slot.front_face = toVkFrontFace(desc.state.rasterizer.front_face);
 
     if (!check(vkCreatePipelineLayout(m_device, &layout_info, nullptr, &slot.layout),
                "vkCreatePipelineLayout")) {
@@ -2054,6 +2245,9 @@ void VkDeviceImpl::updateTexture(TextureHandle handle, std::uint32_t layer,
 
     VkBufferImageCopy region{};
     region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip_level, layer, 1};
+    // extent 必须显式给足，否则是 0×0×0 的空拷贝——命令合法、什么都不拷，
+    // 结果就是"上传成功但贴图全黑"，排查起来比崩溃还难受。
+    region.imageExtent = {slot->width, slot->height, 1};
     vkCmdCopyBufferToImage(cmd, staging, slot->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
                            &region);
 

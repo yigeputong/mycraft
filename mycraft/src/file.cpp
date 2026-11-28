@@ -203,7 +203,17 @@ Expected<std::vector<std::byte>> readFileBytes(std::string_view path) {
 
     SDL_IOStream* io = SDL_IOFromFile(resolved.c_str(), "rb");
     if (io == nullptr) {
-        return std::unexpected(lastSdlError());
+        // 失败信息里带上实际解析后的路径——业务层只给了相对路径，
+        // 看不到这个绝对路径的话，排查"文件到底被找去了哪"会很费劲。
+        const char* reason = SDL_GetError();
+        std::string message = "failed to open \"";
+        message += resolved;
+        message += "\"";
+        if (reason != nullptr && reason[0] != '\0') {
+            message += ": ";
+            message += reason;
+        }
+        return std::unexpected(Error{std::string_view{message}});
     }
 
     std::vector<std::byte> buffer;
@@ -212,11 +222,11 @@ Expected<std::vector<std::byte>> readFileBytes(std::string_view path) {
     std::byte chunk[kReadChunkBytes];
     for (;;) {
         const std::size_t read = SDL_ReadIO(io, chunk, sizeof(chunk));
-        if (read > 0) {
-            buffer.insert(buffer.end(), chunk, chunk + read);
-        }
 
-        if (read < sizeof(chunk)) {
+        // 注意：SDL_ReadIO 返回小于请求长度**不代表**到文件尾——
+        // 只有返回 0 且 SDL_GetIOStatus() == EOF 才是正常结束。
+        // 之前按"短读即 EOF"写，会把任何小于 64KB 的普通文件判成读失败。
+        if (read == 0) {
             if (SDL_GetIOStatus(io) == SDL_IO_STATUS_EOF) {
                 break;
             }
@@ -224,6 +234,8 @@ Expected<std::vector<std::byte>> readFileBytes(std::string_view path) {
             SDL_CloseIO(io);
             return std::unexpected(error);
         }
+
+        buffer.insert(buffer.end(), chunk, chunk + read);
     }
 
     SDL_CloseIO(io);

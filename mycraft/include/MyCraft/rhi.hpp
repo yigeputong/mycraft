@@ -40,6 +40,19 @@
 //   5. destroy* 之后句柄池的 generation 自增：旧句柄立即失效，用它不会误删别人的资源。
 //   6. push constant 在 GL 后端落成 UBO（globalBinding(0,2)），在 Vulkan 后端是真正的
 //      push constant；着色器侧两套写法由构建期决定，业务层只负责给出字节。
+//
+// 引擎对作者的承诺（跨后端一致的约定，业务层按这一套写就够了）：
+//   A. 裁剪空间按 OpenGL 约定：Y 向上、逆时针为正面。
+//      Vulkan 后端用负高度视口在光栅化阶段翻过来，所以投影矩阵**不需要**为 Vulkan 翻 Y。
+//   B. 视口与裁剪框的 y 都从**底边**算（同样按 OpenGL 习惯），Vulkan 后端负责换算。
+//   C. 贴图一律是 2D 数组：层数 1 也是数组，着色器里统一用 sampler2DArray 采样。
+//   D. 贴图坐标 (0,0) 对应数据的第一行第一列，两个后端相同，不做额外翻转。
+//   E. 渲染图像时，"贴图第 0 行"永远是画面的**底边**，两个后端相同。
+//      所以用离屏贴图做中间结果时，采样端不需要翻转 v。
+//      实现上：Vulkan 只对**窗口**目标翻转视口，离屏目标不翻转——两者的行序约定因此一致。
+//   F. 正面绕序与视口方向是一对：视口翻转时绕序跟着镜像，两者必须同时处理。
+//      这是后端内部的责任（Vulkan 把 frontFace 当动态状态按目标方向下发），
+//      业务层只要按 A 的约定写就好，不感知。
 // =============================================================================
 
 #include <cstddef>
@@ -221,6 +234,26 @@ struct VertexLayout {
     [[nodiscard]] bool valid() const noexcept;
 };
 
+// 顶点流与实例流共用同一套 location 编号，重叠意味着同一个 location 被声明了两次。
+// 各驱动对此的行为不一致，所以 createPipeline 必须在建管线时拒绝，而不是画出奇怪的东西。
+[[nodiscard]] inline bool vertexStreamsConflict(const VertexLayout& vertex,
+                                                const VertexLayout& instance) noexcept {
+    for (const VertexAttribute& a : vertex.attributes) {
+        for (const VertexAttribute& b : instance.attributes) {
+            const std::uint32_t count_a = locationCount(a.format);
+            const std::uint32_t count_b = locationCount(b.format);
+            for (std::uint32_t i = 0; i < count_a; ++i) {
+                for (std::uint32_t j = 0; j < count_b; ++j) {
+                    if (a.location + i == b.location + j) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
 // =============================================================================
 // 固定管线状态
 // =============================================================================
@@ -365,7 +398,11 @@ struct ShaderDesc {
 struct PipelineDesc {
     ShaderHandle vertex_shader{};
     ShaderHandle fragment_shader{};
+    // 顶点流（binding 0）：每个顶点一份。
     VertexLayout vertex_layout{};
+    // 实例流（binding 1）：每个实例一份，由 bindInstanceBuffer 绑定。
+    // 空表示这条管线不读实例数据；两个流的 location 不许重叠（重叠会在 createPipeline 时被拒绝）。
+    VertexLayout instance_layout{};
     GraphicsPipelineState state{};
     TextureFormat color_format = TextureFormat::RGBA8_UNorm;
     TextureFormat depth_format = TextureFormat::D32_SFloat;
@@ -400,6 +437,9 @@ public:
 
     virtual void bindPipeline(PipelineHandle pipeline) = 0;
     virtual void bindVertexBuffer(BufferHandle buffer, std::uint64_t offset = 0) = 0;
+    // 实例流（binding 1）：步进为"每实例一次"，布局由 PipelineDesc::instance_layout 描述。
+    // 与顶点流是两条独立的流——不要在同一个 buffer 里混放，偏移也从 buffer 起点算。
+    virtual void bindInstanceBuffer(BufferHandle buffer, std::uint64_t offset = 0) = 0;
     virtual void bindIndexBuffer(BufferHandle buffer, bool wide_indices = false,
                                  std::uint64_t offset = 0) = 0;
     virtual void bindUniformBuffer(BufferHandle buffer, std::uint32_t binding) = 0;
@@ -408,6 +448,19 @@ public:
     virtual void pushConstants(std::span<const std::byte> data) = 0;
 
     virtual void clearColorAndDepth(const float color[4], float depth = 1.0f) = 0;
+
+    // ---- 离屏渲染 ----
+    // 显式开关：beginRenderPass 之后所有绘制都写进 color（以及可选的 depth），
+    // endRenderPass 之后回到窗口的后备缓冲。
+    //
+    // 约定（引擎不替作者猜）：
+    //   * 贴图必须按 TextureUsage::RenderTarget / DepthTarget 创建，否则硬失败；
+    //   * color 与 depth 的尺寸必须一致，否则硬失败；
+    //   * color 的格式必须与管线里的 color_format 一致（各后端自行校验）；
+    //   * color 可以是数组贴图，此时只渲染 layer 0；
+    //   * 不做 MSAA、不做多颜色附件（真需要时再加，别提前抽象）。
+    virtual void beginRenderPass(TextureHandle color, TextureHandle depth = {}) = 0;
+    virtual void endRenderPass() = 0;
 
     virtual void setViewport(float x, float y, float width, float height,
                              float min_depth = 0.0f, float max_depth = 1.0f) = 0;

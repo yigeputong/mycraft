@@ -73,6 +73,9 @@ struct TextureSlot {
     TextureFormat format = TextureFormat::RGBA8_UNorm;
     std::uint32_t layers = 1;
     std::uint32_t mip_levels = 1;
+    std::uint32_t width = 1;
+    std::uint32_t height = 1;
+    TextureUsage usage = TextureUsage::Sampled;
 };
 
 struct ShaderSlot {
@@ -89,6 +92,8 @@ struct PipelineSlot {
     std::uint32_t push_size = 0;
     GraphicsPipelineState state{};
     VertexLayout layout{};
+    // 实例流布局：换管线时要用它把实例 buffer 重新绑到新 VAO 的 binding 1 上。
+    VertexLayout instance_layout{};
 };
 
 struct CommandBufferSlot {
@@ -206,6 +211,7 @@ public:
 
     void bindPipeline(PipelineHandle pipeline) override;
     void bindVertexBuffer(BufferHandle buffer, std::uint64_t offset) override;
+    void bindInstanceBuffer(BufferHandle buffer, std::uint64_t offset) override;
     void bindIndexBuffer(BufferHandle buffer, bool wide_indices,
                          std::uint64_t offset) override;
     void bindUniformBuffer(BufferHandle buffer, std::uint32_t binding) override;
@@ -227,9 +233,24 @@ public:
     void drawIndexedIndirect(BufferHandle buffer, std::uint64_t offset,
                              std::uint32_t draw_count, std::uint32_t stride) override;
 
+    void beginRenderPass(TextureHandle color, TextureHandle depth) override;
+    void endRenderPass() override;
+
 private:
     class GlDevice& m_device;
     PipelineHandle m_pipeline{};
+    // 索引格式随 bindIndexBuffer 记录：GL 的 draw 调用自己带类型，
+    // 所以这里必须记住上一次绑定的是 16 位还是 32 位索引，
+    // 否则 drawIndexed 只能猜——猜错就是整段索引读成乱码，屏幕上什么都没有。
+    GLenum m_index_type = GL_UNSIGNED_INT;
+    std::uint64_t m_index_offset = 0;
+    // 实例流：VAO 里 binding 1 的 buffer 与步进。
+    // 记录它是因为 bindPipeline 会切 VAO——切完之后上一条管线绑的实例 buffer 就没了，
+    // 所以换管线时要把它重新绑到新 VAO 上。
+    BufferHandle m_instance_buffer{};
+    std::uint64_t m_instance_offset = 0;
+    // 是否处于离屏渲染里：endRenderPass 要据此把 FBO 与视口还原。
+    bool m_in_render_pass = false;
 };
 
 class GlDevice final : public IDevice {
@@ -278,6 +299,9 @@ public:
 
     BufferSlot* bufferSlot(BufferHandle handle) { return m_buffers.get(handle); }
     TextureSlot* textureSlot(TextureHandle handle) { return m_textures.get(handle); }
+    // 离屏渲染的 FBO 缓存：句柄回收时整表作废（比追踪依赖便宜得多）。
+    GLuint framebufferFor(TextureHandle color, TextureHandle depth);
+    void releaseFramebuffers();
     PipelineSlot* pipelineSlot(PipelineHandle handle) { return m_pipelines.get(handle); }
 
     // 由工厂在构造之后调用：Ref 需要 weak_ptr 回查设备。
@@ -301,6 +325,7 @@ private:
     std::weak_ptr<IDevice> m_self;
     Pool<BufferHandle, BufferSlot> m_buffers;
     Pool<TextureHandle, TextureSlot> m_textures;
+    std::unordered_map<std::uint64_t, GLuint> m_framebuffers;
     Pool<ShaderHandle, ShaderSlot> m_shaders;
     Pool<PipelineHandle, PipelineSlot> m_pipelines;
     Pool<CommandBufferHandle, CommandBufferSlot> m_command_buffers;
@@ -401,6 +426,9 @@ TextureRef GlDevice::createTexture(const TextureDesc& desc) {
     slot.format = desc.format;
     slot.layers = std::max(1u, desc.array_layers);
     slot.mip_levels = std::max(1u, desc.mip_levels);
+    slot.width = std::max(1u, desc.width);
+    slot.height = std::max(1u, desc.height);
+    slot.usage = desc.usage;
 
     glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &slot.id);
     glTextureStorage3D(slot.id, static_cast<GLsizei>(slot.mip_levels),
@@ -480,6 +508,7 @@ PipelineRef GlDevice::createPipeline(const PipelineDesc& desc) {
     PipelineSlot slot;
     slot.state = desc.state;
     slot.layout = desc.vertex_layout;
+    slot.instance_layout = desc.instance_layout;
 
     slot.program = glCreateProgram();
     glAttachShader(slot.program, vs->id);
@@ -503,6 +532,13 @@ PipelineRef GlDevice::createPipeline(const PipelineDesc& desc) {
         return {};
     }
 
+    if (vertexStreamsConflict(desc.vertex_layout, desc.instance_layout)) {
+        g_log.debug("pipeline '{}' rejected: vertex layout and instance layout share a location",
+                    desc.debug_name);
+        glDeleteProgram(slot.program);
+        return {};
+    }
+
     glCreateVertexArrays(1, &slot.vao);
     for (const VertexAttribute& attribute : desc.vertex_layout.attributes) {
         const std::uint32_t locations = locationCount(attribute.format);
@@ -515,6 +551,23 @@ PipelineRef GlDevice::createPipeline(const PipelineDesc& desc) {
                                       GL_FLOAT, GL_FALSE, offset);
             glVertexArrayAttribBinding(slot.vao, location, 0);
         }
+    }
+
+    // 实例流：同样的 location/format，但绑到 binding 1，步进改成"每实例一次"。
+    for (const VertexAttribute& attribute : desc.instance_layout.attributes) {
+        const std::uint32_t locations = locationCount(attribute.format);
+        for (std::uint32_t row = 0; row < locations; ++row) {
+            const std::uint32_t location = attribute.location + row;
+            const std::uint32_t offset =
+                attribute.offset + row * componentCount(attribute.format) * sizeof(float);
+            glEnableVertexArrayAttrib(slot.vao, location);
+            glVertexArrayAttribFormat(slot.vao, location, static_cast<GLint>(componentCount(attribute.format)),
+                                      GL_FLOAT, GL_FALSE, offset);
+            glVertexArrayAttribBinding(slot.vao, location, 1);
+        }
+    }
+    if (!desc.instance_layout.attributes.empty()) {
+        glVertexArrayBindingDivisor(slot.vao, 1, 1);
     }
 
     slot.push_size = desc.push_constant_size;
@@ -605,11 +658,15 @@ bool GlDevice::validatePipelineProgram(std::uint32_t program, const PipelineDesc
     }
 
     std::unordered_map<int, int> declared;  // location -> 每个 location 的分量数
-    for (const VertexAttribute& attribute : desc.vertex_layout.attributes) {
-        const int components = static_cast<int>(componentCount(attribute.format));
-        const int locations = static_cast<int>(locationCount(attribute.format));
-        for (int row = 0; row < locations; ++row) {
-            declared[static_cast<int>(attribute.location) + row] = components;
+    // 顶点流与实例流共用同一套 location 编号，所以两边都要算进来，
+    // 否则实例属性会被当成"布局里没有"而误拒。
+    for (const VertexLayout* layout : {&desc.vertex_layout, &desc.instance_layout}) {
+        for (const VertexAttribute& attribute : layout->attributes) {
+            const int components = static_cast<int>(componentCount(attribute.format));
+            const int locations = static_cast<int>(locationCount(attribute.format));
+            for (int row = 0; row < locations; ++row) {
+                declared[static_cast<int>(attribute.location) + row] = components;
+            }
         }
     }
 
@@ -648,10 +705,9 @@ bool GlDevice::validatePipelineProgram(std::uint32_t program, const PipelineDesc
     }
 
     // ---- 2) push constant ----
-    // Vulkan 侧它是 push constant；GL 侧由引擎落成一个 UBO。
-    // 作者不会给这个块写 binding（Vulkan 的 push constant 没有 binding），
-    // 所以"binding 仍为 0 的 uniform 块"就是它——顺手绑到 globalBinding(0, 2)，
-    // 否则 PushConstants 写进去的 UBO 永远到不了着色器。
+    // Vulkan 侧它是 push constant；GL 侧由引擎落成一个 UBO，绑在 uniform block 索引 2
+    // （这是引擎的约定，所以 GL 分支的着色器要把这个块声明成 binding = 2）。
+    // 这里只做对账，不改写着色器声明的东西——绑定号写错属于作者的错误，不替它修。
     const GLuint push_index = static_cast<GLuint>(globalBinding(0, 2));
     GLint push_block_size = -1;
     GLint block_count = 0;
@@ -661,10 +717,7 @@ bool GlDevice::validatePipelineProgram(std::uint32_t program, const PipelineDesc
         GLint size = 0;
         glGetActiveUniformBlockiv(program, static_cast<GLuint>(i), GL_UNIFORM_BLOCK_BINDING, &binding);
         glGetActiveUniformBlockiv(program, static_cast<GLuint>(i), GL_UNIFORM_BLOCK_DATA_SIZE, &size);
-        if (binding == 0) {
-            glUniformBlockBinding(program, static_cast<GLuint>(i), push_index);
-            push_block_size = size;
-        } else if (binding == static_cast<GLint>(push_index)) {
+        if (binding == static_cast<GLint>(push_index)) {
             push_block_size = size;
         }
     }
@@ -714,6 +767,9 @@ void GlDevice::destroyBuffer(BufferHandle handle) {
 
 void GlDevice::destroyTexture(TextureHandle handle) {
     if (TextureSlot* slot = m_textures.get(handle); slot != nullptr) {
+        // 引用这张贴图的 FBO 现在都悬空了：整表作废重建，
+        // 比维护"每个 FBO 依赖谁"便宜，而且离屏渲染的 FBO 数量本来就很少。
+        releaseFramebuffers();
         glDeleteTextures(1, &slot->id);
         slot->id = 0;
         m_textures.release(handle);
@@ -788,6 +844,51 @@ bool GlDevice::beginFrame() {
     glDisable(GL_SCISSOR_TEST);
     m_frame_commands->begin();
     return true;
+}
+
+GLuint GlDevice::framebufferFor(TextureHandle color, TextureHandle depth) {
+    TextureSlot* color_slot = textureSlot(color);
+    if (color_slot == nullptr) {
+        return 0;
+    }
+    TextureSlot* depth_slot = depth.valid() ? textureSlot(depth) : nullptr;
+
+    // 句柄的下标与代号一起进 key：句柄会被回收，只用下标会串到别的贴图上。
+    std::uint64_t key = color.index;
+    key = (key << 16) ^ color.generation;
+    if (depth_slot != nullptr) {
+        key = (key << 32) ^ (static_cast<std::uint64_t>(depth.index) << 16) ^ depth.generation;
+    }
+
+    if (auto it = m_framebuffers.find(key); it != m_framebuffers.end()) {
+        return it->second;
+    }
+
+    GLuint fbo = 0;
+    glCreateFramebuffers(1, &fbo);
+    // 数组贴图当作图层 0 的 2D 附件（约定见 rhi.hpp 的 beginRenderPass 注释）。
+    glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, color_slot->id, 0);
+    if (depth_slot != nullptr) {
+        glNamedFramebufferTexture(fbo, GL_DEPTH_ATTACHMENT, depth_slot->id, 0);
+    }
+    const GLenum status = glCheckNamedFramebufferStatus(fbo, GL_FRAMEBUFFER);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        g_log.debug("render target incomplete (0x{:x}): {}x{}", status, color_slot->width,
+                    color_slot->height);
+        glDeleteFramebuffers(1, &fbo);
+        return 0;
+    }
+
+    m_framebuffers.emplace(key, fbo);
+    return fbo;
+}
+
+void GlDevice::releaseFramebuffers() {
+    for (const auto& [key, fbo] : m_framebuffers) {
+        (void)key;
+        glDeleteFramebuffers(1, &fbo);
+    }
+    m_framebuffers.clear();
 }
 
 void GlDevice::endFrame() {
@@ -876,6 +977,10 @@ void GlCommandBuffer::bindPipeline(PipelineHandle pipeline) {
     m_pipeline = pipeline;
     m_device.applyPipelineState(*slot);
     m_device.bindPipelineLayout(*slot);
+    // 换管线会切 VAO，之前绑在旧 VAO 上的实例 buffer 需要重新绑到新 VAO。
+    if (m_instance_buffer.index != 0) {
+        bindInstanceBuffer(m_instance_buffer, m_instance_offset);
+    }
 }
 
 void GlCommandBuffer::bindVertexBuffer(BufferHandle buffer, std::uint64_t offset) {
@@ -888,6 +993,19 @@ void GlCommandBuffer::bindVertexBuffer(BufferHandle buffer, std::uint64_t offset
                               static_cast<GLsizei>(pipeline->layout.stride));
 }
 
+void GlCommandBuffer::bindInstanceBuffer(BufferHandle buffer, std::uint64_t offset) {
+    m_instance_buffer = buffer;
+    m_instance_offset = offset;
+
+    BufferSlot* slot = m_device.bufferSlot(buffer);
+    PipelineSlot* pipeline = m_device.pipelineSlot(m_pipeline);
+    if (slot == nullptr || pipeline == nullptr || pipeline->instance_layout.stride == 0) {
+        return;
+    }
+    glVertexArrayVertexBuffer(pipeline->vao, 1, slot->id, static_cast<GLintptr>(offset),
+                              static_cast<GLsizei>(pipeline->instance_layout.stride));
+}
+
 void GlCommandBuffer::bindIndexBuffer(BufferHandle buffer, bool wide_indices,
                                       std::uint64_t offset) {
     BufferSlot* slot = m_device.bufferSlot(buffer);
@@ -896,8 +1014,8 @@ void GlCommandBuffer::bindIndexBuffer(BufferHandle buffer, bool wide_indices,
         return;
     }
     glVertexArrayElementBuffer(pipeline->vao, slot->id);
-    (void)wide_indices;  // GL 的索引类型随 draw 调用给出，这里不需要
-    (void)offset;
+    m_index_type = wide_indices ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
+    m_index_offset = offset;
 }
 
 void GlCommandBuffer::bindUniformBuffer(BufferHandle buffer, std::uint32_t binding) {
@@ -931,6 +1049,46 @@ void GlCommandBuffer::clearColorAndDepth(const float color[4], float depth) {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
+void GlCommandBuffer::beginRenderPass(TextureHandle color, TextureHandle depth) {
+    TextureSlot* color_slot = m_device.textureSlot(color);
+    if (color_slot == nullptr || !hasFlag(color_slot->usage, TextureUsage::RenderTarget)) {
+        g_log.debug("beginRenderPass: color texture is not a render target");
+        return;
+    }
+    TextureSlot* depth_slot = depth.valid() ? m_device.textureSlot(depth) : nullptr;
+    if (depth.valid() && (depth_slot == nullptr || !hasFlag(depth_slot->usage, TextureUsage::DepthTarget))) {
+        g_log.debug("beginRenderPass: depth texture is not a depth target");
+        return;
+    }
+    if (depth_slot != nullptr &&
+        (depth_slot->width != color_slot->width || depth_slot->height != color_slot->height)) {
+        // 尺寸不一致是作者的错，且各驱动处理不一——直接拒绝，别画出一半的帧。
+        g_log.debug("beginRenderPass: color {}x{} and depth {}x{} size mismatch", color_slot->width,
+                    color_slot->height, depth_slot->width, depth_slot->height);
+        return;
+    }
+
+    const GLuint fbo = m_device.framebufferFor(color, depth);
+    if (fbo == 0) {
+        return;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glViewport(0, 0, static_cast<GLsizei>(color_slot->width),
+               static_cast<GLsizei>(color_slot->height));
+    m_in_render_pass = true;
+}
+
+void GlCommandBuffer::endRenderPass() {
+    if (!m_in_render_pass) {
+        return;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, static_cast<GLsizei>(m_device.frameWidth()),
+               static_cast<GLsizei>(m_device.frameHeight()));
+    m_in_render_pass = false;
+}
+
 void GlCommandBuffer::setViewport(float x, float y, float width, float height,
                                   float min_depth, float max_depth) {
     glViewport(static_cast<GLint>(x), static_cast<GLint>(y), static_cast<GLsizei>(width),
@@ -954,9 +1112,12 @@ void GlCommandBuffer::draw(std::uint32_t vertex_count, std::uint32_t instance_co
 void GlCommandBuffer::drawIndexed(std::uint32_t index_count, std::uint32_t instance_count,
                                   std::uint32_t first_index, std::int32_t vertex_offset,
                                   std::uint32_t first_instance) {
+    const std::uint32_t index_size = (m_index_type == GL_UNSIGNED_INT) ? 4u : 2u;
+    const std::uint64_t byte_offset =
+        m_index_offset + static_cast<std::uint64_t>(first_index) * index_size;
     glDrawElementsInstancedBaseVertexBaseInstance(
-        GL_TRIANGLES, static_cast<GLsizei>(index_count), GL_UNSIGNED_INT,
-        reinterpret_cast<const void*>(static_cast<std::uintptr_t>(first_index) * sizeof(std::uint32_t)),
+        GL_TRIANGLES, static_cast<GLsizei>(index_count), m_index_type,
+        reinterpret_cast<const void*>(static_cast<std::uintptr_t>(byte_offset)),
         static_cast<GLsizei>(instance_count), vertex_offset, first_instance);
 }
 
@@ -967,7 +1128,9 @@ void GlCommandBuffer::drawIndexedIndirect(BufferHandle buffer, std::uint64_t off
         return;
     }
     glBindBuffer(GL_DRAW_INDIRECT_BUFFER, slot->id);
-    glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT,
+    // 索引类型跟着 bindIndexBuffer 走：之前写死 GL_UNSIGNED_INT，遇到 uint16 索引
+    // 会把索引缓冲读成两倍长，画出来是乱码。
+    glMultiDrawElementsIndirect(GL_TRIANGLES, m_index_type,
                                 reinterpret_cast<const void*>(static_cast<std::uintptr_t>(offset)),
                                 static_cast<GLsizei>(draw_count),
                                 static_cast<GLsizei>(stride));
