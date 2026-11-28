@@ -1,106 +1,123 @@
 # ============================================================
-# game-server 静态库 (桌面和安卓都需要)
+# engine-ecs：实体存储（纯头文件，不依赖任何其它引擎目标）
+# 只提供 EntityId 与 EntityStore<EntityT> 模板，不认识任何组件。
 # ============================================================
-add_library(game-server STATIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/server.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/server/WorldGenerator.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/server/WorldSave.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/server/DensityFunctionJson.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/LightEngine.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/data/DataLoader.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/tool/SelfTest.cpp
-)
-target_include_directories(game-server PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-target_link_libraries(game-server 
-    PUBLIC engine-core engine-net engine-ecs
-    PRIVATE nlohmann_json::nlohmann_json project_options project_sanitizer
-)
+add_library(engine-ecs INTERFACE)
+target_include_directories(engine-ecs INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 # ============================================================
-# 客户端
+# engine-core：日志 / 平台 / 配置
 # ============================================================
-# ★ 把要编译的源文件提出来
-set(CLIENT_SRCS
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/Game.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/client/MeshManager.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/client/TextureArray.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ClientWorld.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ClientUI.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/client/LODManager.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/client/MeshBuilderUtils.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ModelLoader.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/client/RenderSystem.cpp
+add_library(engine-core STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/tool/Log.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/tool/Platform.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/tool/FileTool.cpp
 )
+target_link_libraries(engine-core 
+    PUBLIC SDL3::SDL3
+    PRIVATE project_options project_sanitizer
+)
+target_include_directories(engine-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
+# 桌面端：iconv 是 SDL3 的底层依赖，在引擎层消化
+# 通过 PUBLIC 传播给所有使用方（engine-net / engine-client / game-server / mycraft），业务层无需感知
+if(NOT ANDROID)
+    find_package(Iconv REQUIRED)
+    target_link_libraries(engine-core PUBLIC Iconv::Iconv)
+endif()
+
+# Android 端：NDK bionic 不提供标准 iconv 符号
+# SDL3 预编译库若依赖系统 iconv 会链接失败，此处的定义仅影响用户侧头文件，
+# 真正的图标问题需通过 minSdk 或 vcpkg overlay 在更高层处理
 if(ANDROID)
-    # Android 平台：编译成动态库，名字叫 main
-    add_library(main SHARED ${CLIENT_SRCS})
-    target_include_directories(main PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    
-    # 安卓下没有 SDL3::SDL3main 这个 Target，直接链接 SDL3::SDL3 即可。
-    # 安卓的入口点是通过 Java 层的 SDLActivity 调用 JNI 处理的。
-    target_link_libraries(main PRIVATE 
-        game-server engine-client project_options project_sanitizer 
-        SDL3::SDL3 GLESv3
-    )
-    target_compile_definitions(main PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
-else()
-    # 桌面平台：保持原样编译成 exe
-    add_executable(mycraft ${CLIENT_SRCS})
-    target_include_directories(mycraft PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_link_libraries(mycraft PRIVATE game-server engine-client project_options project_sanitizer)
-    target_compile_definitions(mycraft PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
-
-    # 桌面端的 ASan 运行时拷贝
-    if(DEFINED ASAN_DLL_FILE)
-        add_custom_command(TARGET mycraft POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${ASAN_DLL_FILE}"
-                "$<TARGET_FILE_DIR:mycraft>/"
-            COMMENT "Copying ASan runtime DLL to mycraft"
-        )
-    endif()
-
-    # 桌面端专用的独立服务端
-    add_executable(mycraft-server ${CMAKE_CURRENT_SOURCE_DIR}/src/serverMain.cpp)
-    target_include_directories(mycraft-server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_link_libraries(mycraft-server PRIVATE game-server project_options project_sanitizer)
-    # CRT 链接：必须随配置切换。
-    # 项目与 vcpkg 都用动态 CRT（CMAKE_MSVC_RUNTIME_LIBRARY = MultiThreaded$<$<CONFIG:Debug>:Debug>DLL），
-    # 即 Debug = /MDd、Release = /MD。若在这里写死 release 的 ucrt.lib / msvcrt.lib，
-    # Debug 配置引用 _malloc_dbg / _free_dbg / _calloc_dbg / _CrtDbgReport（ucrtbased.dll）时会全部未定义。
-    target_link_libraries(mycraft-server PRIVATE
-        "$<$<CONFIG:Debug>:ucrtd.lib;msvcrtd.lib>"
-        "$<$<NOT:$<CONFIG:Debug>>:ucrt.lib;msvcrt.lib>"
-        oldnames.lib
-    )
+    target_compile_definitions(engine-core PUBLIC SDL_ICONV=1)
 endif()
 
 # ============================================================
-# Shader 编译 (两端都需要)
+# engine-net：网络（依赖 core）
 # ============================================================
-add_glsl_shader(shader_mesh   mesh)
-add_glsl_shader(shader_sky    sky)
-add_glsl_shader(shader_post   post)
-add_glsl_shader(shader_entity entity)
-add_glsl_shader(shader_water  water)
+add_library(engine-net STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/tool/NetworkChannel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/tool/NetworkServer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/tool/MemoryTransport.cpp
+)
+target_link_libraries(engine-net
+    PUBLIC engine-core SDL3_net::SDL3_net
+    PRIVATE project_options project_sanitizer
+)
+target_include_directories(engine-net PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-# 如果是安卓，main 依赖 shader；如果是桌面，mycraft 依赖 shader
-if(ANDROID)
-    add_dependencies(main shader_mesh shader_sky shader_post shader_entity shader_water)
-else()
-    add_dependencies(mycraft shader_mesh shader_sky shader_post shader_entity shader_water)
+# =============================================================
+# engine-client：窗口 / 输入 / 渲染 / ImGui
+# =============================================================
+add_library(engine-client STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Engine.cpp
     
-    # assets 位于 mycraft/ 业务层目录，用 PROJECT_SOURCE_DIR 显式定位
-    # 桌面端的 assets 同步（Android 不需要，因为 Gradle 会自动打进 apk）
-    add_custom_target(copy_assets ALL
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${PROJECT_SOURCE_DIR}/mycraft/assets
-            $<TARGET_FILE_DIR:mycraft>/assets
-        COMMENT "Copying assets to output directory"
+    # Tool
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/tool/Window.cpp
+    
+    # Service
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/WindowService.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/AssetService.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/InputService.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/OpenGLRenderService.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/VulkanRenderService.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/service/VMAImpl.cpp
+    
+    # Client (渲染大脑)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/client/SceneRenderer.cpp
+    
+    # ImGui
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_draw.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_tables.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_widgets.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends/imgui_impl_sdl3.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends/imgui_impl_opengl3.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends/imgui_impl_vulkan.cpp
+)
+target_link_libraries(engine-client
+    PUBLIC
+        engine-core
+        engine-net
+        SDL3::SDL3
+        $<IF:$<TARGET_EXISTS:SDL3_image::SDL3_image-shared>,SDL3_image::SDL3_image-shared,SDL3_image::SDL3_image-static>
+        glad::glad
+        glm::glm
+        volk::volk
+        Vulkan::Vulkan
+        GPUOpen::VulkanMemoryAllocator
+    PRIVATE
+        assimp::assimp
+        nlohmann_json::nlohmann_json
+        project_options
+        project_sanitizer
+)
+
+# 专门针对 Android 的 ImGui 渲染后端与 OpenGL ES 链接
+if(ANDROID)
+    # 强制 ImGui 走 OpenGL ES 3.0 渲染路径
+    target_compile_definitions(engine-client PRIVATE
+        IMGUI_IMPL_OPENGL_ES3
+        GL_GLEXT_PROTOTYPES
     )
-    add_dependencies(copy_assets mycraft)
+    # GLES 3.0 核心符号（glGenSamplers / glBindSampler / glBindVertexArray 等）
+    # 由 libGLESv3.so 导出，而非 libGLESv2.so
+    target_link_libraries(engine-client PRIVATE GLESv3)
+endif()
+
+target_include_directories(engine-client PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends
+)
+
+# ASan 运行时拷贝
+if(DEFINED ASAN_DLL_FILE AND NOT ANDROID)
+    add_custom_command(TARGET engine-client POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${ASAN_DLL_FILE}"
+            "$<TARGET_FILE_DIR:engine-client>/"
+        COMMENT "Copying ASan runtime DLL to engine-client"
+    )
 endif()
