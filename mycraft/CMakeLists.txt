@@ -121,3 +121,56 @@ if(DEFINED ASAN_DLL_FILE AND NOT ANDROID)
         COMMENT "Copying ASan runtime DLL to mc-client"
     )
 endif()
+
+# ============================================================
+# mc：v0.5.0 重写的新引擎静态库
+# 与旧的 mc-core / mc-net / mc-client 并存，逐模块替换，切换完成后整体删除旧目标。
+# 当前包含 R1（error/log/file/platform/clock/init）与 R2（window/input/imgui 平台层）。
+# ============================================================
+add_library(mc STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/init.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/log.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/file.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/platform.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/clock.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/window.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/imgui.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/rhi.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/backend_opengl.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/backend_vulkan.cpp
+    # VMA 的实现体必须单独占一个 TU（见文件头注释）
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/vma_impl.cpp
+
+    # ImGui 平台层（R2 只需要核心 + SDL3 后端）
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_draw.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_tables.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_widgets.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends/imgui_impl_sdl3.cpp
+)
+
+target_include_directories(mc PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends
+)
+
+target_link_libraries(mc
+    PUBLIC SDL3::SDL3
+    PRIVATE
+        glad::glad
+        volk::volk
+        Vulkan::Vulkan
+        GPUOpen::VulkanMemoryAllocator
+        project_options
+        project_sanitizer
+)
+
+# ============================================================
+# mc-smoke：RHI 冒烟测试（不参与游戏发布，只是"新引擎长什么样"的可运行样本）
+# 桌面端才有窗口与 GL 上下文，Android 上不构建。
+# ============================================================
+if(NOT ANDROID)
+    add_executable(mc-smoke ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke_rhi.cpp)
+    target_link_libraries(mc-smoke PRIVATE mc)
+endif()

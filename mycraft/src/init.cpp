@@ -1,0 +1,81 @@
+#include "MyCraft/init.hpp"
+
+#include <SDL3/SDL.h>
+
+#include <cstdint>
+#include <string_view>
+
+#include "MyCraft/log.hpp"
+#include "MyCraft/platform.hpp"
+
+namespace mc {
+namespace {
+
+// 引擎自己的日志。级别来自 Config.log_level 的初始值，之后可由调用方再调 setLevel。
+// 注意：init 不挂 sink，所以这条日志在调用方 addSink 之前是静默丢弃的。
+Logger g_core_log{"core"};
+
+Config g_config{};
+std::uint8_t g_initialized = 0;
+
+[[nodiscard]] SDL_InitFlags toSdlFlags(Feature features) noexcept {
+    SDL_InitFlags flags = 0;
+    if (hasFeature(features, Feature::Video)) {
+        flags |= SDL_INIT_VIDEO;
+    }
+    if (hasFeature(features, Feature::Audio)) {
+        flags |= SDL_INIT_AUDIO;
+    }
+    return flags;
+}
+
+}  // namespace
+
+Status init(const Config& config) {
+    if (g_initialized != 0) {
+        return ok();
+    }
+
+    g_config = config;
+    g_core_log.setLevel(config.log_level);
+
+    SDL_SetAppMetadata(g_config.app_name.c_str(), g_config.version.c_str(),
+                       g_config.org_name.c_str());
+
+    const SDL_InitFlags flags = toSdlFlags(g_config.features);
+    if (flags != 0 && !SDL_Init(flags)) {
+        return fail(SDL_GetError());
+    }
+
+    g_initialized = 1;
+
+    g_core_log.info("{} {} on {} (features={:#04x}, assets=\"{}\")",
+                    g_config.app_name, g_config.version,
+                    platformName(currentPlatform()),
+                    static_cast<unsigned>(g_config.features),
+                    g_config.assets_root);
+    return ok();
+}
+
+void shutdown() {
+    if (g_initialized == 0) {
+        return;
+    }
+
+    g_core_log.info("shutting down {} {}", g_config.app_name, g_config.version);
+
+    flushSinks();
+    removeAllSinks();
+    SDL_Quit();
+
+    g_initialized = 0;
+    g_config = Config{};
+}
+
+bool initialized() noexcept { return g_initialized != 0; }
+
+Feature features() noexcept { return g_config.features; }
+
+const Config& config() noexcept { return g_config; }
+
+}  // namespace mc
