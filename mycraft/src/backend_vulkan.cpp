@@ -728,6 +728,16 @@ void VkCommandBufferImpl::finishRendering() {
 }
 
 void VkCommandBufferImpl::beginRenderPass(TextureHandle color, TextureHandle depth) {
+    // 空的颜色句柄 = 回到交换链（"画到屏幕上"）。场景层用 pass 不传目标来表达这件事。
+    if (!color.valid()) {
+        finishRendering();
+        m_offscreen = false;
+        m_target_color = {};
+        m_target_depth = {};
+        ensureRendering();
+        return;
+    }
+
     TextureSlot* color_slot = m_device.textureSlot(color);
     if (color_slot == nullptr || !hasFlag(color_slot->usage, TextureUsage::RenderTarget)) {
         vkLog().debug("beginRenderPass: color texture is not a render target");

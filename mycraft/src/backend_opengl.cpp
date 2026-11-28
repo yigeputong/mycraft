@@ -1050,6 +1050,16 @@ void GlCommandBuffer::clearColorAndDepth(const float color[4], float depth) {
 }
 
 void GlCommandBuffer::beginRenderPass(TextureHandle color, TextureHandle depth) {
+    // 空的颜色句柄 = 默认 framebuffer（窗口/后备缓冲）。
+    // 场景层里"画到屏幕上"就是这么表达的：pass 不传目标，继承帧的目标（空）。
+    if (!color.valid()) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, static_cast<GLsizei>(m_device.frameWidth()),
+                   static_cast<GLsizei>(m_device.frameHeight()));
+        m_in_render_pass = true;
+        return;
+    }
+
     TextureSlot* color_slot = m_device.textureSlot(color);
     if (color_slot == nullptr || !hasFlag(color_slot->usage, TextureUsage::RenderTarget)) {
         g_log.debug("beginRenderPass: color texture is not a render target");

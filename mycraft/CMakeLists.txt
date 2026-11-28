@@ -147,6 +147,10 @@ set(MC_DETAIL_LOG_DEFS
     $<$<CONFIG:Debug>:MC_DETAIL_LOGS>
     $<$<CONFIG:RelWithDebInfo>:MC_DETAIL_LOGS>
 )
+# 必须是**目录级**定义：这个宏决定 Logger::debug() 是否有实体，
+# 而 debug() 在头文件里是模板——哪个 TU 看不到它，哪个 TU 里的诊断就整体消失。
+# 之前只挂给 mce-core，结果两个 RHI 后端的日志全被编译成了空操作。
+add_compile_definitions(${MC_DETAIL_LOG_DEFS})
 
 # ---- mce-core：日志 / 文件 / 平台 / 时钟 / 生命周期（永远存在）----
 add_library(mce-core STATIC
@@ -283,7 +287,7 @@ if(NOT ANDROID)
         set(MCE_SMOKE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/smoke_shaders)
         set(MCE_SMOKE_SHADER_OUTPUTS "")
 
-        foreach(SHADER quad.vert quad.frag inst.vert inst.frag)
+        foreach(SHADER quad.vert quad.frag inst.vert inst.frag cube.vert cube.frag)
             set(SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders/${SHADER})
             foreach(VARIANT vk gl)
                 if(VARIANT STREQUAL "vk")

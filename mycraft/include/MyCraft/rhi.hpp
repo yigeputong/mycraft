@@ -55,6 +55,8 @@
 //      业务层只要按 A 的约定写就好，不感知。
 // =============================================================================
 
+#include <array>
+#include <cmath>
 #include <cstddef>
 
 #if !defined(MC_ENABLE_RHI)
@@ -546,5 +548,37 @@ public:
 
 [[nodiscard]] Expected<std::shared_ptr<IDevice>> createDevice(Backend backend,
                                                              const DeviceDesc& desc);
+
+// ---------------------------------------------------------------------------
+// 投影矩阵：为什么它属于 RHI 而不是业务层
+// ---------------------------------------------------------------------------
+// OpenGL 的 NDC 深度是 [-1, 1]，Vulkan 是 [0, 1]。Y 轴我们已经在光栅化阶段
+// （负高度视口）翻掉了，但深度这一条**没法在光栅化阶段修**——它直接参与裁剪，
+// 超出 [0, 1] 的片元会被丢掉。
+//
+// 所以"业务只写一份投影矩阵"这件事必须有人代劳，而这个人只能知道后端的那个：
+// 就是这里。它不依赖场景层、不依赖资源，只依赖裁剪约定，所以放在 rhi 里。
+//
+// 返回值是 **列主序**（column-major）的 16 个 float，可以直接当作 uniform 数据
+// 上传，也可以直接喂给 glm（`glm::make_mat4(values.data())` 读到的就是同一份）。
+inline std::array<float, 16> makePerspective(float fov_y_radians, float aspect, float near_plane,
+                                             float far_plane, Backend backend) noexcept {
+    std::array<float, 16> result{};
+    const float focal = 1.0f / std::tan(fov_y_radians * 0.5f);
+
+    result[0] = focal / aspect;
+    result[5] = focal;
+    result[11] = -1.0f;
+
+    if (backend == Backend::Vulkan) {
+        // z' = 0.5 * z + 0.5，等价于把 GL 的 [-1, 1] 压进 [0, 1]。
+        result[10] = far_plane / (near_plane - far_plane);
+        result[14] = far_plane * near_plane / (near_plane - far_plane);
+    } else {
+        result[10] = (far_plane + near_plane) / (near_plane - far_plane);
+        result[14] = 2.0f * far_plane * near_plane / (near_plane - far_plane);
+    }
+    return result;
+}
 
 }  // namespace mc
