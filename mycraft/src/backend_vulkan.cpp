@@ -433,6 +433,7 @@ public:
                       std::span<const std::byte> data) override;
     void updateTexture(TextureHandle handle, std::uint32_t layer, std::uint32_t mip_level,
                        std::span<const std::byte> data) override;
+    void generateMipmaps(TextureHandle handle) override;
 
     bool beginFrame() override;
     void endFrame() override;
@@ -1859,7 +1860,11 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
     info.arrayLayers = slot.layers;
     info.samples = VK_SAMPLE_COUNT_1_BIT;
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    // TRANSFER_DST 是上传用的；mip 链要靠 blit 从上一级读，所以多级时还要 TRANSFER_SRC。
     info.usage = toVkUsage(desc.usage) | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (slot.mips > 1) {
+        info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    }
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
@@ -2295,6 +2300,75 @@ void VkDeviceImpl::updateTexture(TextureHandle handle, std::uint32_t layer,
                     slot->layers, slot->mips);
     endSingleTime(cmd);
     vmaDestroyBuffer(m_allocator, staging, staging_allocation);
+}
+
+void VkDeviceImpl::generateMipmaps(TextureHandle handle) {
+    TextureSlot* slot = textureSlot(handle);
+    if (slot == nullptr || slot->mips <= 1 || slot->image == VK_NULL_HANDLE) {
+        return;
+    }
+
+    VkCommandBuffer cmd = beginSingleTime();
+
+    const auto barrier = [&](std::uint32_t level, VkImageLayout old_layout,
+                             VkImageLayout new_layout, VkAccessFlags src, VkAccessFlags dst) {
+        VkImageMemoryBarrier info{};
+        info.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        info.srcAccessMask = src;
+        info.dstAccessMask = dst;
+        info.oldLayout = old_layout;
+        info.newLayout = new_layout;
+        info.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        info.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        info.image = slot->image;
+        info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, level, 1, 0, slot->layers};
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             0, 0, nullptr, 0, nullptr, 1, &info);
+    };
+
+    // 整张图先离开"可采样"布局：level 0 变成复制源，其余成为复制目标。
+    for (std::uint32_t level = 0; level < slot->mips; ++level) {
+        if (level == 0) {
+            barrier(level, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_SHADER_READ_BIT,
+                    VK_ACCESS_TRANSFER_READ_BIT);
+        } else {
+            barrier(level, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_SHADER_READ_BIT,
+                    VK_ACCESS_TRANSFER_WRITE_BIT);
+        }
+    }
+
+    std::int32_t width = static_cast<std::int32_t>(slot->width);
+    std::int32_t height = static_cast<std::int32_t>(slot->height);
+    for (std::uint32_t level = 1; level < slot->mips; ++level) {
+        VkImageBlit blit{};
+        blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 0, slot->layers};
+        blit.srcOffsets[1] = {width, height, 1};
+        const std::int32_t next_width = width > 1 ? width / 2 : 1;
+        const std::int32_t next_height = height > 1 ? height / 2 : 1;
+        blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, slot->layers};
+        blit.dstOffsets[1] = {next_width, next_height, 1};
+        vkCmdBlitImage(cmd, slot->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, slot->image,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+
+        width = next_width;
+        height = next_height;
+
+        // 本级写完要成为下一级的读源；同时保证上一级的写对之后的读可见。
+        barrier(level, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_ACCESS_TRANSFER_READ_BIT);
+    }
+
+    // 全链回落到可采样布局（最后一级停在 TRANSFER_SRC，其余也是）。
+    for (std::uint32_t level = 0; level < slot->mips; ++level) {
+        barrier(level, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT,
+                VK_ACCESS_SHADER_READ_BIT);
+    }
+
+    endSingleTime(cmd);
 }
 
 bool VkDeviceImpl::beginFrame() {

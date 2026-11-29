@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "MyCraft/file.hpp"
 #include "MyCraft/log.hpp"
 #include "MyCraft/platform.hpp"
 
@@ -38,6 +39,9 @@ Status init(const Config& config) {
 
     g_config = config;
     g_core_log.setLevel(config.log_level);
+    // 资产根目录在这里落定：之后所有 assetPath() 都拼这一个根，
+    // 不再有"shaders 相对 exe、textures 相对 assets"两套说法。
+    setAssetsRoot(config.assets_root);
 
     SDL_SetAppMetadata(g_config.app_name.c_str(), g_config.version.c_str(),
                        g_config.org_name.c_str());

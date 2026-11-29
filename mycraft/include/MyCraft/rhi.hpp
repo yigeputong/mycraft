@@ -534,6 +534,11 @@ public:
                                std::uint32_t mip_level,
                                std::span<const std::byte> data) = 0;
 
+    // 生成完整 mip 链：从 level 0 逐级降采样到最末级。
+    // 约定：贴图必须以 mip_levels > 1 创建；调用后所有层级都处于可采样状态。
+    // 这是资产加载期的一次性工具，不是每帧操作。
+    virtual void generateMipmaps(TextureHandle handle) = 0;
+
     // ---- 帧 ----
     virtual bool beginFrame() = 0;
     virtual void endFrame() = 0;

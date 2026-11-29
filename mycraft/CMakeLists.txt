@@ -259,6 +259,16 @@ if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
     target_compile_definitions(mce-ui PUBLIC MC_ENABLE_UI=1)
 endif()
 
+# ---- mce-asset：贴图与着色器的加载（PNG -> 数组贴图、按后端挑 SPIR-V 变体）----
+if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
+    add_library(mce-asset STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/asset.cpp)
+    target_link_libraries(mce-asset
+        PUBLIC mce-rhi SDL3_image::SDL3_image
+        PRIVATE project_options project_sanitizer
+    )
+    target_compile_definitions(mce-asset PUBLIC MC_ENABLE_ASSET=1)
+endif()
+
 # ---- 聚合目标 ----
 # mc：本仓库用的全集（业务层链这一个就够）；mc-headless：无窗口/无图形的最小组合，
 # 它同时是一份可编译的断言——core 里一旦混进窗口依赖，它就编不过。
@@ -278,7 +288,7 @@ if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
     target_link_libraries(mc INTERFACE mce-ui)
 endif()
 if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
-    target_link_libraries(mc INTERFACE mce-rhi)
+    target_link_libraries(mc INTERFACE mce-rhi mce-asset)
 endif()
 if(MC_ENABLE_RHI_GL)
     target_link_libraries(mc INTERFACE mce-rhi-gl)
@@ -328,7 +338,7 @@ if(NOT ANDROID)
         add_custom_command(TARGET mc-smoke POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 ${MCE_SMOKE_SHADER_DIR}
-                $<TARGET_FILE_DIR:mc-smoke>/shaders
+                $<TARGET_FILE_DIR:mc-smoke>/assets/shaders
             COMMENT "Copying smoke shaders next to mc-smoke"
         )
     else()

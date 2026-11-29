@@ -12,6 +12,7 @@
 // 其余代码一字不差。
 
 layout(location = 0) in vec2 vUV;
+layout(location = 1) in float vLayer;
 layout(location = 0) out vec4 fragColor;
 
 #ifdef USE_OPENGL
@@ -21,5 +22,5 @@ layout(set = 1, binding = 0) uniform sampler2DArray uTexture;
 #endif
 
 void main() {
-    fragColor = texture(uTexture, vec3(vUV, 0.0));
+    fragColor = texture(uTexture, vec3(vUV, vLayer));
 }

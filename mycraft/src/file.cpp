@@ -339,3 +339,26 @@ Expected<std::vector<std::string>> listDirectories(std::string_view directory) {
 }
 
 }  // namespace mc
+
+namespace mc {
+namespace {
+// 资产根目录。init 之前是默认值，所以 init 之前也能读资产（设计上允许）。
+std::string g_assets_root{"assets"};
+}  // namespace
+
+void setAssetsRoot(std::string root) {
+    if (root.empty()) {
+        g_assets_root = "assets";
+        return;
+    }
+    g_assets_root = std::move(root);
+}
+
+std::string assetPath(std::string_view relative) {
+    if (relative.empty()) {
+        return resolvePath(g_assets_root);
+    }
+    return resolvePath(pathJoin(g_assets_root, relative));
+}
+
+}  // namespace mc

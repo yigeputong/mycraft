@@ -288,6 +288,7 @@ public:
                       std::span<const std::byte> data) override;
     void updateTexture(TextureHandle handle, std::uint32_t layer, std::uint32_t mip_level,
                        std::span<const std::byte> data) override;
+    void generateMipmaps(TextureHandle handle) override;
 
     bool beginFrame() override;
     void endFrame() override;
@@ -844,6 +845,15 @@ void GlDevice::updateTexture(TextureHandle handle, std::uint32_t layer,
     glTextureSubImage3D(slot->id, static_cast<GLint>(mip_level), 0, 0,
                         static_cast<GLint>(layer), width, height, 1,
                         toGlFormat(slot->format), toGlType(slot->format), data.data());
+}
+
+void GlDevice::generateMipmaps(TextureHandle handle) {
+    TextureSlot* slot = m_textures.get(handle);
+    if (slot == nullptr || slot->mip_levels <= 1) {
+        return;
+    }
+    // GL 4.6 的 DSA 版本：整条 mip 链由驱动一次性生成。
+    glGenerateTextureMipmap(slot->id);
 }
 
 bool GlDevice::beginFrame() {

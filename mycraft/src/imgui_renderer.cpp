@@ -76,12 +76,12 @@ bool ImGuiRenderer::initialize(IDevice& device, Backend backend) {
     // 两套 SPIR-V 的装饰不同（GL 用 SPIR-V 的 GL 方言），不能混用。
     const std::string suffix = (backend == Backend::OpenGL) ? ".gl.spv" : ".vk.spv";
 
-    const auto vertex_bytes = readFileBytes(resolvePath("shaders/ui.vert" + suffix));
+    const auto vertex_bytes = readFileBytes(assetPath("shaders/ui.vert" + suffix));
     if (!vertex_bytes.has_value()) {
         uiLog().error("缺少 ui.vert{}：{}", suffix, errorText(vertex_bytes.error()));
         return false;
     }
-    const auto fragment_bytes = readFileBytes(resolvePath("shaders/ui.frag" + suffix));
+    const auto fragment_bytes = readFileBytes(assetPath("shaders/ui.frag" + suffix));
     if (!fragment_bytes.has_value()) {
         uiLog().error("缺少 ui.frag{}：{}", suffix, errorText(fragment_bytes.error()));
         return false;

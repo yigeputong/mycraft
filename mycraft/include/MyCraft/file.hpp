@@ -42,6 +42,11 @@ namespace mc {
 // 此时相对路径保持原样，交给 SDL_IOStream 按 APK 内资源解析。
 [[nodiscard]] std::string resolvePath(std::string_view path);
 
+// 资产根目录：init 时由 Config.assets_root 落定（默认 "assets"）。
+// 所有运行时资产（贴图、着色器、数据文件）都走 assetPath()，只在这里拼一次根。
+void setAssetsRoot(std::string root);
+[[nodiscard]] std::string assetPath(std::string_view relative);
+
 // ---- 查询 ----------------------------------------------------------------
 
 [[nodiscard]] bool fileExists(std::string_view path);
