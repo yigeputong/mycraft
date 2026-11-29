@@ -664,7 +664,7 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
         mc::TextureRef water_frames{};
         std::size_t water_frame_count = 0;
         // 指向"每帧要改 push constant"的那个 packet，建帧时赋值。
-        mc::RenderPacket* animated_packet = nullptr;
+        mc::RenderPacket* animated_packets[2] = { nullptr, nullptr };
         {
             auto strip = mc::loadImage(mc::assetPath("textures/block/water_still.png"));
             if (!strip.has_value()) {
@@ -784,7 +784,7 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
             quad_packet.pipeline = quad.pipeline.handle();
             quad_packet.vertex_buffer = quad.vertices.handle();
             quad_packet.index_buffer = quad.indices.handle();
-            quad_packet.index_count = 6;
+            quad_packet.index_count = 3;
             quad_packet.wide_indices = false;
             quad_packet.texture_count = 1;
             quad_packet.textures[0] = atlas.valid() ? atlas.handle() : quad.texture.handle();
@@ -793,7 +793,21 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
                 quad_packet.textures[0] = water_frames.handle();
             }
             quad_packet.push_size = sizeof(float);
-            animated_packet = &quad_packet;
+            animated_packets[0] = &quad_packet;
+
+            // 紧跟着的第二个包：状态完全相同、索引段正好接在上一段后面。
+            // 场景层会把它们合成一次 draw（索引 0..2 与 3..5 -> 一次 6 个索引）。
+            mc::RenderPacket& quad_tail = world.append();
+            quad_tail.pipeline = quad.pipeline.handle();
+            quad_tail.vertex_buffer = quad.vertices.handle();
+            quad_tail.index_buffer = quad.indices.handle();
+            quad_tail.index_count = 3;
+            quad_tail.first_index = 3;
+            quad_tail.wide_indices = false;
+            quad_tail.texture_count = 1;
+            quad_tail.textures[0] = quad_packet.textures[0];
+            quad_tail.push_size = sizeof(float);
+            animated_packets[1] = &quad_tail;
 
             // 与上一包同管线，排序后应当紧邻（这就是"合批"的最小证据）。
             mc::RenderPacket& inst_packet = world.append();
@@ -886,15 +900,28 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
 
                 // 动画层号：每 4 帧推进一格，循环 32 帧。push constant 只有 4 字节，
                 // 但足以证明"每帧改参数"这条链路（GL 走 UBO、Vulkan 走真 push constant）。
-                if (water_frames.valid() && animated_packet != nullptr) {
+                if (water_frames.valid()) {
                     const float water_layer =
                         static_cast<float>((water_clock / 4) % water_frame_count);
-                    std::memcpy(animated_packet->push_constants, &water_layer,
-                                sizeof(water_layer));
+                    for (mc::RenderPacket* animated : animated_packets) {
+                        if (animated != nullptr) {
+                            std::memcpy(animated->push_constants, &water_layer, sizeof(water_layer));
+                        }
+                    }
                 }
                 ++water_clock;
 
                 scene_frame.record(commands);
+
+            // 合成与剔除之后的真实 draw 数。相邻的 quad_packet / quad_tail 应该被合成一次，
+            // 所以这个数字比 packets 的总数小。
+            {
+                static std::size_t frame_index = 0;
+                if (frame_index % 60 == 0) {
+                    std::printf("draws  : %zu\n", scene_frame.lastDrawCount());
+                }
+                ++frame_index;
+            }
             }
 
             if (rtt_ready) {
