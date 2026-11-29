@@ -18,10 +18,14 @@
 // 这段代码刻意把"顺序约束"写在注释里，因为它们是业务层看不见的隐式行为。
 // =============================================================================
 
+#include <imgui.h>
+
 #include <MyCraft/clock.hpp>
 #include <MyCraft/file.hpp>
 #include <MyCraft/init.hpp>
 #include <MyCraft/input.hpp>
+#include <MyCraft/imgui.hpp>
+#include <MyCraft/imgui_renderer.hpp>
 #include <MyCraft/log.hpp>
 #include <MyCraft/rhi.hpp>
 #include <MyCraft/scene.hpp>
@@ -582,6 +586,13 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
         }
         std::shared_ptr<mc::IDevice> device = std::move(*device_result);
 
+        // ImGui：平台层（事件 + NewFrame）与渲染后端（draw data -> packet）是两层，
+        // 这里先起平台层，再让渲染后端接管它的输出。
+        (void)mc::imgui::init(window, mc::imgui::Config{.font_size = 15.0f});
+        mc::ImGuiRenderer ui_renderer;
+        const bool ui_ready = ui_renderer.initialize(*device, backend);
+        std::printf("ui    : %s\n", ui_ready ? "ok" : "SKIPPED (see errors above)");
+
         const mc::DeviceInfo& info = device->info();
         std::printf("device : %s\n", info.name.c_str());
         std::printf("driver : %s\n", info.driver.c_str());
@@ -725,11 +736,34 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
 
             // 整帧交给场景层：排序 → 逐 pass 设目标 → 清屏 → 绑管线/流/索引/贴图 → 下发。
             // 上面三个 pass 的 packet 已经排好序，这里不再出现任何手写绑定。
+            // ---- UI：ImGui 的 draw data 变成场景层的 "ui" pass ----
+            // 注意顺序：UI 必须在 record() 之前追加，它是"最后叠加"的那一层。
+            if (ui_ready) {
+                mc::imgui::newFrame();
+                ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_Once);
+                ImGui::Begin("mc engine ui");
+                ImGui::Text("backend : %s", backend == mc::Backend::Vulkan ? "Vulkan" : "OpenGL");
+                ImGui::Text("frame   : %u", ImGui::GetFrameCount());
+                ImGui::Button("a button");
+                ImGui::End();
+                ui_renderer.addPass(scene_frame, static_cast<std::uint32_t>(window.width()),
+                                    static_cast<std::uint32_t>(window.height()));
+            }
+
             if (inst_ready) {
                 // 每帧改一次窗口 pass 的清屏色：顺便验证"pass 参数是每帧可变的"。
                 float color[4];
                 hueToColor(hue, color);
-                scene_frame.passAt(scene_frame.passCount() - 1)
+                // 按名字找世界 pass：UI pass 是在循环里才追加的，
+                // 用 passCount()-1 会指到 UI 上——那会把整屏清成底色、把世界擦掉。
+                std::size_t world_pass_index = 0;
+                for (std::size_t i = 0; i < scene_frame.passCount(); ++i) {
+                    if (scene_frame.passAt(i).name() == "world") {
+                        world_pass_index = i;
+                        break;
+                    }
+                }
+                scene_frame.passAt(world_pass_index)
                     .setClearColor(color[0], color[1], color[2], color[3]);
                 scene_frame.record(commands);
             }
@@ -737,8 +771,10 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
             if (rtt_ready) {
                 // 预览故意留在场景层之外：它要画在屏幕左下 1/4 的**视口**里，
                 // 而 RenderPass 不设视口（既定边界，等分屏/画中画真出现再加 setViewport）。
-                commands.setViewport(0.0f, 0.0f, static_cast<float>(device->frameWidth()) * 0.5f,
-                                     static_cast<float>(device->frameHeight()) * 0.5f);
+                // 视口取正方形：离屏贴图是 256×256，若用 16:9 的矩形区域采样，
+                // 画面会被横向拉伸——比例必须由视口保持一致，而不是由贴图迁就窗口。
+                const float preview = static_cast<float>(device->frameHeight()) * 0.5f;
+                commands.setViewport(0.0f, 0.0f, preview, preview);
                 commands.bindPipeline(quad.pipeline.handle());
                 commands.bindVertexBuffer(quad.vertices.handle());
                 commands.bindIndexBuffer(quad.indices.handle(), /*wide_indices=*/false);

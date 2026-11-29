@@ -276,9 +276,15 @@ struct PipelineSlot {
     VkFrontFace front_face = VK_FRONT_FACE_COUNTER_CLOCKWISE;
 };
 
+class VkDeviceImpl;
+class VkCommandBufferImpl;
+
 struct CommandBufferSlot {
     std::uint32_t generation = 0;
     VkCommandBuffer buffer = VK_NULL_HANDLE;
+    // 录制入口：createCommandBuffer() 建出来的缓冲必须有一个可调 begin/draw 的对象，
+    // 否则句柄虽然存在却没法往里录（接口只能通过 ICommandBuffer& 使用它）。
+    std::unique_ptr<VkCommandBufferImpl> object;
 };
 
 class VkDeviceImpl;
@@ -333,6 +339,9 @@ public:
 
     // 由设备在 beginFrame 时调用：记下这一帧的交换链图像下标。
     void prepareFrame(std::uint32_t image_index);
+
+    // 设备在提交本帧时需要拿到裸句柄（submit() 只接受 ICommandBuffer&）。
+    VkCommandBuffer handle() const { return m_buffer; }
 
 private:
     void ensureRendering();
@@ -412,6 +421,7 @@ public:
     [[nodiscard]] ShaderRef createShader(const ShaderDesc& desc) override;
     [[nodiscard]] PipelineRef createPipeline(const PipelineDesc& desc) override;
     [[nodiscard]] CommandBufferRef createCommandBuffer() override;
+    [[nodiscard]] ICommandBuffer& commandBuffer(CommandBufferHandle handle) override;
 
     void destroyBuffer(BufferHandle handle) override;
     void destroyTexture(TextureHandle handle) override;
@@ -527,6 +537,10 @@ private:
     std::array<VkFence, kMaxFramesInFlight> m_in_flight{};
 
     std::array<std::unique_ptr<VkCommandBufferImpl>, kMaxFramesInFlight> m_frame_objects;
+
+    // submit() 追加进来的次级命令缓冲：本帧提交时跟在主缓冲后面一起提交，提交后清空。
+    // 它们的内容（录制）在 begin() 时就已确定，这里只决定"什么时候执行"。
+    std::vector<VkCommandBuffer> m_secondary_commands;
 
     Pool<BufferSlot> m_buffers;
     Pool<TextureSlot> m_textures;
@@ -2114,6 +2128,7 @@ CommandBufferRef VkDeviceImpl::createCommandBuffer() {
     if (vkAllocateCommandBuffers(m_device, &alloc, &slot.buffer) != VK_SUCCESS) {
         return {};
     }
+    slot.object = std::make_unique<VkCommandBufferImpl>(*this, slot.buffer, m_frame_index);
 
     const std::uint32_t index = m_command_buffer_pool.alloc(std::move(slot));
     CommandBufferHandle result{index, m_command_buffer_pool.generationOf(index)};
@@ -2168,11 +2183,25 @@ void VkDeviceImpl::destroyPipeline(PipelineHandle handle) {
 void VkDeviceImpl::destroyCommandBuffer(CommandBufferHandle handle) {
     if (CommandBufferSlot* slot =
             m_command_buffer_pool.get(handle.index, handle.generation)) {
+        // 先销毁录制对象，再归还底层 VkCommandBuffer（对象析构不负责释放 buffer）。
+        slot->object.reset();
         if (slot->buffer != VK_NULL_HANDLE) {
             vkFreeCommandBuffers(m_device, m_command_pool, 1, &slot->buffer);
         }
         m_command_buffer_pool.reclaim(handle.index);
     }
+}
+
+ICommandBuffer& VkDeviceImpl::commandBuffer(CommandBufferHandle handle) {
+    if (CommandBufferSlot* slot =
+            m_command_buffer_pool.get(handle.index, handle.generation)) {
+        if (slot->object != nullptr) {
+            return *slot->object;
+        }
+    }
+    // 无效句柄：返回本帧主缓冲，让误用退化成"往主缓冲里录"而不是空指针崩溃。
+    vkLog().error("commandBuffer(): 无效的命令缓冲句柄，已退回本帧主缓冲");
+    return *m_frame_objects[m_frame_index];
 }
 
 void VkDeviceImpl::updateBuffer(BufferHandle handle, std::uint64_t offset,
@@ -2302,6 +2331,8 @@ bool VkDeviceImpl::beginFrame() {
 
     m_frame_objects[frame]->prepareFrame(m_image_index);
     m_frame_objects[frame]->begin();
+    // 次级命令缓冲一帧内有效：上一帧提交过的已经执行完，句柄不再受理。
+    m_secondary_commands.clear();
     m_frame_open = true;
     return true;
 }
@@ -2312,10 +2343,15 @@ void VkDeviceImpl::endFrame() {
     }
 
     const std::uint32_t frame = m_frame_index;
-    VkCommandBuffer buffer = m_command_buffers[frame];
 
     // 用户可能已经调用过 end()，这里再调一次是幂等的（end() 内部有 m_recording 判断）。
     m_frame_objects[frame]->end();
+
+    // 主缓冲在前，submit() 追加的次级缓冲按提交顺序跟在后面，一次性进队。
+    std::vector<VkCommandBuffer> buffers;
+    buffers.reserve(1 + m_secondary_commands.size());
+    buffers.push_back(m_command_buffers[frame]);
+    buffers.insert(buffers.end(), m_secondary_commands.begin(), m_secondary_commands.end());
 
     VkSubmitInfo submit{};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -2324,13 +2360,16 @@ void VkDeviceImpl::endFrame() {
     submit.waitSemaphoreCount = 1;
     submit.pWaitSemaphores = wait_semaphores;
     submit.pWaitDstStageMask = wait_stages;
-    submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &buffer;
+    submit.commandBufferCount = static_cast<std::uint32_t>(buffers.size());
+    submit.pCommandBuffers = buffers.data();
     const VkSemaphore signal_semaphores[1] = {m_render_finished[frame]};
     submit.signalSemaphoreCount = 1;
     submit.pSignalSemaphores = signal_semaphores;
 
-    if (!check(vkQueueSubmit(m_queue, 1, &submit, m_in_flight[frame]), "vkQueueSubmit")) {
+    const bool submitted = check(vkQueueSubmit(m_queue, 1, &submit, m_in_flight[frame]),
+                                 "vkQueueSubmit");
+    m_secondary_commands.clear();
+    if (!submitted) {
         m_frame_open = false;
         return;
     }
@@ -2357,10 +2396,16 @@ ICommandBuffer& VkDeviceImpl::frameCommandBuffer() {
 }
 
 void VkDeviceImpl::submit(ICommandBuffer& commands) {
-    // 显式提交的命令缓冲：直接作为一次独立的队列提交（在帧提交之前完成）。
-    // 目前只有 createCommandBuffer() 建出来的对象会走到这里。
-    (void)commands;
-    vkLog().debug("Vulkan 后端的 submit(ICommandBuffer&) 暂未实现独立提交，已忽略");
+    // 语义：把这条命令缓冲**追加到本帧**，与主缓冲一起在 endFrame() 提交。
+    // 不在这里立即 vkQueueSubmit——那样会绕开帧同步（信号量/围栏按帧轮转）。
+    VkCommandBufferImpl* object = dynamic_cast<VkCommandBufferImpl*>(&commands);
+    if (object == nullptr) {
+        vkLog().error("submit(ICommandBuffer&): 命令缓冲不属于本后端，已忽略");
+        return;
+    }
+    // 提交前必须先结束渲染段，否则它带着未关闭的 render area 进队。
+    object->end();
+    m_secondary_commands.push_back(object->handle());
 }
 
 void VkDeviceImpl::waitIdle() {

@@ -517,6 +517,9 @@ public:
     [[nodiscard]] virtual PipelineRef createPipeline(const PipelineDesc& desc) = 0;
 
     [[nodiscard]] virtual CommandBufferRef createCommandBuffer() = 0;
+    // 取得句柄对应的录制对象。句柄本身只是所有权凭据，所有 begin/draw 都要通过它来做。
+    // 语义约定：句柄无效时返回本帧主缓冲（误用退化为往主缓冲里录，而不是空指针）。
+    [[nodiscard]] virtual ICommandBuffer& commandBuffer(CommandBufferHandle handle) = 0;
 
     virtual void destroyBuffer(BufferHandle handle) = 0;
     virtual void destroyTexture(TextureHandle handle) = 0;
@@ -535,6 +538,11 @@ public:
     virtual bool beginFrame() = 0;
     virtual void endFrame() = 0;
     [[nodiscard]] virtual ICommandBuffer& frameCommandBuffer() = 0;
+    // 把一条命令缓冲**追加到本帧**，与 frameCommandBuffer() 在 endFrame() 时一起提交。
+    // 语义约定：
+    //   - 不保证立即执行，只保证"这一帧内、按调用顺序"执行；跨帧依赖不成立。
+    //   - 命令缓冲一帧内有效：下一帧 begin() 后要重新录制才能再提交。
+    //   - OpenGL 后端没有提交概念（命令即时执行），此调用为空操作。
     virtual void submit(ICommandBuffer& commands) = 0;
     virtual void waitIdle() = 0;
 

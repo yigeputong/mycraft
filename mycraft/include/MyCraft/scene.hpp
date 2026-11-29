@@ -72,6 +72,15 @@ struct RenderPacket {
 
     // 透明排序用：越大越远（先画远的）。
     float depth = 0.0f;
+
+    // 裁剪框（物理像素，y 从底边算，与 RHI 的 setScissor 同一坐标系）。
+    // width == 0 表示"不裁剪"。UI 每一段文字/面板都带自己的裁剪框，
+    // 所以这一项必须是 packet 的一部分，而不是 pass 的状态——
+    // 否则同一 pass 里不同裁剪框的绘制无法排序。
+    std::int32_t scissor_x = 0;
+    std::int32_t scissor_y = 0;
+    std::uint32_t scissor_width = 0;
+    std::uint32_t scissor_height = 0;
 };
 
 // 不透明物体的排序：同管线的相邻，其余保持提交顺序（稳定排序）。
@@ -195,6 +204,13 @@ public:
         return m_passes.back();
     }
 
+    // 目标尺寸（物理像素）。只有一个用途：某些 packet 声明了裁剪框之后，
+    // 后面不声明的 packet 需要恢复成"满目标"，而引擎得知道满目标有多大。
+    void setTargetExtent(std::uint32_t width, std::uint32_t height) noexcept {
+        m_extent_width = width;
+        m_extent_height = height;
+    }
+
     void record(ICommandBuffer& commands) {
         for (RenderPass& pass : m_passes) {
             if (pass.packets().empty()) {
@@ -208,10 +224,21 @@ public:
             }
 
             PipelineHandle bound_pipeline{};
+            bool scissor_active = false;
             for (const RenderPacket& packet : pass.packets()) {
                 if (!(packet.pipeline == bound_pipeline)) {
                     commands.bindPipeline(packet.pipeline);
                     bound_pipeline = packet.pipeline;
+                }
+                // 裁剪框：只有声明了才改；一旦改过，后面"不裁剪"的包要显式恢复满目标，
+                // 否则会继承上一包的裁剪框（状态是漏的，这比多一次调用更糟）。
+                if (packet.scissor_width != 0) {
+                    commands.setScissor(packet.scissor_x, packet.scissor_y,
+                                        packet.scissor_width, packet.scissor_height);
+                    scissor_active = true;
+                } else if (scissor_active && m_extent_width != 0 && m_extent_height != 0) {
+                    commands.setScissor(0, 0, m_extent_width, m_extent_height);
+                    scissor_active = false;
                 }
                 commands.bindVertexBuffer(packet.vertex_buffer, packet.vertex_offset);
                 if (packet.instance_buffer.valid()) {
@@ -234,6 +261,13 @@ public:
                 }
             }
 
+            // 裁剪框是"命令流状态"，不会随着 pass 结束自动复原。
+            // 这一 pass 改过它，就必须在下发下一 pass 之前恢复满目标——
+            // 否则下一个 pass 的绘制会被上一个 pass 的裁剪框静默裁掉（GL 尤其明显）。
+            if (scissor_active && m_extent_width != 0 && m_extent_height != 0) {
+                commands.setScissor(0, 0, m_extent_width, m_extent_height);
+            }
+
             commands.endRenderPass();
         }
     }
@@ -249,6 +283,8 @@ private:
     TextureHandle m_render_target{};
     TextureHandle m_render_target_depth{};
     std::vector<RenderPass> m_passes;
+    std::uint32_t m_extent_width = 0;
+    std::uint32_t m_extent_height = 0;
 };
 
 }  // namespace mc

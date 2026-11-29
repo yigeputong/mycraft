@@ -276,6 +276,7 @@ public:
     ShaderRef createShader(const ShaderDesc& desc) override;
     PipelineRef createPipeline(const PipelineDesc& desc) override;
     CommandBufferRef createCommandBuffer() override;
+    ICommandBuffer& commandBuffer(CommandBufferHandle handle) override;
 
     void destroyBuffer(BufferHandle handle) override;
     void destroyTexture(TextureHandle handle) override;
@@ -757,6 +758,17 @@ CommandBufferRef GlDevice::createCommandBuffer() {
     return CommandBufferRef{m_self, handle, destroyCommandBufferThunk};
 }
 
+ICommandBuffer& GlDevice::commandBuffer(CommandBufferHandle handle) {
+    if (CommandBufferSlot* slot = m_command_buffers.get(handle); slot != nullptr) {
+        if (slot->object != nullptr) {
+            return *slot->object;
+        }
+    }
+    // 无效句柄：退回本帧主缓冲（与 Vulkan 后端语义一致）。
+    g_log.error("commandBuffer(): 无效的命令缓冲句柄，已退回本帧主缓冲");
+    return frameCommandBuffer();
+}
+
 void GlDevice::destroyBuffer(BufferHandle handle) {
     if (BufferSlot* slot = m_buffers.get(handle); slot != nullptr) {
         glDeleteBuffers(1, &slot->id);
@@ -899,7 +911,11 @@ void GlDevice::endFrame() {
 
 ICommandBuffer& GlDevice::frameCommandBuffer() { return *m_frame_commands; }
 
-void GlDevice::submit(ICommandBuffer& commands) { commands.end(); }
+void GlDevice::submit(ICommandBuffer& commands) {
+    // GL 没有"提交"这个动作：命令在录制时就执行完了，所以这里只保证缓冲被正确结束。
+    // 这条调用在 GL 后端不提供任何顺序或可见性保证——跨后端代码不要依赖它做同步。
+    commands.end();
+}
 
 void GlDevice::waitIdle() { glFinish(); }
 

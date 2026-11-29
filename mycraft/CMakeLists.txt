@@ -247,6 +247,18 @@ if(MC_ENABLE_RHI_VK)
     target_compile_definitions(mce-rhi-vk PUBLIC MC_ENABLE_RHI_VK=1)
 endif()
 
+# ---- mce-ui：ImGui 的渲染后端（把 draw data 翻译成场景层 packet）----
+# 单独一个 target 而不是塞进 mce-imgui：平台层（事件 + NewFrame）不应该被 RHI 拖下水，
+# "只在有图形后端的构建里才存在"这件事由这里的条件决定。
+if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
+    add_library(mce-ui STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/imgui_renderer.cpp)
+    target_link_libraries(mce-ui
+        PUBLIC mce-imgui mce-rhi
+        PRIVATE project_options project_sanitizer
+    )
+    target_compile_definitions(mce-ui PUBLIC MC_ENABLE_UI=1)
+endif()
+
 # ---- 聚合目标 ----
 # mc：本仓库用的全集（业务层链这一个就够）；mc-headless：无窗口/无图形的最小组合，
 # 它同时是一份可编译的断言——core 里一旦混进窗口依赖，它就编不过。
@@ -261,6 +273,9 @@ if(MC_ENABLE_WINDOW)
 endif()
 if(MC_ENABLE_IMGUI)
     target_link_libraries(mc INTERFACE mce-imgui)
+endif()
+if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
+    target_link_libraries(mc INTERFACE mce-ui)
 endif()
 if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
     target_link_libraries(mc INTERFACE mce-rhi)
@@ -287,7 +302,7 @@ if(NOT ANDROID)
         set(MCE_SMOKE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/smoke_shaders)
         set(MCE_SMOKE_SHADER_OUTPUTS "")
 
-        foreach(SHADER quad.vert quad.frag inst.vert inst.frag cube.vert cube.frag)
+        foreach(SHADER quad.vert quad.frag inst.vert inst.frag cube.vert cube.frag ui.vert ui.frag)
             set(SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders/${SHADER})
             foreach(VARIANT vk gl)
                 if(VARIANT STREQUAL "vk")
