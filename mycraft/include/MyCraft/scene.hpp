@@ -493,7 +493,11 @@ public:
     void record(ICommandBuffer& commands, const Frustum* frustum = nullptr) {
         m_last_draw_count = 0;
         for (RenderPass& pass : m_passes) {
-            if (pass.packets().empty()) {
+            // 没有 packet 但要求清屏的 pass 不能跳过：
+            // "先清一块再画" 与 "这一帧只清屏" 都是合法需求，
+            // 跳过的结果是目标保留上一帧内容（窗口上就是黑屏）。
+            const bool clears_only = pass.clearsColor() || pass.clearsDepth();
+            if (pass.packets().empty() && !clears_only) {
                 continue;
             }
             pass.sortPackets();

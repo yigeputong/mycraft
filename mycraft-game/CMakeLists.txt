@@ -63,6 +63,19 @@ else()
         )
     endif()
 
+    # ============================================================
+    # R7-1：新引擎客户端骨架
+    # ============================================================
+    # 与 mycraft 并存：老的继续按旧引擎跑，新的按 pass 逐步接上功能，
+    # 直到 R7-4 把老入口删掉。这里只链 mc（新引擎聚合目标），
+    # 不碰旧引擎的 mc-client / game-server——"新客户端不依赖旧引擎"
+    # 这条约束因此是可编译验证的。
+    if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
+        add_executable(mycraft-next ${CMAKE_CURRENT_SOURCE_DIR}/src/app.cpp)
+        target_link_libraries(mycraft-next PRIVATE mc project_options project_sanitizer)
+        target_compile_definitions(mycraft-next PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
+    endif()
+
     # 桌面端专用的独立服务端
     add_executable(mycraft-server ${CMAKE_CURRENT_SOURCE_DIR}/src/serverMain.cpp)
     target_include_directories(mycraft-server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
