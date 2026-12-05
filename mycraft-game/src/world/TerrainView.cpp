@@ -162,7 +162,9 @@ bool TerrainView::initialize(mc::IDevice& device, const mc::GameData& data) {
     // 顶点顺序沿用旧实现（按 GL 的 Y 向上、逆时针为正面写的）。引擎现在用
     // Vulkan/D3D 的裁剪空间（Y 向下），同一个三角形在 NDC 里绕序反转，所以
     // 这里仍然声明逆时针为正面——两者相抵，外表面才会被留下。
-    pipeline_desc.state.rasterizer.front_face = mc::FrontFace::CounterClockwise;
+        // 顶点顺序是"右手系、Y 向上、从外侧看逆时针"写的；引擎的裁剪空间是 Y 向下
+    // （Vulkan/D3D 约定），同一个三角形在 NDC 里绕序反转，所以这里按顺时针声明正面。
+    pipeline_desc.state.rasterizer.front_face = mc::FrontFace::Clockwise;
     pipeline_desc.color_format = mc::TextureFormat::RGBA8_UNorm;
     pipeline_desc.depth_format = mc::TextureFormat::D32_SFloat;
     pipeline_desc.push_constant_size = static_cast<std::uint32_t>(sizeof(glm::mat4));

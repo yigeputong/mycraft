@@ -644,8 +644,9 @@ int App::run() const {
             player_input.left = key_left;
             player_input.right = key_right;
             player_input.jump = key_jump;
-            player_input.crouch = key_crouch;
-            player_input.sprint = key_sprint;
+            // 飞行时 Shift 就是"下降"（MC 创造模式的习惯），步行时它是疾跑。
+            player_input.crouch = key_crouch || (player.flying && key_sprint);
+            player_input.sprint = key_sprint && !player.flying;
 
             if (terrain_world.ready()) {
                 game::player::update(player, player_input, dt, terrain_world);
