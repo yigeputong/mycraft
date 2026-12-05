@@ -1440,9 +1440,29 @@ void GlCommandBuffer::pushConstants(std::span<const std::byte> data) {
 }
 
 void GlCommandBuffer::clearColorAndDepth(const float color[4], float depth) {
+    // 清屏必须无视此前留下的着色状态：深度写在 UI 那种 depth_write=false 的管线之后
+    // 会一直是关的（glClear 尊重 glDepthMask），裁剪框还开着就只清了一小块。
+    // 症状是深度缓冲留着上一帧的内容，转动视角时旧几何把新几何挡掉——"画面闪烁、
+    // 转几下地形就消失了"。这里临时全部放开，清完再还原。
+    GLboolean depth_mask = GL_TRUE;
+    GLboolean color_mask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+    const GLboolean scissor_was_on = glIsEnabled(GL_SCISSOR_TEST);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask);
+    glGetBooleanv(GL_COLOR_WRITEMASK, color_mask);
+
+    glDepthMask(GL_TRUE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDisable(GL_SCISSOR_TEST);
+
     glClearColor(color[0], color[1], color[2], color[3]);
     glClearDepth(depth);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    glDepthMask(depth_mask);
+    glColorMask(color_mask[0], color_mask[1], color_mask[2], color_mask[3]);
+    if (scissor_was_on == GL_TRUE) {
+        glEnable(GL_SCISSOR_TEST);
+    }
 }
 
 void GlCommandBuffer::beginRenderPass(TextureHandle color, TextureHandle depth) {

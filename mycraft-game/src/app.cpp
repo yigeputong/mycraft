@@ -262,6 +262,12 @@ struct Options {
     bool walk = false;
     // 调试：每 120 帧打一行心跳（帧号、fps、玩家位置），用来确认窗口在连续出帧。
     bool log_frames = false;
+    // 调试：每帧额外转多少度（用来复现"转视角就消失"这类视锥/深度问题）。
+    float spin_degrees = 0.0F;
+    // 调试：区块半径（默认 4）。设 0 只看脚下那一块，用来二分"单块对不对"。
+    int terrain_radius = 4;
+    // 调试：不挂深度目标，用来区分"深度坏了"还是"几何坏了"。
+    bool no_depth = false;
     std::string assets_root = "assets";
     // 调试：渲染到第 screenshot_frame 帧时把窗口内容存成 PNG 然后退出。
     std::string screenshot;
@@ -282,6 +288,12 @@ struct Options {
             options.walk = true;
         } else if (arg == "--log-frames") {
             options.log_frames = true;
+        } else if (arg == "--no-depth") {
+            options.no_depth = true;
+        } else if (arg == "--radius" && (i + 1) < argc) {
+            options.terrain_radius = std::stoi(argv[++i]);
+        } else if (arg == "--spin" && (i + 1) < argc) {
+            options.spin_degrees = std::stof(argv[++i]);
         } else if (arg == "--assets" && (i + 1) < argc) {
             options.assets_root = argv[++i];
         } else if (arg == "--screenshot" && (i + 1) < argc) {
@@ -404,7 +416,7 @@ int App::run() const {
         game::world::TerrainView terrain;
         game::world::TerrainWorld terrain_world;
         constexpr std::uint32_t kTerrainSeed = 114514U;
-        constexpr int kTerrainRadius = 4;
+        const int kTerrainRadius = m_options.terrain_radius;
 
         game::player::State player;
         if (!terrain_world.initialize(data, kTerrainSeed)) {
@@ -624,6 +636,9 @@ int App::run() const {
             const float dt = static_cast<float>(std::min(delta, 0.1));
 
             // ---- 玩家与流式加载 ----
+            if (m_options.spin_degrees != 0.0F) {
+                player.yaw += glm::radians(m_options.spin_degrees) * dt * 60.0F;
+            }
             player_input.forward = key_forward || (m_options.walk && m_options.headless);
             player_input.back = key_back;
             player_input.left = key_left;
@@ -662,8 +677,11 @@ int App::run() const {
             mc::SceneFrame scene;
             scene.begin();
             scene.setTargetExtent(frame_width, frame_height);
-            mc::RenderPass& world =
-                scene.addPass("world", {}, terrain.depthTarget(*device, frame_width, frame_height));
+            mc::RenderPass& world = m_options.no_depth
+                                        ? scene.addPass("world", {}, {})
+                                        : scene.addPass("world", {},
+                                                        terrain.depthTarget(*device, frame_width,
+                                                                            frame_height));
             world.setClearColor(0.42F, 0.66F, 0.92F, 1.0F);
             world.setClearDepth(1.0F);
 
@@ -739,10 +757,12 @@ int App::run() const {
             device->endFrame();
             ++frame_index;
             // 心跳：确认窗口在连续出帧。默认关，--log-frames 打开。
-            if (m_options.log_frames && (frame_index % 120U) == 0U) {
-                g_log.info("frame {:6}  {:.1f} fps  玩家 ({:.1f}, {:.1f}, {:.1f})  区块 {}", frame_index,
-                           1.0F / std::max(dt, 1.0e-6F), player.position.x, player.position.y,
-                           player.position.z, terrain_world.chunks().size());
+            if (m_options.log_frames && (frame_index % 30U) == 0U) {
+                g_log.info("frame {:6}  {:.1f} fps  玩家 ({:.1f}, {:.1f}, {:.1f})  yaw {:.1f}  "
+                           "区块 {}  draws {}",
+                           frame_index, 1.0F / std::max(dt, 1.0e-6F), player.position.x,
+                           player.position.y, player.position.z, glm::degrees(player.yaw),
+                           terrain_world.chunks().size(), scene.lastDrawCount());
             }
         }
 
