@@ -1,0 +1,150 @@
+/*
+  Mycraft
+  Copyright (C) 2026 yigeputong
+
+  This software is provided 'as-is', without any express or implied warranty.
+  In no event will the authors be held liable for any damages arising from
+  the use of this software. Permission is granted to anyone to use this
+  software for any purpose, including commercial applications, and to alter
+  it and redistribute it freely, provided this notice is not removed.
+*/
+
+/**
+ * # CategoryTerrainWorld
+ *
+ * 区块数据的持有者：按玩家位置补齐/丢弃区块，并按世界坐标查询方块。
+ *
+ * 与 `TerrainView` 的分工：**这个类只管数据**（哪些区块在、每块里是什么方块），
+ * `TerrainView` 只管把这些区块变成 GPU 网格。碰撞、地形高度这类查询都在这里，
+ * 所以玩家控制器不需要知道渲染的任何细节。
+ */
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+#include "MyCraft/data.hpp"
+
+#include "game/core/World.h"
+
+namespace game::server {
+class TerrainGenerator;
+}
+
+namespace game::world {
+
+/**
+ * 区块坐标折成的键。
+ *
+ * 世界坐标可能为负，先转成无符号再移位，避免依赖右移负数的实现定义行为。
+ */
+[[nodiscard]] constexpr std::uint64_t chunkKey(int chunk_x, int chunk_z) noexcept {
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(chunk_x)) << 32U) |
+           static_cast<std::uint32_t>(chunk_z);
+}
+
+/** 世界坐标 → 区块坐标（向下取整）。 */
+[[nodiscard]] constexpr int worldToChunk(int world_coord, int chunk_size) noexcept {
+    return (world_coord >= 0) ? (world_coord / chunk_size)
+                              : (((world_coord - (chunk_size - 1)) / chunk_size));
+}
+
+/** 一块区块在内存里的样子。 */
+struct ChunkEntry {
+    Chunk data;
+};
+
+/**
+ * 一世界区块。
+ *
+ * 生命周期：`initialize()` 之后才能用；析构前不需要额外清理（都是值类型）。
+ */
+class TerrainWorld {
+public:
+    TerrainWorld() = default;
+    ~TerrainWorld();
+
+    TerrainWorld(const TerrainWorld&) = delete;
+    TerrainWorld& operator=(const TerrainWorld&) = delete;
+
+    /**
+     * 准备生成器。
+     *
+     * \param data 方块数据，必须比 TerrainWorld 活得久。
+     * \param seed 世界种子。
+     * \returns 是否成功（方块数据不完整时失败）。
+     */
+    bool initialize(const mc::GameData& data, std::uint32_t seed);
+
+    /**
+     * 保证以 (center_x, center_z) 为中心、半径 radius 的方形区块区域存在。
+     *
+     * 只补缺的，已存在的区块不会被重新生成。半径之外的不动——丢区块是
+     * `trim()` 的事，两件事分开做才能"先补好新的、再扔掉旧的"，避免相邻区块
+     * 在重建网格的瞬间读到空洞。
+     *
+     * \param center_x 中心区块 x。
+     * \param center_z 中心区块 z。
+     * \param radius 半径（0 = 只保证中心那一块）。
+     */
+    void ensureAround(int center_x, int center_z, int radius);
+
+    /**
+     * 丢掉超出半径的区块。
+     *
+     * \param center_x 中心区块 x。
+     * \param center_z 中心区块 z。
+     * \param keep_radius 保留半径；超出这个方形区域的区块会被删除。
+     * \returns 被删除区块的键，调用方据此释放 GPU 资源。
+     */
+    std::vector<std::uint64_t> trim(int center_x, int center_z, int keep_radius);
+
+    /**
+     * 按世界坐标读方块。
+     *
+     * \param world_x 世界 x。
+     * \param world_y 世界 y（0..CHUNK_SIZE_Y-1）。
+     * \param world_z 世界 z。
+     * \returns 方块 id；区块未加载或 y 越界时返回 `mc::AIR_ID`。
+     */
+    [[nodiscard]] mc::BlockId blockAt(int world_x, int world_y, int world_z) const;
+
+    /**
+     * 这个位置能不能站人。
+     *
+     * 未加载的区块算空气——玩家走到已加载范围外会掉下去，所以流式半径
+     * 必须留得比可视半径大。
+     *
+     * \returns true = 实心。
+     */
+    [[nodiscard]] bool isSolid(int world_x, int world_y, int world_z) const;
+
+    /**
+     * 这一列最高实心方块的 y；整列都空时返回 -1。
+     *
+     * \param world_x 世界 x。
+     * \param world_z 世界 z。
+     */
+    [[nodiscard]] int surfaceY(int world_x, int world_z) const;
+
+    /** \returns 已加载的区块表（键见 `chunkKey`）。 */
+    [[nodiscard]] const std::unordered_map<std::uint64_t, Chunk>& chunks() const noexcept {
+        return m_chunks;
+    }
+
+    /** \returns 方块数据（网格化时要用）。 */
+    [[nodiscard]] const mc::GameData& data() const noexcept { return *m_data; }
+
+    /** \returns 是否准备好。 */
+    [[nodiscard]] bool ready() const noexcept { return m_generator != nullptr; }
+
+private:
+    const mc::GameData* m_data = nullptr;
+    std::unique_ptr<server::TerrainGenerator> m_generator;
+    std::unordered_map<std::uint64_t, Chunk> m_chunks;
+};
+
+}  // namespace game::world

@@ -113,6 +113,9 @@ struct Event {
     MouseButton button = MouseButton::Left; /**< 鼠标事件里的键。 */
     float mouse_x = 0.0f;                   /**< 物理像素，窗口左上角为原点。 */
     float mouse_y = 0.0f;
+    /** 相对上一次的位移，物理像素。相对鼠标模式下只有这两个字段有意义。 */
+    float mouse_dx = 0.0f;
+    float mouse_dy = 0.0f;
     float wheel_x = 0.0f; /**< 滚轮增量。 */
     float wheel_y = 0.0f;
 
@@ -223,6 +226,22 @@ public:
     void hide();
 
     /**
+     * 开关相对鼠标模式。
+     *
+     * 打开后光标隐藏并被锁在窗口内，MouseMoved 事件只有 mouse_dx/mouse_dy
+     * 有意义（表示这一帧移动了多少），适合第一人称视角。按 Esc 之类需要退出时
+     * 记得自己关掉它。
+     *
+     * \param enabled true = 相对模式。
+     *
+     * \threadsafety 主线程。
+     */
+    void setRelativeMouse(bool enabled);
+
+    /** \returns 是否处于相对鼠标模式。 */
+    [[nodiscard]] bool relativeMouse() const noexcept { return m_relative_mouse; }
+
+    /**
      * 设置事件处理器。
      *
      * \param handler 处理器；返回 true 表示已消费。
@@ -270,6 +289,7 @@ private:
     int m_height = 0;
     EventHandler m_handler;
     std::function<bool(const SDL_Event&)> m_raw_handler;
+    bool m_relative_mouse = false;
 };
 
 /**

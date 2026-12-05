@@ -1,0 +1,314 @@
+/*
+  Mycraft
+  Copyright (C) 2026 yigeputong
+
+  This software is provided 'as-is', without any express or implied warranty.
+  In no event will the authors be held liable for any damages arising from
+  the use of this software. Permission is granted to anyone to use this
+  software for any purpose, including commercial applications, and to alter
+  it and redistribute it freely, provided this notice is not removed.
+*/
+
+#include "game/world/TerrainView.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <MyCraft/asset.hpp>
+#include <MyCraft/core.hpp>
+#include <MyCraft/platform.hpp>
+
+#include "game/world/TerrainWorld.h"
+
+namespace game::world {
+
+namespace {
+
+constexpr mc::Logger log{"terrain"};
+
+/** 图集的方格边长；与旧 `TILE_SIZE` 一致。 */
+constexpr int kTileSize = 16;
+
+/** 把 tint 名字折成 RGB 系数；与旧 `TextureArray.cpp` 的常量一致。 */
+[[nodiscard]] glm::vec3 tintFactor(const std::string& tint) {
+    if (tint == "grass") {
+        return glm::vec3(145.0F, 189.0F, 89.0F);
+    }
+    if (tint == "foliage") {
+        return glm::vec3(119.0F, 171.0F, 47.0F);
+    }
+    if (tint == "water") {
+        return glm::vec3(63.0F, 118.0F, 228.0F);
+    }
+    return glm::vec3(255.0F, 255.0F, 255.0F);
+}
+
+/**
+ * 按 tint 乘一遍颜色。
+ *
+ * 旧实现是"读像素 → 逐点乘"，这里在 `mc::Image` 上做同一件事，省掉一次
+ * 手动解码。乘的是 0~255 的系数比，所以除 255。
+ */
+void applyTint(mc::Image& image, const std::string& tint) {
+    const glm::vec3 factor = tintFactor(tint) / 255.0F;
+    if (factor == glm::vec3(1.0F)) {
+        return;
+    }
+    for (std::size_t index = 0; (index + 3U) < image.rgba.size(); index += 4U) {
+        image.rgba[index + 0U] = static_cast<std::byte>(static_cast<float>(image.rgba[index + 0U]) * factor.r);
+        image.rgba[index + 1U] = static_cast<std::byte>(static_cast<float>(image.rgba[index + 1U]) * factor.g);
+        image.rgba[index + 2U] = static_cast<std::byte>(static_cast<float>(image.rgba[index + 2U]) * factor.b);
+    }
+}
+
+/**
+ * 把一张贴图裁成左上角那一格。
+ *
+ * 图集要求所有层同尺寸，而资产里有 `water_still.png` 这种 16x512 的动画竖条
+ * （32 帧首尾相接）。旧实现直接按 16 字节一行拷前 16 行，等价于"取第一帧"，
+ * 这里做同一件事。
+ */
+[[nodiscard]] mc::Image cropToTile(const mc::Image& source, int size) {
+    const auto side = static_cast<std::uint32_t>(size);
+    if (source.width == side && source.height == side) {
+        return source;
+    }
+
+    mc::Image tile;
+    tile.width = side;
+    tile.height = side;
+    tile.rgba.assign(static_cast<std::size_t>(side) * side * 4U, std::byte{0});
+
+    const std::uint32_t copy_width = std::min(source.width, side);
+    const std::uint32_t copy_height = std::min(source.height, side);
+    for (std::uint32_t row = 0; row < copy_height; ++row) {
+        const std::size_t source_offset = (static_cast<std::size_t>(row) * source.width) * 4U;
+        const std::size_t target_offset = (static_cast<std::size_t>(row) * side) * 4U;
+        std::memcpy(tile.rgba.data() + target_offset, source.rgba.data() + source_offset,
+                    static_cast<std::size_t>(copy_width) * 4U);
+    }
+    return tile;
+}
+
+}  // namespace
+
+TerrainView::~TerrainView() { shutdown(); }
+
+bool TerrainView::initialize(mc::IDevice& device, const mc::GameData& data) {
+    m_device = &device;
+    m_layers = std::make_unique<LayerTable>(data);
+
+    // ---- 1. 图集：层号顺序与 LayerTable 一致（都按名字排序） ----
+    std::vector<mc::Image> images;
+    images.reserve(m_layers->names().size());
+
+    const std::unordered_map<std::string, std::string> tints = data.CollectTileTints();
+    for (const std::string& name : m_layers->names()) {
+        const std::string path = mc::assetPath("textures/block/" + name + ".png");
+        auto loaded = mc::loadImage(path);
+        if (!loaded.has_value()) {
+            log.error("图集缺少贴图 {}：{}", name, loaded.error().message);
+            // 占位，保持层号对齐：一块洋红比"整体错位"好排查。
+            mc::Image placeholder;
+            placeholder.width = static_cast<std::uint32_t>(kTileSize);
+            placeholder.height = static_cast<std::uint32_t>(kTileSize);
+            placeholder.rgba.assign(static_cast<std::size_t>(kTileSize) * kTileSize * 4U, std::byte{0xFF});
+            images.push_back(std::move(placeholder));
+            continue;
+        }
+        mc::Image image = cropToTile(*loaded, kTileSize);
+        const auto tint_it = tints.find(name);
+        if (tint_it != tints.end()) {
+            applyTint(image, tint_it->second);
+        }
+        images.push_back(std::move(image));
+    }
+
+    mc::SamplerDesc sampler;
+    sampler.min_filter = mc::Filter::Nearest;
+    sampler.mag_filter = mc::Filter::Nearest;
+    sampler.mipmap_filter = mc::Filter::Nearest;
+    sampler.wrap_u = mc::WrapMode::Repeat;
+    sampler.wrap_v = mc::WrapMode::Repeat;
+
+    auto atlas = mc::createTextureArray(device, images, 1U, sampler);
+    if (!atlas.has_value()) {
+        log.error("图集创建失败：{}", atlas.error().message);
+        return false;
+    }
+    m_atlas = std::move(*atlas);
+
+    // ---- 2. 着色器与管线 ----
+    const mc::Backend backend = device.backend();
+    m_vertex_shader = mc::loadShader(device, backend, "terrain", mc::ShaderStage::Vertex);
+    m_fragment_shader = mc::loadShader(device, backend, "terrain", mc::ShaderStage::Fragment);
+    if (!m_vertex_shader.valid() || !m_fragment_shader.valid()) {
+        log.error("地形着色器加载失败（shaders/terrain.*）");
+        return false;
+    }
+
+    mc::PipelineDesc pipeline_desc;
+    pipeline_desc.vertex_shader = m_vertex_shader.handle();
+    pipeline_desc.fragment_shader = m_fragment_shader.handle();
+    pipeline_desc.vertex_layout = terrainVertexLayout();
+    pipeline_desc.state.depth_stencil.depth_test = true;
+    pipeline_desc.state.depth_stencil.depth_write = true;
+    pipeline_desc.state.depth_stencil.depth_compare = mc::CompareOp::LessOrEqual;
+    pipeline_desc.state.rasterizer.cull_mode = mc::CullMode::Back;
+    // 顶点顺序沿用旧实现（按 GL 的 Y 向上、逆时针为正面写的）。引擎现在用
+    // Vulkan/D3D 的裁剪空间（Y 向下），同一个三角形在 NDC 里绕序反转，所以
+    // 这里仍然声明逆时针为正面——两者相抵，外表面才会被留下。
+    pipeline_desc.state.rasterizer.front_face = mc::FrontFace::CounterClockwise;
+    pipeline_desc.color_format = mc::TextureFormat::RGBA8_UNorm;
+    pipeline_desc.depth_format = mc::TextureFormat::D32_SFloat;
+    pipeline_desc.push_constant_size = static_cast<std::uint32_t>(sizeof(glm::mat4));
+    pipeline_desc.debug_name = "terrain";
+
+    m_pipeline = device.createPipeline(pipeline_desc);
+    if (!m_pipeline.valid()) {
+        log.error("地形管线创建失败");
+        return false;
+    }
+
+    m_ready = true;
+    log.info("地形渲染就绪：图集 {} 层", m_layers->names().size());
+    return true;
+}
+
+void TerrainView::sync(mc::IDevice& device, const TerrainWorld& world) {
+    if (!m_ready || m_layers == nullptr) {
+        return;
+    }
+    const auto& chunks = world.chunks();
+
+    // ---- 1. 丢掉世界里已经没了的区块 ----
+    for (auto it = m_chunks.begin(); it != m_chunks.end();) {
+        if (!chunks.contains(it->first)) {
+            m_vertex_total -= it->second.vertex_count;
+            it = m_chunks.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    // ---- 2. 新出现的区块：网格化并上传 ----
+    const BlockAt at = [&world](int wx, int wy, int wz) -> mc::BlockId { return world.blockAt(wx, wy, wz); };
+    for (const auto& [key, chunk] : chunks) {
+        if (m_chunks.contains(key)) {
+            continue;
+        }
+        ChunkMesh mesh = buildChunkMesh(chunk, world.data(), *m_layers, at);
+        if (mesh.vertices.empty() || mesh.indices.empty()) {
+            // 空区块（整块空气）也要记一笔，否则每帧都会重新网格化它。
+            m_chunks.emplace(key, ChunkGpu{});
+            continue;
+        }
+
+        ChunkGpu gpu;
+        const std::vector<std::byte> vertex_bytes = toVertexBytes(mesh.vertices);
+        gpu.vertex_buffer = device.createBuffer(mc::BufferDesc{
+            .size = static_cast<std::uint64_t>(vertex_bytes.size()),
+            .usage = mc::BufferUsage::Vertex,
+            .debug_name = "terrain-vertices",
+        });
+        const std::vector<std::byte> index_bytes = toIndexBytes(mesh.indices);
+        gpu.index_buffer = device.createBuffer(mc::BufferDesc{
+            .size = static_cast<std::uint64_t>(index_bytes.size()),
+            .usage = mc::BufferUsage::Index,
+            .debug_name = "terrain-indices",
+        });
+        if (!gpu.vertex_buffer.valid() || !gpu.index_buffer.valid()) {
+            log.error("区块缓冲创建失败");
+            return;
+        }
+        device.updateBuffer(gpu.vertex_buffer.handle(), 0, vertex_bytes);
+        device.updateBuffer(gpu.index_buffer.handle(), 0, index_bytes);
+
+        gpu.index_count = static_cast<std::uint32_t>(mesh.indices.size());
+        gpu.vertex_count = static_cast<std::uint32_t>(mesh.vertices.size());
+        gpu.bounds_min = mesh.bounds_min;
+        gpu.bounds_max = mesh.bounds_max;
+        m_vertex_total += mesh.vertices.size();
+        m_chunks.emplace(key, std::move(gpu));
+    }
+}
+
+mc::TextureHandle TerrainView::depthTarget(mc::IDevice& device, std::uint32_t width, std::uint32_t height) {
+    if (width == 0 || height == 0) {
+        return {};
+    }
+    if (m_depth.valid() && m_depth_width == width && m_depth_height == height) {
+        return m_depth.handle();
+    }
+
+    m_depth.reset();
+    mc::TextureDesc desc;
+    desc.width = width;
+    desc.height = height;
+    desc.array_layers = 1;
+    desc.mip_levels = 1;
+    desc.format = mc::TextureFormat::D32_SFloat;
+    desc.usage = mc::TextureUsage::DepthTarget;
+    desc.debug_name = "terrain-depth";
+    m_depth = device.createTexture(desc);
+    if (!m_depth.valid()) {
+        log.error("深度目标创建失败：{}x{}", width, height);
+        m_depth_width = 0;
+        m_depth_height = 0;
+        return {};
+    }
+    m_depth_width = width;
+    m_depth_height = height;
+    return m_depth.handle();
+}
+
+void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_projection) const {
+    if (!m_ready || !m_atlas.valid() || !m_pipeline.valid()) {
+        return;
+    }
+
+    for (const auto& [key, chunk] : m_chunks) {
+        static_cast<void>(key);
+        if (chunk.index_count == 0) {
+            continue;
+        }
+        mc::RenderPacket& packet = pass.append();
+        packet.pipeline = m_pipeline.handle();
+        packet.vertex_buffer = chunk.vertex_buffer.handle();
+        packet.index_buffer = chunk.index_buffer.handle();
+        packet.index_count = chunk.index_count;
+        packet.wide_indices = true;
+        packet.texture_count = 1;
+        packet.textures[0] = m_atlas.handle();
+        packet.push_size = static_cast<std::uint32_t>(sizeof(glm::mat4));
+        std::memcpy(packet.push_constants, &view_projection, sizeof(glm::mat4));
+        packet.has_bounds = true;
+        packet.bounds_min[0] = chunk.bounds_min.x;
+        packet.bounds_min[1] = chunk.bounds_min.y;
+        packet.bounds_min[2] = chunk.bounds_min.z;
+        packet.bounds_max[0] = chunk.bounds_max.x;
+        packet.bounds_max[1] = chunk.bounds_max.y;
+        packet.bounds_max[2] = chunk.bounds_max.z;
+    }
+}
+
+void TerrainView::shutdown() {
+    m_chunks.clear();
+    m_pipeline.reset();
+    m_vertex_shader.reset();
+    m_fragment_shader.reset();
+    m_depth.reset();
+    m_atlas.reset();
+    m_layers.reset();
+    m_depth_width = 0;
+    m_depth_height = 0;
+    m_vertex_total = 0;
+    m_device = nullptr;
+    m_ready = false;
+}
+
+}  // namespace game::world

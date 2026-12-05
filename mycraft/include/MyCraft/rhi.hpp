@@ -1129,7 +1129,12 @@ public:
  */
 [[nodiscard]] inline glm::mat4 makePerspective(float fov_y_radians, float aspect, float near_plane,
                                                float far_plane) noexcept {
-    return glm::perspective(fov_y_radians, aspect, near_plane, far_plane);
+    glm::mat4 matrix = glm::perspective(fov_y_radians, aspect, near_plane, far_plane);
+    // 引擎的裁剪空间约定是 **Y 向下**（与 D3D/Vulkan 的 framebuffer 空间一致），
+    // 而 glm::perspective 按 GL 的惯例产出 Y 向上。这里翻第二行——否则整个世界
+    // 在屏幕上上下颠倒，而且因为俯视/对称构图不容易一眼看出来。
+    matrix[1][1] = -matrix[1][1];
+    return matrix;
 }
 
 }  // namespace mc

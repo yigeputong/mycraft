@@ -1,6 +1,6 @@
 #include "game/server/WorldGenerator.h"
 
-#include "MyCraft/tool/Log.hpp"
+#include "MyCraft/core.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -315,7 +315,8 @@ TerrainGenerator::TerrainGenerator(uint32_t seed, const BlockRegistry& reg) : m_
                 list += ", ";
             list += name;
         }
-        stLogError("[TerrainGenerator] block data is missing required blocks: " << list);
+        const mc::Logger log{"terrain"};
+        log.error("方块数据缺少必需的方块：{}", list);
     }
 
     // 顺序必须与 kRequiredBlockNames 一致

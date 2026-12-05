@@ -8,7 +8,10 @@
 #include <utility>
 #include <vector>
 
+#include "MyCraft/core.hpp"
+
 #include "SDL3/SDL_events.h"
+#include "SDL3/SDL_error.h"
 #include "SDL3/SDL_keycode.h"
 #include "SDL3/SDL_mouse.h"
 #include "SDL3/SDL_scancode.h"
@@ -16,6 +19,8 @@
 
 namespace mc {
 namespace {
+
+const Logger g_window_log{"window"};
 
 std::vector<Window*> g_windows;
 
@@ -289,6 +294,17 @@ void Window::hide() {
     }
 }
 
+void Window::setRelativeMouse(bool enabled) {
+    if (m_window == nullptr) {
+        return;
+    }
+    if (!SDL_SetWindowRelativeMouseMode(m_window, enabled)) {
+        g_window_log.warn("设置相对鼠标模式失败：{}", SDL_GetError());
+        return;
+    }
+    m_relative_mouse = enabled;
+}
+
 void Window::setEventHandler(EventHandler handler) {
     m_handler = std::move(handler);
 }
@@ -398,6 +414,9 @@ void pollEvents() {
                 event.type = Event::Type::MouseMoved;
                 event.mouse_x = toPixel(*window, sdl_event.motion.x);
                 event.mouse_y = toPixel(*window, sdl_event.motion.y);
+                // 相对鼠标模式下窗口坐标没有意义（光标被锁住），只有位移有效。
+                event.mouse_dx = toPixel(*window, sdl_event.motion.xrel);
+                event.mouse_dy = toPixel(*window, sdl_event.motion.yrel);
                 break;
 
             case SDL_EVENT_MOUSE_BUTTON_DOWN:

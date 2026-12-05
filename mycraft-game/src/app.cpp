@@ -24,6 +24,7 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
 #include <nlohmann/json.hpp>
 #include <SDL3/SDL_filesystem.h>
@@ -38,7 +39,11 @@
 #include <MyCraft/scene.hpp>
 #include <MyCraft/window.hpp>
 
+#include "game/player/Player.h"
+#include "game/server/WorldGenerator.h"
 #include "game/ui/Ui.h"
+#include "game/world/TerrainView.h"
+#include "game/world/TerrainWorld.h"
 
 namespace {
 
@@ -251,6 +256,10 @@ void saveSettings(const Settings& settings) {
 struct Options {
     bool use_vulkan = false;
     bool headless = false;
+    // 调试：跳过主菜单直接进"游戏内"，用来单独看地形（菜单会盖一层不透明底）。
+    bool play = false;
+    // 调试：headless 下自动按住前进，用来验碰撞与流式加载（没有窗口就按不了键）。
+    bool walk = false;
     std::string assets_root = "assets";
     // 调试：渲染到第 screenshot_frame 帧时把窗口内容存成 PNG 然后退出。
     std::string screenshot;
@@ -265,6 +274,10 @@ struct Options {
             options.use_vulkan = true;
         } else if (arg == "--headless") {
             options.headless = true;
+        } else if (arg == "--play") {
+            options.play = true;
+        } else if (arg == "--walk") {
+            options.walk = true;
         } else if (arg == "--assets" && (i + 1) < argc) {
             options.assets_root = argv[++i];
         } else if (arg == "--screenshot" && (i + 1) < argc) {
@@ -382,6 +395,32 @@ int App::run() const {
         }
         g_log.info("data    : {} blocks, {} items", data.Count(), data.ItemCount());
 
+        // ---- 地形与玩家 ----
+        // 半径 4 = 9x9 区块；玩家走路时按脚下区块中心动态补/丢。
+        game::world::TerrainView terrain;
+        game::world::TerrainWorld terrain_world;
+        constexpr std::uint32_t kTerrainSeed = 114514U;
+        constexpr int kTerrainRadius = 4;
+
+        game::player::State player;
+        if (!terrain_world.initialize(data, kTerrainSeed)) {
+            g_log.error("terrain  : 世界初始化失败，这一帧只有清屏色");
+        } else {
+            terrain_world.ensureAround(0, 0, kTerrainRadius);
+            terrain.sync(*device, terrain_world);
+            // 出生点：地图中心那一列的地表上方一格。
+            const int spawn_x = 8;
+            const int spawn_z = 8;
+            player.position = glm::vec3(static_cast<float>(spawn_x) + 0.5F,
+                                        static_cast<float>(terrain_world.surfaceY(spawn_x, spawn_z) + 1),
+                                        static_cast<float>(spawn_z) + 0.5F);
+            g_log.info("terrain  : 出生点 ({:.1f}, {:.1f}, {:.1f})，区块 {} 个", player.position.x,
+                       player.position.y, player.position.z, terrain_world.chunks().size());
+        }
+        if (!terrain.initialize(*device, data)) {
+            g_log.error("terrain  : 渲染初始化失败");
+        }
+
         // 设置里存过语言就沿用；没存过就用数据层挑的默认（通常是系统语言）。
         if (!settings.language.empty() && !data.SetLanguage(settings.language)) {
             g_log.warn("settings: unknown language '{}', using '{}'", settings.language, data.Language());
@@ -399,7 +438,7 @@ int App::run() const {
         // ---- UI 状态 ----
         game::ui::State state;
         state.registry = &data;
-        state.state = game::ui::GameState::MainMenu;
+        state.state = m_options.play ? game::ui::GameState::Playing : game::ui::GameState::MainMenu;
         state.render_distance = settings.render_distance;
         state.lod_render_distance = settings.lod_render_distance;
         state.enable_lod = settings.enable_lod;
@@ -478,10 +517,65 @@ int App::run() const {
         actions.set_player_fly_mode = [&state](bool enabled) { state.player_fly_mode = enabled; };
 
         bool running = true;
-        window.setEventHandler([&running](const mc::Event& event) {
+        game::player::Input player_input;
+        // 键盘状态按"按下/松开"维护，而不是每帧查键盘：事件是离散的，
+        // 查 SDL 键盘状态会把 ImGui 抢走的按键也算进来。
+        bool key_forward = false;
+        bool key_back = false;
+        bool key_left = false;
+        bool key_right = false;
+        bool key_jump = false;
+        bool key_crouch = false;
+        bool key_sprint = false;
+
+        window.setEventHandler([&running, &player, &player_input, &key_forward, &key_back, &key_left, &key_right,
+                                &key_jump, &key_crouch, &key_sprint](const mc::Event& event) {
             if (event.type == mc::Event::Type::Quit || event.type == mc::Event::Type::WindowClosed) {
                 running = false;
                 return true;
+            }
+            if (event.type == mc::Event::Type::KeyPressed || event.type == mc::Event::Type::KeyReleased) {
+                const bool down = event.type == mc::Event::Type::KeyPressed;
+                switch (event.key) {
+                    case mc::Key::W:
+                        key_forward = down;
+                        return true;
+                    case mc::Key::S:
+                        key_back = down;
+                        return true;
+                    case mc::Key::A:
+                        key_left = down;
+                        return true;
+                    case mc::Key::D:
+                        key_right = down;
+                        return true;
+                    case mc::Key::Space:
+                        key_jump = down;
+                        return true;
+                    case mc::Key::LeftShift:
+                        key_sprint = down;
+                        return true;
+                    case mc::Key::LeftCtrl:
+                        key_crouch = down;
+                        return true;
+                    case mc::Key::F:
+                        if (down) {
+                            player.flying = !player.flying;
+                            player.velocity = glm::vec3(0.0F);
+                        }
+                        return true;
+                    case mc::Key::Escape:
+                        if (down) {
+                            running = false;
+                        }
+                        return true;
+                    default:
+                        break;
+                }
+            }
+            if (event.type == mc::Event::Type::MouseMoved) {
+                player_input.look_dx += event.mouse_dx;
+                player_input.look_dy += event.mouse_dy;
             }
             return false;
         });
@@ -489,7 +583,10 @@ int App::run() const {
         mc::Clock clock;
         std::uint32_t frame_index = 0;
         while (running) {
-            if (m_options.headless && frame_index >= 8) {
+            // headless 没有窗口可以关，靠帧数自退；要截图时得跑够目标帧。
+            const std::uint32_t headless_frames =
+                m_options.screenshot.empty() ? 8U : std::max(8U, m_options.screenshot_frame + 1U);
+            if (m_options.headless && frame_index >= headless_frames) {
                 break;
             }
             mc::pollEvents();
@@ -504,11 +601,63 @@ int App::run() const {
             state.fps = delta > 0.0 ? static_cast<float>(1.0 / delta) : 0.0F;
             state.frame_ms = static_cast<float>(delta * 1000.0);
 
+            // 卡顿一帧就把人埋进地里：dt 截断到 100ms，和物理步长无关，但足够稳。
+            const float dt = static_cast<float>(std::min(delta, 0.1));
+
+            // ---- 玩家与流式加载 ----
+            player_input.forward = key_forward || (m_options.walk && m_options.headless);
+            player_input.back = key_back;
+            player_input.left = key_left;
+            player_input.right = key_right;
+            player_input.jump = key_jump;
+            player_input.crouch = key_crouch;
+            player_input.sprint = key_sprint;
+
+            if (terrain_world.ready()) {
+                game::player::update(player, player_input, dt, terrain_world);
+                player_input.look_dx = 0.0F;
+                player_input.look_dy = 0.0F;
+
+                const int player_chunk_x = game::world::worldToChunk(static_cast<int>(std::floor(player.position.x)),
+                                                                    game::CHUNK_SIZE_X);
+                const int player_chunk_z = game::world::worldToChunk(static_cast<int>(std::floor(player.position.z)),
+                                                                    game::CHUNK_SIZE_Z);
+                terrain_world.ensureAround(player_chunk_x, player_chunk_z, kTerrainRadius);
+                // 先补新的、再扔旧的：反过来的话，重建网格的那一帧相邻区块会读到空气。
+                terrain_world.trim(player_chunk_x, player_chunk_z, kTerrainRadius + 1);
+                terrain.sync(*device, terrain_world);
+            }
+
+            // 同步给 HUD 的玩家信息
+            if (m_options.headless && frame_index < 2U) {
+                g_log.info("player  : ({:.2f}, {:.2f}, {:.2f}) ground={} 区块 {}", player.position.x,
+                           player.position.y, player.position.z, player.on_ground, terrain_world.chunks().size());
+            }
+            state.player_position = player.position;
+            state.player_yaw = player.yaw;
+            state.player_pitch = player.pitch;
+
+            const std::uint32_t frame_width = device->frameWidth();
+            const std::uint32_t frame_height = device->frameHeight();
+
             mc::SceneFrame scene;
             scene.begin();
-            scene.setTargetExtent(device->frameWidth(), device->frameHeight());
-            mc::RenderPass& world = scene.addPass("world");
+            scene.setTargetExtent(frame_width, frame_height);
+            mc::RenderPass& world =
+                scene.addPass("world", {}, terrain.depthTarget(*device, frame_width, frame_height));
             world.setClearColor(0.42F, 0.66F, 0.92F, 1.0F);
+            world.setClearDepth(1.0F);
+
+            // 相机：第一人称，眼睛在脚底上方 1.62 米。
+            const float aspect = (frame_height != 0U)
+                                     ? static_cast<float>(frame_width) / static_cast<float>(frame_height)
+                                     : 1.0F;
+            const glm::mat4 projection =
+                mc::makePerspective(glm::radians(frame.render.fov), aspect, 0.1F, 600.0F);
+            const glm::vec3 eye_pos = game::player::eye(player);
+            const glm::vec3 look_dir = game::player::forward(player);
+            const glm::mat4 view = glm::lookAt(eye_pos, eye_pos + look_dir, glm::vec3(0.0F, 1.0F, 0.0F));
+            terrain.addPackets(world, projection * view);
 
             mc::imgui::newFrame();
             if (frame_index == 0) {
@@ -571,6 +720,7 @@ int App::run() const {
 
         g_log.info("frames  : {}", frame_index);
         device->waitIdle();
+        terrain.shutdown();
         ui.shutdown();
         mc::imgui::shutdown();
         exit_code = 0;

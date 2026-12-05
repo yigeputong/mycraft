@@ -345,18 +345,6 @@ bool ImGuiRenderer::addPass(SceneFrame& frame, std::uint32_t width, std::uint32_
         indices += list->IdxBuffer.Size;
     }
 
-    static bool logged = false;
-    if (!logged) {
-        logged = true;
-        for (int k = 0; k < 4; ++k) {
-            uiLog().info("vtx[{}] pos=({:.2f},{:.2f}) uv=({:.3f},{:.3f}) a={:.3f}", k,
-                         static_cast<const UiVertex*>(static_cast<const void*>(m_vertex_bytes.data()))[k].x,
-                         static_cast<const UiVertex*>(static_cast<const void*>(m_vertex_bytes.data()))[k].y,
-                         static_cast<const UiVertex*>(static_cast<const void*>(m_vertex_bytes.data()))[k].u,
-                         static_cast<const UiVertex*>(static_cast<const void*>(m_vertex_bytes.data()))[k].v,
-                         static_cast<const UiVertex*>(static_cast<const void*>(m_vertex_bytes.data()))[k].a);
-        }
-    }
 
     if (!ensureVertexCapacity(vertex_bytes, false) || !ensureVertexCapacity(index_bytes, true)) {
         return false;

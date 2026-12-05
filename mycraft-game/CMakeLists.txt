@@ -74,6 +74,13 @@ else()
         add_executable(mycraft-next
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/Ui.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/world/ChunkMesher.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/world/TerrainView.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/world/TerrainWorld.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/player/Player.cpp
+            # 地形生成器：只依赖 mc + 数据层，已经不再碰旧引擎的日志与渲染。
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/server/WorldGenerator.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/server/DensityFunctionJson.cpp
         )
         target_include_directories(mycraft-next PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
         # nlohmann_json 用来读写 level.json / settings.json——引擎的数据层把它当
@@ -81,6 +88,23 @@ else()
         target_link_libraries(mycraft-next PRIVATE mc nlohmann_json::nlohmann_json
                                                  project_options project_sanitizer)
         target_compile_definitions(mycraft-next PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
+
+        # 地形着色器：HLSL 源 → DXC → 后端产物，再接进 assets/shaders。
+        set(MYCRAFT_NEXT_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/next_shaders)
+        include(${CMAKE_SOURCE_DIR}/mycraft/cmake/MyCraftShaders.cmake)
+        mc_add_shaders(mycraft-next
+            SOURCES
+                shaders/terrain.vert.hlsl
+                shaders/terrain.frag.hlsl
+            OUTPUT_DIR ${MYCRAFT_NEXT_SHADER_DIR}
+        )
+        add_custom_command(TARGET mycraft-next POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                ${MYCRAFT_NEXT_SHADER_DIR}
+                $<TARGET_FILE_DIR:mycraft-next>/assets/shaders
+            COMMENT "Copying next-client shaders next to mycraft-next"
+        )
+        set_property(TARGET mycraft-next APPEND PROPERTY LINK_DEPENDS ${mycraft-next_SHADER_OUTPUTS})
     endif()
 
     # 桌面端专用的独立服务端

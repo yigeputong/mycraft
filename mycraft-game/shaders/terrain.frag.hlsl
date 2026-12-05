@@ -1,0 +1,31 @@
+// 地形片元着色器。
+//
+// 现在只做两件事：按 layer 采样图集、按法线打一盏方向光。AO 与方块光已经
+// 从顶点传进来了，但暂时按 1 处理——旧实现里那是一整套光照传播，先让画面出来。
+
+struct PSInput {
+    [[vk::location(0)]] float2 uv : TEXCOORD0;
+    [[vk::location(1)]] float layer : TEXCOORD1;
+    [[vk::location(2)]] float ao : TEXCOORD2;
+    [[vk::location(3)]] float3 normal : NORMAL;
+};
+
+#ifdef USE_OPENGL
+[[vk::binding(0, 0)]] Texture2DArray<float4> texture0 : register(t0);
+[[vk::binding(0, 0)]] SamplerState sampler0 : register(s0);
+#else
+[[vk::binding(0, 1)]] Texture2DArray<float4> texture0 : register(t0, space1);
+[[vk::binding(0, 1)]] SamplerState sampler0 : register(s0, space1);
+#endif
+
+float4 main(PSInput input) : SV_Target {
+    const float4 albedo = texture0.Sample(sampler0, float3(input.uv, input.layer));
+
+    // 一盏固定的方向光：从上方偏前照下来。法线在顶点里已经是世界空间的。
+    const float3 to_light = normalize(float3(0.35F, 0.90F, 0.25F));
+    const float lambert = saturate(dot(normalize(input.normal), to_light));
+    const float shade = 0.65F + (0.45F * lambert);
+
+    const float3 rgb = albedo.rgb * shade * input.ao;
+    return float4(rgb, 1.0F);
+}
