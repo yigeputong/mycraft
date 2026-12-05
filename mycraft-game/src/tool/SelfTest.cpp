@@ -139,7 +139,7 @@ int RunSelfTest(const SelfTestOptions& options) {
 
     // ---------- 3. 物理层 ----------
     game::server::ServerEntityManager world;
-    const game::core::ecs::EntityId entity_id = world.CreateEntity();
+    const game::core::ecs::ECSEntityId entity_id = world.CreateEntity();
     game::server::ServerEntity* player = world.GetEntity(entity_id);
     if (player == nullptr) {
         std::printf("[selftest] FAIL: could not create entity\n");

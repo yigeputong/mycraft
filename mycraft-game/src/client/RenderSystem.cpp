@@ -5,7 +5,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "MyCraft/ecs/Entity.hpp"
+#include "MyCraft/ecs.hpp"
 
 #include "game/client/RenderTypes.h"
 
@@ -35,7 +35,7 @@ void RenderSystem::Render(ClientEntityManager& world, const RenderContext& ctx) 
 
         // 2. 收集掉落物实例化数据
         if (e.item && e.item->itemType != game::data::NO_ITEM) {
-            const float entityPhase = static_cast<float>(Eng::ecs::GetEntityIndex(e.id)) * 0.5f;
+            const float entityPhase = static_cast<float>(mc::ECSEntityIndex(e.id)) * 0.5f;
 
             EntityInstanceData data;
             data.model = glm::translate(glm::mat4(1.0f), e.transform.position);

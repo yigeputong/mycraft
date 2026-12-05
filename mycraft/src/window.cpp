@@ -1,10 +1,18 @@
 #include "MyCraft/window.hpp"
 
-#include <SDL3/SDL.h>
-
 #include <algorithm>
+#include <cstdint>
+#include <functional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
+
+#include "SDL3/SDL_events.h"
+#include "SDL3/SDL_keycode.h"
+#include "SDL3/SDL_mouse.h"
+#include "SDL3/SDL_scancode.h"
+#include "SDL3/SDL_video.h"
 
 namespace mc {
 namespace {
@@ -14,7 +22,7 @@ std::vector<Window*> g_windows;
 void registerWindow(Window* window) { g_windows.push_back(window); }
 
 void unregisterWindow(Window* window) {
-    const auto it = std::find(g_windows.begin(), g_windows.end(), window);
+    const auto it = std::ranges::find(g_windows, window);
     if (it != g_windows.end()) {
         g_windows.erase(it);
     }
@@ -138,7 +146,7 @@ void fillModifiers(const SDL_KeyboardEvent& key, Event& out) noexcept {
 }
 
 // SDL3 只给 SDL_Window*，要回到我们自己的 Window 就得反查一次。
-[[nodiscard]] Window* findWindowByHandle(SDL_Window* handle) noexcept {
+[[nodiscard]] Window* findWindowByHandle(SDL_Window const* handle) noexcept {
     for (Window* window : g_windows) {
         if (window != nullptr && window->nativeHandle() == handle) {
             return window;
@@ -194,14 +202,13 @@ Window::Window(const WindowDesc& desc) {
 
 Window::~Window() { release(); }
 
-Window::Window(Window&& other) noexcept {
-    m_window = other.m_window;
-    m_id = other.m_id;
-    m_width = other.m_width;
-    m_height = other.m_height;
-    m_handler = std::move(other.m_handler);
-    m_raw_handler = std::move(other.m_raw_handler);
-
+Window::Window(Window&& other) noexcept
+    : m_window(other.m_window),
+      m_id(other.m_id),
+      m_width(other.m_width),
+      m_height(other.m_height),
+      m_handler(std::move(other.m_handler)),
+      m_raw_handler(std::move(other.m_raw_handler)) {
     other.m_window = nullptr;
     other.m_id = 0;
     other.m_width = 0;
@@ -253,8 +260,7 @@ void Window::release() noexcept {
 }
 
 float Window::aspect() const noexcept {
-    return m_height > 0 ? static_cast<float>(m_width) / static_cast<float>(m_height)
-                        : 1.0f;
+    return m_height > 0 ? static_cast<float>(m_width) / static_cast<float>(m_height) : 1.0F;
 }
 
 void Window::setTitle(std::string_view title) {
@@ -327,7 +333,7 @@ void pollEvents() {
 
         // SDL_CommonEvent 在 SDL3 里没有 windowID，只能反查事件属于哪个窗口。
         // 拿不到窗口的事件（例如全局剪贴板事件）直接丢弃：这个引擎只分发窗口事件。
-        SDL_Window* sdl_window = SDL_GetWindowFromEvent(&sdl_event);
+        SDL_Window const* sdl_window = SDL_GetWindowFromEvent(&sdl_event);
         if (sdl_window == nullptr) {
             continue;
         }
@@ -416,13 +422,15 @@ void pollEvents() {
             case SDL_EVENT_FINGER_UP:
             case SDL_EVENT_FINGER_MOTION:
             case SDL_EVENT_FINGER_CANCELED:
-                event.type = sdl_event.type == SDL_EVENT_FINGER_DOWN
-                                 ? Event::Type::TouchDown
-                                 : (sdl_event.type == SDL_EVENT_FINGER_UP
-                                        ? Event::Type::TouchUp
-                                        : (sdl_event.type == SDL_EVENT_FINGER_MOTION
-                                               ? Event::Type::TouchMotion
-                                               : Event::Type::TouchCancelled));
+                if (sdl_event.type == SDL_EVENT_FINGER_DOWN) {
+                    event.type = Event::Type::TouchDown;
+                } else if (sdl_event.type == SDL_EVENT_FINGER_UP) {
+                    event.type = Event::Type::TouchUp;
+                } else if (sdl_event.type == SDL_EVENT_FINGER_MOTION) {
+                    event.type = Event::Type::TouchMotion;
+                } else {
+                    event.type = Event::Type::TouchCancelled;
+                }
                 event.touch_id = sdl_event.tfinger.fingerID;
                 // 归一化坐标 → 物理像素
                 event.touch_x = sdl_event.tfinger.x * static_cast<float>(window->width());

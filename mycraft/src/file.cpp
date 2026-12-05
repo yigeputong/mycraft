@@ -1,15 +1,19 @@
-#include "MyCraft/file.hpp"
-
-#include <SDL3/SDL.h>
-
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
 #include <cstring>
+#include <expected>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "MyCraft/core.hpp"
 #include "MyCraft/platform.hpp"
+#include "SDL3/SDL_error.h"
+#include "SDL3/SDL_filesystem.h"
+#include "SDL3/SDL_iostream.h"
+#include "SDL3/SDL_stdinc.h"
 
 namespace mc {
 namespace {
@@ -17,7 +21,7 @@ namespace {
 constexpr std::size_t kReadChunkBytes = 64 * 1024;
 
 [[nodiscard]] std::string normalizeSlashes(std::string text) {
-    std::replace(text.begin(), text.end(), '\\', '/');
+    std::ranges::replace(text, '\\', '/');
     return text;
 }
 
@@ -29,9 +33,7 @@ constexpr std::size_t kReadChunkBytes = 64 * 1024;
 }
 
 [[nodiscard]] std::string lowercase(std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
+    std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return text;
 }
 
@@ -92,7 +94,7 @@ SDL_EnumerationResult SDLCALL onDirectoryEntry(void* userdata, const char* /*dir
         return std::unexpected(lastSdlError());
     }
 
-    std::sort(state.entries.begin(), state.entries.end());
+    std::ranges::sort(state.entries);
     return state.entries;
 }
 
@@ -146,10 +148,10 @@ bool pathIsAbsolute(std::string_view path) {
     if (path.empty()) {
         return false;
     }
-#if defined(_WIN32)
+#ifdef _WIN32
     // "C:\..." 或 "C:/..."
-    if (path.size() >= 3 && std::isalpha(static_cast<unsigned char>(path[0])) &&
-        path[1] == ':' && (path[2] == '\\' || path[2] == '/')) {
+    if (path.size() >= 3 && (std::isalpha(static_cast<unsigned char>(path[0])) != 0) && path[1] == ':' &&
+        (path[2] == '\\' || path[2] == '/')) {
         return true;
     }
     // UNC：\\server\share
@@ -166,7 +168,8 @@ bool pathIsAbsolute(std::string_view path) {
 // =============================================================================
 
 std::string resolvePath(std::string_view path) {
-    const std::string normalized = normalizeSlashes(std::string{path});
+    // 故意不加 const：后面两个 return 都是按值返回，const 会挡住自动移动，白拷一次
+    std::string normalized = normalizeSlashes(std::string{path});
     if (normalized.empty() || pathIsAbsolute(normalized)) {
         return normalized;
     }
@@ -208,7 +211,7 @@ Expected<std::vector<std::byte>> readFileBytes(std::string_view path) {
         const char* reason = SDL_GetError();
         std::string message = "failed to open \"";
         message += resolved;
-        message += "\"";
+        message += '"';
         if (reason != nullptr && reason[0] != '\0') {
             message += ": ";
             message += reason;

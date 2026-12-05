@@ -375,7 +375,7 @@ bool MyGame::OnUpdate(Eng::Engine& /*engine*/, float deltaTime) {
     const int playerChunkX = static_cast<int>(std::floor(player->transform.position.x)) >> 4;
     const int playerChunkZ = static_cast<int>(std::floor(player->transform.position.z)) >> 4;
 
-    std::vector<game::core::ecs::EntityId> chunksToDestroy;
+    std::vector<game::core::ecs::ECSEntityId> chunksToDestroy;
     int meshTasksQueued = 0;  // 限制每帧提交的 Mesh 任务，防止卡顿掉帧
 
     for (auto& e : m_entityManager.GetEntities()) {
@@ -669,7 +669,7 @@ void MyGame::ExitGame() {
     m_netToEcsMap.clear();
     m_chunkToEcsMap.clear();
     m_otherPlayers.clear();
-    m_localPlayerEntity = game::core::ecs::INVALID_ENTITY;
+    m_localPlayerEntity = game::core::ecs::ECS_INVALID_ENTITY;
 
     m_playerMesh = {};
     m_handMesh = {};
@@ -1555,7 +1555,7 @@ void MyGame::HandleServerMessage(const std::vector<uint8_t>& data) {
             uint64_t key = ChunkKey(cx, cz);
 
             auto it = m_chunkToEcsMap.find(key);
-            game::core::ecs::EntityId eid;
+            game::core::ecs::ECSEntityId eid;
 
             if (it == m_chunkToEcsMap.end()) {
                 eid = m_entityManager.CreateEntity();

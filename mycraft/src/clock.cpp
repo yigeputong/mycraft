@@ -1,6 +1,7 @@
-#include "MyCraft/clock.hpp"
-
 #include <chrono>
+#include <cstdint>
+
+#include "MyCraft/platform.hpp"
 
 namespace mc {
 namespace {

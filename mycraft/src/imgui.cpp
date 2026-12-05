@@ -1,16 +1,17 @@
 #include "MyCraft/imgui.hpp"
 
-#include <SDL3/SDL.h>
-
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
+
+#include "MyCraft/window.hpp"
+#include "SDL3/SDL_video.h"
 
 namespace mc::imgui {
 namespace {
 
 Window* g_window = nullptr;
 Config g_config{};
-float g_pixel_density = 1.0f;
+float g_pixel_density = 1.0F;
 bool g_initialized = false;
 
 // 按像素密度重建字体图集。ImGui 的默认字体是 13px 位图，放大后必然糊，
@@ -27,7 +28,7 @@ void buildFonts(ImGuiIO& io) {
     io.Fonts->Build();
 
     // 事件坐标已经是物理像素，因此 framebuffer scale 保持 1:1。
-    io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+    io.DisplayFramebufferScale = ImVec2(1.0F, 1.0F);
 }
 
 }  // namespace
@@ -65,8 +66,8 @@ bool init(Window& window, const Config& config) {
     }
 
     g_pixel_density = SDL_GetWindowPixelDensity(window.nativeHandle());
-    if (g_pixel_density <= 0.0f) {
-        g_pixel_density = 1.0f;
+    if (g_pixel_density <= 0.0F) {
+        g_pixel_density = 1.0F;
     }
     buildFonts(io);
 
@@ -96,7 +97,7 @@ void shutdown() {
     g_initialized = false;
     g_window = nullptr;
     g_config = Config{};
-    g_pixel_density = 1.0f;
+    g_pixel_density = 1.0F;
 }
 
 void newFrame() {
@@ -118,7 +119,7 @@ void newFrame() {
 }
 
 void setPixelDensity(float density) {
-    if (!g_initialized || density <= 0.0f) {
+    if (!g_initialized || density <= 0.0F) {
         return;
     }
     if (density == g_pixel_density) {

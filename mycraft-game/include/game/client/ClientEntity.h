@@ -2,7 +2,7 @@
 
 #include <optional>
 
-#include "MyCraft/ecs/EntityStore.hpp"
+#include "MyCraft/ecs.hpp"
 
 #include "game/client/Components.h"
 #include "game/core/ecs/EntityCommon.h"
@@ -21,7 +21,7 @@ struct ClientEntity : game::core::ecs::EntityCommon {
     std::optional<ChunkCoordComponent> chunkCoord;
     std::optional<ChunkComponent> chunkData;
 
-    // 故意遮蔽基类同名方法：Eng::ecs::EntityStore 的契约就要求这两个名字，
+    // 故意遮蔽基类同名方法：mc::ECSEntityStore 的契约就要求这两个名字，
     // 改名等于让复用槽位时的清零链断掉。NOLINT 说明这是设计而非疏忽。
     void ResetComponents() {  // NOLINT(bugprone-derived-method-shadowing-base-method)
         game::core::ecs::EntityCommon::ResetComponents();
@@ -37,7 +37,7 @@ struct ClientEntity : game::core::ecs::EntityCommon {
     }
 };
 
-using ClientEntityManager = Eng::ecs::EntityStore<ClientEntity>;
-using ClientSystemScheduler = game::core::ecs::SystemScheduler<ClientEntityManager>;
+using ClientEntityManager = mc::ECSEntityStore<ClientEntity>;
+using ClientSystemScheduler = game::core::ecs::ECSSystemScheduler<ClientEntityManager>;
 
 }  // namespace game::client

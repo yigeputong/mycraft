@@ -10,7 +10,7 @@
 
 #include "MyCraft/Engine.hpp"
 #include "MyCraft/client/SceneRenderer.hpp"
-#include "MyCraft/ecs/SystemScheduler.hpp"
+#include "MyCraft/ecs.hpp"
 #include "MyCraft/service/AssetService.hpp"
 #include "MyCraft/tool/Transport.hpp"
 
@@ -151,7 +151,7 @@ private:
     // ================================================================
     // 5. 本地玩家状态与物理输入 (静态数据已剥离至 ECS)
     // ================================================================
-    game::core::ecs::EntityId m_localPlayerEntity = game::core::ecs::INVALID_ENTITY;
+    game::core::ecs::ECSEntityId m_localPlayerEntity = game::core::ecs::ECS_INVALID_ENTITY;
 
     glm::mat4 view = glm::mat4(1.0f);
     glm::mat4 projection = glm::mat4(1.0f);
@@ -207,8 +207,8 @@ private:
     std::unordered_map<BlockId, Eng::client::RenderMesh> m_itemMeshCache;
     // "这个物品没有可画的外观"（纯物品、未知物品）时返回它，调用方看到 vbo 为空即跳过
     Eng::client::RenderMesh m_emptyItemMesh;
-    std::unordered_map<uint32_t, game::core::ecs::EntityId> m_netToEcsMap;    // 网络实体 ID 映射
-    std::unordered_map<uint64_t, game::core::ecs::EntityId> m_chunkToEcsMap;  // 区块坐标映射
+    std::unordered_map<uint32_t, game::core::ecs::ECSEntityId> m_netToEcsMap;    // 网络实体 ID 映射
+    std::unordered_map<uint64_t, game::core::ecs::ECSEntityId> m_chunkToEcsMap;  // 区块坐标映射
 
     Eng::client::RenderMesh m_playerMesh;
     Eng::client::RenderMesh m_handMesh;

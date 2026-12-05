@@ -3,8 +3,7 @@
 #include <functional>
 #include <glm/glm.hpp>
 
-#include "MyCraft/ecs/ISystem.hpp"
-#include "MyCraft/ecs/SystemScheduler.hpp"
+#include "MyCraft/ecs.hpp"
 
 namespace game::core::ecs {
 
@@ -26,9 +25,9 @@ struct SystemContext {
 // 这就是"客户端与服务端完全一致的实体注册表"的落地形式。
 // ============================================================
 template <typename WorldT>
-using ISystem = Eng::ecs::ISystemT<WorldT, SystemContext>;
+using ISystem = mc::ECSISystemT<WorldT, SystemContext>;
 
 template <typename WorldT>
-using SystemScheduler = Eng::ecs::SystemScheduler<WorldT, SystemContext>;
+using ECSSystemScheduler = mc::ECSSystemScheduler<WorldT, SystemContext>;
 
 }  // namespace game::core::ecs

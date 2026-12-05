@@ -5,13 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "game/core/BlockRegistryFwd.h"
 #include "game/core/Blocks.h"
-
-namespace game {
-namespace data {
-class GameData;
-}
-}  // namespace game
 
 namespace game::server {
 

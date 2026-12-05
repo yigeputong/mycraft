@@ -1,27 +1,14 @@
 #pragma once
-#include <cstdint>
-#include <string>
 
-namespace game::data {
+// ---- 过渡转发头（R6-2）----
+// 数据加载诊断。
+// 这些类型已经搬进引擎（namespace mc），本文件只做名字转出。
+// R7 清扫时整个文件删除，游戏侧改为直接 include <MyCraft/data.hpp>。
 
-enum class Severity : std::uint8_t { Info, Warning, Error };
+#include <MyCraft/data.hpp>
 
-struct Diagnostic {
-    Severity severity = Severity::Error;
-    std::string source;  // 文件名，或 "blocks/stone" 这类逻辑位置
-    std::string message;
-};
-
-inline const char* ToString(Severity s) {
-    switch (s) {
-        case Severity::Info:
-            return "info";
-        case Severity::Warning:
-            return "warning";
-        case Severity::Error:
-            return "error";
-    }
-    return "unknown";
-}
-
-}  // namespace game::data
+namespace game {
+namespace data {
+using namespace mc;
+}  // namespace data
+}  // namespace game

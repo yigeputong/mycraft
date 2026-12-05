@@ -1,21 +1,23 @@
 #include "MyCraft/platform.hpp"
 
-#include <SDL3/SDL.h>
-
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <string>
 #include <thread>
+
+#include "SDL3/SDL_filesystem.h"
 
 namespace mc {
 
 Platform currentPlatform() noexcept {
-#if defined(SDL_PLATFORM_ANDROID)
+#ifdef SDL_PLATFORM_ANDROID
     return Platform::Android;
-#elif defined(SDL_PLATFORM_IOS)
+#elifdef SDL_PLATFORM_IOS
     return Platform::IOS;
-#elif defined(SDL_PLATFORM_WINDOWS)
+#elifdef SDL_PLATFORM_WINDOWS
     return Platform::Windows;
-#elif defined(SDL_PLATFORM_MACOS)
+#elifdef SDL_PLATFORM_MACOS
     return Platform::MacOS;
 #elif defined(SDL_PLATFORM_LINUX)
     return Platform::Linux;
@@ -37,7 +39,7 @@ const char* platformName(Platform platform) noexcept {
 }
 
 std::string executableDirectory() {
-#if defined(SDL_PLATFORM_ANDROID)
+#ifdef SDL_PLATFORM_ANDROID
     // APK 内的资源没有可读目录，交回空串让调用方走 SDL_IOStream 的 assets 分支。
     return {};
 #else
@@ -49,7 +51,7 @@ std::string executableDirectory() {
 
     std::string directory{base};
 
-    std::replace(directory.begin(), directory.end(), '\\', '/');
+    std::ranges::replace(directory, '\\', '/');
     while (directory.size() > 1 && directory.back() == '/') {
         directory.pop_back();
     }

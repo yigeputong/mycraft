@@ -13,8 +13,11 @@
 // =============================================================================
 
 #define VMA_IMPLEMENTATION
+// VMA 的这两个开关必须是宏（它用 #if 读取），无法换成 constexpr。
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define VMA_STATIC_VULKAN_FUNCTIONS 0
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define VMA_DYNAMIC_VULKAN_FUNCTIONS 1
 
-#include <volk.h>
-#include <vk_mem_alloc.h>
+// 上面三个宏必须先定义，再包含 VMA 的实现体
+#include "vulkan_common.hpp"

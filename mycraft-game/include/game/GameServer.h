@@ -59,9 +59,9 @@ private:
     ServerEntityManager m_ecsWorld;
     mutable std::mutex m_worldMutex;
 
-    // 网络 ID <-> ECS EntityId 映射
-    std::unordered_map<uint32_t, game::core::ecs::EntityId> m_netToEcsMap;
-    std::unordered_map<game::core::ecs::EntityId, uint32_t> m_ecsToNetMap;
+    // 网络 ID <-> ECS ECSEntityId 映射
+    std::unordered_map<uint32_t, game::core::ecs::ECSEntityId> m_netToEcsMap;
+    std::unordered_map<game::core::ecs::ECSEntityId, uint32_t> m_ecsToNetMap;
     uint32_t m_nextNetEntityId = 1;
 
     // 协议版本不符的连接：已发 ServerDisconnect，之后不再处理它的任何消息。
@@ -124,7 +124,7 @@ private:
     void SendChunkTo(int clientId, const Chunk& chunk);
 
     // ==================== ECS 辅助 ====================
-    game::core::ecs::EntityId CreateNetworkEntity(uint32_t& outNetId);
+    game::core::ecs::ECSEntityId CreateNetworkEntity(uint32_t& outNetId);
     ServerEntity* GetEntityByNetId(uint32_t netId);
 
     void SpawnItemDrop(const glm::vec3& pos, game::data::ItemId id);

@@ -1,13 +1,10 @@
-#include "MyCraft/init.hpp"
-
-#include <SDL3/SDL.h>
-
 #include <cstdint>
 #include <string_view>
 
-#include "MyCraft/file.hpp"
-#include "MyCraft/log.hpp"
+#include "MyCraft/core.hpp"
 #include "MyCraft/platform.hpp"
+#include "SDL3/SDL_error.h"
+#include "SDL3/SDL_init.h"
 
 namespace mc {
 namespace {

@@ -7,14 +7,13 @@ add_library(game-server STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/server/WorldSave.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/server/DensityFunctionJson.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/LightEngine.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/data/DataLoader.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/tool/SelfTest.cpp
 )
 target_include_directories(game-server PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 target_link_libraries(game-server 
-    PUBLIC mc-core mc-net mc-ecs
+    PUBLIC mc-core mc-net mc-ecs mce-data
     PRIVATE nlohmann_json::nlohmann_json project_options project_sanitizer
 )
 
@@ -51,7 +50,7 @@ else()
     # 桌面平台：保持原样编译成 exe
     add_executable(mycraft ${CLIENT_SRCS})
     target_include_directories(mycraft PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_link_libraries(mycraft PRIVATE game-server mc-client project_options project_sanitizer)
+    target_link_libraries(mycraft PRIVATE game-server mc-client mce-data project_options project_sanitizer)
     target_compile_definitions(mycraft PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
 
     # 桌面端的 ASan 运行时拷贝

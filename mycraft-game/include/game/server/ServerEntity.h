@@ -2,7 +2,7 @@
 
 #include <optional>
 
-#include "MyCraft/ecs/EntityStore.hpp"
+#include "MyCraft/ecs.hpp"
 
 #include "game/core/ecs/EntityCommon.h"
 #include "game/server/Components.h"
@@ -17,7 +17,7 @@ namespace game::server {
 struct ServerEntity : game::core::ecs::EntityCommon {
     std::optional<ServerPlayerComponent> serverPlayer;
 
-    // 同 ClientEntity：遮蔽是 EntityStore 契约要求的，不是笔误。
+    // 同 ClientEntity：遮蔽是 ECSEntityStore 契约要求的，不是笔误。
     void ResetComponents() {  // NOLINT(bugprone-derived-method-shadowing-base-method)
         game::core::ecs::EntityCommon::ResetComponents();
         serverPlayer.reset();
@@ -28,6 +28,6 @@ struct ServerEntity : game::core::ecs::EntityCommon {
     }
 };
 
-using ServerEntityManager = Eng::ecs::EntityStore<ServerEntity>;
+using ServerEntityManager = mc::ECSEntityStore<ServerEntity>;
 
 }  // namespace game::server

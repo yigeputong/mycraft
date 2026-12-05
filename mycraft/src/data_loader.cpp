@@ -1,60 +1,77 @@
-#include "game/data/DataLoader.h"
-
 #include <SDL3/SDL_filesystem.h>
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
+#include <initializer_list>
 #include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
-#include "MyCraft/tool/FileTool.hpp"
-#include "MyCraft/tool/Log.hpp"
-#include "MyCraft/tool/Platform.hpp"
-
-#include "game/core/BlockTypes.h"
-#include "game/data/GameData.h"
-#include "game/data/ItemTypes.h"
+#include "MyCraft/core.hpp"
+#include "MyCraft/data.hpp"
+#include "MyCraft/platform.hpp"
 
 using nlohmann::json;
 
-namespace game::data {
+namespace mc {
 namespace {
 
-constexpr std::uint64_t kFnvOffset = 1469598103934665603ull;
-constexpr std::uint64_t kFnvPrime = 1099511628211ull;
+constexpr std::uint64_t kFnvOffset = 1469598103934665603ULL;
+constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
 
 std::string StripJsonExtension(const std::string& fileName) {
     return fileName.substr(0, fileName.size() - 5);
 }
 
 TintMode ParseTint(std::string_view s, const std::string& source, std::vector<Diagnostic>& diags) {
-    if (s.empty() || s == "none")
+    if (s.empty() || s == "none") {
         return TintMode::None;
-    if (s == "grass")
+    }
+    if (s == "grass") {
         return TintMode::Grass;
-    if (s == "foliage")
+    }
+    if (s == "foliage") {
         return TintMode::Foliage;
-    if (s == "water")
+    }
+    if (s == "water") {
         return TintMode::Water;
-    diags.push_back({Severity::Warning, source, "unknown tint \"" + std::string(s) + "\", fallback to none"});
+    }
+    diags.push_back({
+        .severity = Severity::Warning,
+        .source = source,
+        .message = "unknown tint \"" + std::string(s) + "\", fallback to none",
+    });
     return TintMode::None;
 }
 
 ToolType ParseTool(std::string_view s, const std::string& source, std::vector<Diagnostic>& diags) {
-    if (s.empty() || s == "none")
+    if (s.empty() || s == "none") {
         return ToolType::None;
-    if (s == "pickaxe")
+    }
+    if (s == "pickaxe") {
         return ToolType::Pickaxe;
-    if (s == "axe")
+    }
+    if (s == "axe") {
         return ToolType::Axe;
-    if (s == "shovel")
+    }
+    if (s == "shovel") {
         return ToolType::Shovel;
-    if (s == "hoe")
+    }
+    if (s == "hoe") {
         return ToolType::Hoe;
-    if (s == "sword")
+    }
+    if (s == "sword") {
         return ToolType::Sword;
-    diags.push_back({Severity::Warning, source, "unknown tool \"" + std::string(s) + "\", fallback to none"});
+    }
+    diags.push_back({
+        .severity = Severity::Warning,
+        .source = source,
+        .message = "unknown tool \"" + std::string(s) + "\", fallback to none",
+    });
     return ToolType::None;
 }
 
@@ -67,7 +84,11 @@ BlockFaceTex ReadFaceTex(const json& v, const std::string& source, std::vector<D
         out.tile = v.value("tile", std::string{});
         out.tint = ParseTint(v.value("tint", std::string{"none"}), source, diags);
     } else {
-        diags.push_back({Severity::Warning, source, "face texture must be a string or an object, ignored"});
+        diags.push_back({
+            .severity = Severity::Warning,
+            .source = source,
+            .message = "face texture must be a string or an object, ignored",
+        });
     }
     return out;
 }
@@ -81,30 +102,34 @@ std::vector<std::string> CollectJsonFiles(const std::string& dir, const std::str
         [](void* userdata, const char* /*dirname*/, const char* fname) -> SDL_EnumerationResult {
             auto* list = static_cast<std::vector<std::string>*>(userdata);
             std::string name(fname);
-            if (name.size() > 5 && name.compare(name.size() - 5, 5, ".json") == 0) {
+            if (name.size() > 5 && name.ends_with(".json")) {
                 list->push_back(std::move(name));
             }
             return SDL_ENUM_CONTINUE;
         },
         &files);
 
-    std::sort(files.begin(), files.end());
+    std::ranges::sort(files);
     if (files.empty()) {
-        diags.push_back({Severity::Warning, label, "no definition files found in " + dir});
+        diags.push_back(
+            {.severity = Severity::Warning, .source = label, .message = "no definition files found in " + dir});
     }
     return files;
 }
 
 bool ReadJsonFile(const std::string& fullPath, const std::string& fileName, json& out, std::vector<Diagnostic>& diags) {
-    auto raw = Eng::tool::ReadFileToMemory(fullPath);
-    if (raw.empty()) {
-        diags.push_back({Severity::Error, fileName, "cannot read file"});
+    Expected<std::vector<std::byte>> raw = readFileBytes(fullPath);
+    if (!raw) {
+        diags.push_back(
+            {.severity = Severity::Error, .source = fileName, .message = "cannot read file: " + raw.error().message});
         return false;
     }
+    const std::string text(reinterpret_cast<const char*>(raw->data()), raw->size());
     try {
-        out = json::parse(raw.begin(), raw.end());
+        out = json::parse(text);
     } catch (const std::exception& e) {
-        diags.push_back({Severity::Error, fileName, std::string("JSON parse error: ") + e.what()});
+        diags.push_back(
+            {.severity = Severity::Error, .source = fileName, .message = std::string("JSON parse error: ") + e.what()});
         return false;
     }
     return true;
@@ -113,32 +138,40 @@ bool ReadJsonFile(const std::string& fullPath, const std::string& fileName, json
 bool ParseOneBlock(const std::string& fullPath, const std::string& fileName, BlockDefinition& def,
                    std::vector<Diagnostic>& diags) {
     json j;
-    if (!ReadJsonFile(fullPath, fileName, j, diags))
+    if (!ReadJsonFile(fullPath, fileName, j, diags)) {
         return false;
+    }
 
     if (j.contains("id") || j.contains("name")) {
-        diags.push_back(
-            {Severity::Info, fileName, "legacy field 'id'/'name' ignored; identity comes from the file path"});
+        diags.push_back({
+            .severity = Severity::Info,
+            .source = fileName,
+            .message = "legacy field 'id'/'name' ignored; identity comes from the file path",
+        });
     }
 
     def.displayName = j.value("display_name", def.location.path);
     def.providesItem = j.value("item", true);
 
     if (!j.contains("render") || !j["render"].is_object()) {
-        diags.push_back({Severity::Error, fileName, "missing \"render\" object"});
+        diags.push_back({.severity = Severity::Error, .source = fileName, .message = "missing \"render\" object"});
         return false;
     }
     const json& r = j["render"];
     if (r.contains("tiles") && r["tiles"].is_object()) {
         const json& t = r["tiles"];
-        if (t.contains("all"))
+        if (t.contains("all")) {
             def.render.all = ReadFaceTex(t["all"], fileName, diags);
-        if (t.contains("top"))
+        }
+        if (t.contains("top")) {
             def.render.top = ReadFaceTex(t["top"], fileName, diags);
-        if (t.contains("bottom"))
+        }
+        if (t.contains("bottom")) {
             def.render.bottom = ReadFaceTex(t["bottom"], fileName, diags);
-        if (t.contains("side"))
+        }
+        if (t.contains("side")) {
             def.render.side = ReadFaceTex(t["side"], fileName, diags);
+        }
     }
     def.render.isOpaque = r.value("opaque", true);
     def.render.isCross = r.value("cross", false);
@@ -147,24 +180,25 @@ bool ParseOneBlock(const std::string& fullPath, const std::string& fileName, Blo
     def.render.luminance = r.value("luminance", 0);
 
     if (!j.contains("properties") || !j["properties"].is_object()) {
-        diags.push_back({Severity::Error, fileName, "missing \"properties\" object"});
+        diags.push_back({.severity = Severity::Error, .source = fileName, .message = "missing \"properties\" object"});
         return false;
     }
     const json& p = j["properties"];
     def.props.isSolid = p.value("solid", true);
-    def.props.hardness = p.value("hardness", 0.0f);
+    def.props.hardness = p.value("hardness", 0.0F);
     def.props.bestTool = ParseTool(p.value("tool", std::string{"none"}), fileName, diags);
     def.props.harvestTier = p.value("harvest_tier", 0);
 
     if (def.render.luminance < 0 || def.render.luminance > 15) {
-        diags.push_back({Severity::Warning, fileName, "luminance outside [0,15], clamped"});
+        diags.push_back(
+            {.severity = Severity::Warning, .source = fileName, .message = "luminance outside [0,15], clamped"});
         def.render.luminance = std::clamp(def.render.luminance, 0, 15);
     }
 
     const bool hasAnyTile = !def.render.all.tile.empty() || !def.render.top.tile.empty() ||
                             !def.render.bottom.tile.empty() || !def.render.side.tile.empty();
     if (!hasAnyTile && def.location.path != "air") {
-        diags.push_back({Severity::Warning, fileName, "no face texture declared"});
+        diags.push_back({.severity = Severity::Warning, .source = fileName, .message = "no face texture declared"});
     }
 
     return true;
@@ -173,12 +207,16 @@ bool ParseOneBlock(const std::string& fullPath, const std::string& fileName, Blo
 bool ParseOneItem(const std::string& fullPath, const std::string& fileName, ItemDefinition& def,
                   std::string& placeBlockName, std::vector<Diagnostic>& diags) {
     json j;
-    if (!ReadJsonFile(fullPath, fileName, j, diags))
+    if (!ReadJsonFile(fullPath, fileName, j, diags)) {
         return false;
+    }
 
     if (j.contains("id") || j.contains("name")) {
-        diags.push_back(
-            {Severity::Info, fileName, "legacy field 'id'/'name' ignored; identity comes from the file path"});
+        diags.push_back({
+            .severity = Severity::Info,
+            .source = fileName,
+            .message = "legacy field 'id'/'name' ignored; identity comes from the file path",
+        });
     }
 
     def.displayName = j.value("display_name", std::string{});
@@ -186,7 +224,11 @@ bool ParseOneItem(const std::string& fullPath, const std::string& fileName, Item
     placeBlockName = j.value("place_block", std::string{});
 
     if (def.maxStackSize < 1 || def.maxStackSize > 65535) {
-        diags.push_back({Severity::Warning, fileName, "max_stack_size outside [1,65535], clamped"});
+        diags.push_back({
+            .severity = Severity::Warning,
+            .source = fileName,
+            .message = "max_stack_size outside [1,65535], clamped",
+        });
         def.maxStackSize = std::clamp(def.maxStackSize, 1, 65535);
     }
 
@@ -201,29 +243,31 @@ BlockDefinition MakeDefaultAir() {
     air.render.isCross = false;
     air.render.isLiquid = false;
     air.props.isSolid = false;
-    air.props.hardness = 0.0f;
+    air.props.hardness = 0.0F;
     air.providesItem = false;
     return air;
 }
 
 void HashMix(std::uint64_t& hash, std::string_view text) {
-    for (unsigned char ch : text) {
+    for (unsigned char const ch : text) {
         hash ^= ch;
         hash *= kFnvPrime;
     }
-    hash ^= 0xFFu;
+    hash ^= 0xFFU;
     hash *= kFnvPrime;
 }
 
 std::string JoinParts(std::initializer_list<std::string_view> parts) {
     std::size_t total = 0;
-    for (std::string_view part : parts)
+    for (std::string_view const part : parts) {
         total += part.size();
+    }
 
     std::string out;
     out.reserve(total);
-    for (std::string_view part : parts)
+    for (std::string_view const part : parts) {
         out.append(part);
+    }
     return out;
 }
 
@@ -234,13 +278,14 @@ std::vector<Diagnostic> DataLoader::Load(const std::string& assetsRoot, GameData
     out.Reset();
 
     std::string root = assetsRoot;
-    if (!root.empty() && root.back() == '/')
+    if (!root.empty() && root.back() == '/') {
         root.pop_back();
+    }
 
     // 移动端资源在 APK 里没有 "assets/" 前缀
-    auto resolveDir = [&](const std::string& rel) {
+    auto const resolveDir = [&](const std::string& rel) {
         std::string dir = root + "/" + rel;
-        if (Eng::tool::IsMobilePlatform() && dir.rfind("assets/", 0) == 0) {
+        if (isMobile() && dir.starts_with("assets/")) {
             dir.erase(0, 7);
         }
         return dir;
@@ -248,7 +293,7 @@ std::vector<Diagnostic> DataLoader::Load(const std::string& assetsRoot, GameData
 
     // ==================== 方块 ====================
     const std::string blocksDir = resolveDir("data/blocks");
-    std::vector<std::string> blockFiles = CollectJsonFiles(blocksDir, "blocks", diags);
+    std::vector<std::string> const blockFiles = CollectJsonFiles(blocksDir, "blocks", diags);
 
     std::vector<BlockDefinition> parsedBlocks;
     parsedBlocks.reserve(blockFiles.size());
@@ -263,13 +308,17 @@ std::vector<Diagnostic> DataLoader::Load(const std::string& assetsRoot, GameData
     }
 
     if (parsedBlocks.empty()) {
-        diags.push_back({Severity::Error, blocksDir, "no usable block definitions; refusing to continue"});
+        diags.push_back({
+            .severity = Severity::Error,
+            .source = blocksDir,
+            .message = "no usable block definitions; refusing to continue",
+        });
         return diags;
     }
 
     // air 必须占 0
-    auto airIt = std::find_if(parsedBlocks.begin(), parsedBlocks.end(),
-                              [](const BlockDefinition& d) { return d.location.path == "air"; });
+    auto const airIt =
+        std::ranges::find_if(parsedBlocks, [](const BlockDefinition& d) { return d.location.path == "air"; });
 
     BlockDefinition air = MakeDefaultAir();
     if (airIt != parsedBlocks.end()) {
@@ -277,10 +326,11 @@ std::vector<Diagnostic> DataLoader::Load(const std::string& assetsRoot, GameData
         air.providesItem = false;
         parsedBlocks.erase(airIt);
     } else {
-        diags.push_back({Severity::Warning, "blocks", "air.json missing, synthesized a default"});
+        diags.push_back(
+            {.severity = Severity::Warning, .source = "blocks", .message = "air.json missing, synthesized a default"});
     }
 
-    std::sort(parsedBlocks.begin(), parsedBlocks.end(), [](const BlockDefinition& a, const BlockDefinition& b) {
+    std::ranges::sort(parsedBlocks, [](const BlockDefinition& a, const BlockDefinition& b) {
         return a.location.toString() < b.location.toString();
     });
 
@@ -301,7 +351,11 @@ std::vector<Diagnostic> DataLoader::Load(const std::string& assetsRoot, GameData
     }
 
     if (out.m_blocks.size() > static_cast<std::size_t>(UNKNOWN_ID)) {
-        diags.push_back({Severity::Error, "blocks", "block count exceeds BlockId capacity; ids truncated"});
+        diags.push_back({
+            .severity = Severity::Error,
+            .source = "blocks",
+            .message = "block count exceeds BlockId capacity; ids truncated",
+        });
     }
 
     // ==================== 物品 ====================
@@ -315,8 +369,9 @@ std::vector<Diagnostic> DataLoader::Load(const std::string& assetsRoot, GameData
 
     // 1) 方块自动生成物品，按方块 id 顺序（air 与 providesItem=false 跳过）
     for (const auto& block : out.m_blocks) {
-        if (block.id == AIR_ID || !block.providesItem)
+        if (block.id == AIR_ID || !block.providesItem) {
             continue;
+        }
 
         ItemDefinition item;
         item.id = nextItem;
@@ -333,7 +388,7 @@ std::vector<Diagnostic> DataLoader::Load(const std::string& assetsRoot, GameData
 
     // 2) data/items 下的独立物品，按 ResourceLocation 字典序
     const std::string itemsDir = resolveDir("data/items");
-    std::vector<std::string> itemFiles = CollectJsonFiles(itemsDir, "items", diags);
+    std::vector<std::string> const itemFiles = CollectJsonFiles(itemsDir, "items", diags);
 
     struct PendingItem {
         ItemDefinition def;
@@ -350,27 +405,35 @@ std::vector<Diagnostic> DataLoader::Load(const std::string& assetsRoot, GameData
         }
     }
 
-    std::sort(pendingItems.begin(), pendingItems.end(), [](const PendingItem& a, const PendingItem& b) {
+    std::ranges::sort(pendingItems, [](const PendingItem& a, const PendingItem& b) {
         return a.def.location.toString() < b.def.location.toString();
     });
 
     for (auto& pending : pendingItems) {
         const std::string locStr = pending.def.location.toString();
         if (pending.def.location.path == "air") {
-            diags.push_back({Severity::Warning, locStr, "items/air.json is meaningless; ignored"});
+            diags.push_back(
+                {.severity = Severity::Warning, .source = locStr, .message = "items/air.json is meaningless; ignored"});
             continue;
         }
-        if (out.m_itemByLocation.count(locStr) > 0) {
-            diags.push_back({Severity::Error, locStr, "item id collides with an auto-generated block item; ignored"});
+        if (out.m_itemByLocation.contains(locStr)) {
+            diags.push_back({
+                .severity = Severity::Error,
+                .source = locStr,
+                .message = "item id collides with an auto-generated block item; ignored",
+            });
             continue;
         }
 
         if (!pending.placeBlockName.empty()) {
             const BlockDefinition& target = out.Get(pending.placeBlockName);
             if (target.id == UNKNOWN_ID) {
-                diags.push_back(
-                    {Severity::Warning, locStr,
-                     "place_block \"" + pending.placeBlockName + "\" does not exist; item becomes unplaceable"});
+                diags.push_back({
+                    .severity = Severity::Warning,
+                    .source = locStr,
+                    .message =
+                        "place_block \"" + pending.placeBlockName + "\" does not exist; item becomes unplaceable",
+                });
             } else {
                 pending.def.placeBlock = target.id;
             }
@@ -383,7 +446,11 @@ std::vector<Diagnostic> DataLoader::Load(const std::string& assetsRoot, GameData
     }
 
     if (out.m_items.size() > static_cast<std::size_t>(0xFFFF)) {
-        diags.push_back({Severity::Error, "items", "item count exceeds ItemId capacity; ids truncated"});
+        diags.push_back({
+            .severity = Severity::Error,
+            .source = "items",
+            .message = "item count exceeds ItemId capacity; ids truncated",
+        });
     }
 
     for (ItemId id = 1; id < static_cast<ItemId>(out.m_items.size()); ++id) {
@@ -394,30 +461,37 @@ std::vector<Diagnostic> DataLoader::Load(const std::string& assetsRoot, GameData
     // 每个 <code>.json 是一张完整语言表，加载期全部读入内存；
     // 运行期切语言只是换一个 unordered_map 的入口，不需要重新读盘。
     const std::string langDir = resolveDir("lang");
-    std::vector<std::string> langFiles = CollectJsonFiles(langDir, "lang", diags);
+    std::vector<std::string> const langFiles = CollectJsonFiles(langDir, "lang", diags);
     for (const auto& file : langFiles) {
         const std::string label = JoinParts({"lang/", file});
         json j;
-        if (!ReadJsonFile(JoinParts({langDir, "/", file}), label, j, diags))
+        if (!ReadJsonFile(JoinParts({langDir, "/", file}), label, j, diags)) {
             continue;
+        }
         if (!j.is_object()) {
-            diags.push_back({Severity::Warning, label, "language file must be a JSON object of key -> text"});
+            diags.push_back({
+                .severity = Severity::Warning,
+                .source = label,
+                .message = "language file must be a JSON object of key -> text",
+            });
             continue;
         }
 
         GameData::LangTable table;
         table.reserve(j.size());
         for (auto it = j.begin(); it != j.end(); ++it) {
-            if (it.value().is_string())
+            if (it.value().is_string()) {
                 table.emplace(it.key(), it.value().get<std::string>());
+            }
         }
         out.m_languages[StripJsonExtension(file)] = std::move(table);
     }
 
     out.m_languageCodes.reserve(out.m_languages.size());
-    for (const auto& [code, table] : out.m_languages)
+    for (const auto& [code, table] : out.m_languages) {
         out.m_languageCodes.push_back(code);
-    std::sort(out.m_languageCodes.begin(), out.m_languageCodes.end());
+    }
+    std::ranges::sort(out.m_languageCodes);
 
     // 默认语言：中文优先（开发语言），其次英文，再其次字典序第一个。
     for (const char* preferred : {"en_us"}) {
@@ -426,8 +500,9 @@ std::vector<Diagnostic> DataLoader::Load(const std::string& assetsRoot, GameData
             break;
         }
     }
-    if (out.m_languageCode.empty() && !out.m_languageCodes.empty())
+    if (out.m_languageCode.empty() && !out.m_languageCodes.empty()) {
         out.m_languageCode = out.m_languageCodes.front();
+    }
 
     // ==================== 哈希 ====================
     std::uint64_t hash = kFnvOffset;
@@ -445,19 +520,20 @@ std::vector<Diagnostic> DataLoader::Load(const std::string& assetsRoot, GameData
 }
 
 void LogDiagnostics(const std::vector<Diagnostic>& diagnostics) {
+    constexpr Logger log{"data"};
     for (const auto& d : diagnostics) {
         switch (d.severity) {
             case Severity::Error:
-                stLogError("[Data] " << d.source << ": " << d.message);
+                log.error("[Data] {}: {}", d.source, d.message);
                 break;
             case Severity::Warning:
-                stLogWarning("[Data] " << d.source << ": " << d.message);
+                log.warn("[Data] {}: {}", d.source, d.message);
                 break;
             case Severity::Info:
-                stLogInfo("[Data] " << d.source << ": " << d.message);
+                log.info("[Data] {}: {}", d.source, d.message);
                 break;
         }
     }
 }
 
-}  // namespace game::data
+}  // namespace mc

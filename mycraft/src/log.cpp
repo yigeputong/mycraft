@@ -1,16 +1,20 @@
-#include "MyCraft/log.hpp"
-
 #include <SDL3/SDL_iostream.h>
-
 #include <array>
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <format>
+#include <functional>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
+
+#include "MyCraft/core.hpp"
 
 namespace mc {
 namespace {
@@ -29,18 +33,17 @@ std::vector<std::shared_ptr<LogSink>> g_sinks;
     const std::time_t seconds = clock::to_time_t(now);
 
     std::tm local{};
-#if defined(_WIN32)
+#ifdef _WIN32
     localtime_s(&local, &seconds);
 #else
     localtime_r(&seconds, &local);
 #endif
 
-    std::array<char, 40> buffer{};
-    std::snprintf(buffer.data(), buffer.size(), "%04d-%02d-%02d %02d:%02d:%02d.%03d",
-                  local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
-                  local.tm_hour, local.tm_min, local.tm_sec,
-                  static_cast<int>(milliseconds.count()));
-    return std::string{buffer.data()};
+    // std::format 而不是 snprintf：没有可变参数、没有固定缓冲区的截断风险。
+    return std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
+                       local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
+                       local.tm_hour, local.tm_min, local.tm_sec,
+                       static_cast<int>(milliseconds.count()));
 }
 
 [[nodiscard]] std::size_t currentThreadToken() noexcept {
@@ -84,9 +87,8 @@ void ConsoleSink::flush() {
     std::fflush(stderr);
 }
 
-FileSink::FileSink(std::string path) {
+FileSink::FileSink(const std::string& path) : m_stream(SDL_IOFromFile(path.c_str(), "ab")) {
     // "ab" = 追加写、二进制；SDL 负责把路径交给平台层。
-    m_stream = SDL_IOFromFile(path.c_str(), "ab");
 }
 
 FileSink::~FileSink() {
@@ -124,14 +126,14 @@ void Logger::write(LogLevel level, std::string_view message) const {
     std::format_to(std::back_inserter(line), "[{} #{:04x} {:<5}] [{}]: {}\n",
                    makeTimestamp(), currentThreadToken(), logLevelName(level), m_module, message);
 
-    const std::lock_guard lock(g_sink_mutex);
+    const std::scoped_lock lock(g_sink_mutex);
     for (const auto& sink : g_sinks) {
         sink->write(level, line);
     }
 }
 
-void Logger::flush() const {
-    const std::lock_guard lock(g_sink_mutex);
+void Logger::flush() {
+    const std::scoped_lock lock(g_sink_mutex);
     for (const auto& sink : g_sinks) {
         sink->flush();
     }
@@ -145,14 +147,14 @@ void addSink(std::shared_ptr<LogSink> sink) {
     if (!sink) {
         return;
     }
-    const std::lock_guard lock(g_sink_mutex);
+    const std::scoped_lock lock(g_sink_mutex);
     g_sinks.push_back(std::move(sink));
 }
 
 void removeAllSinks() {
     std::vector<std::shared_ptr<LogSink>> removed;
     {
-        const std::lock_guard lock(g_sink_mutex);
+        const std::scoped_lock lock(g_sink_mutex);
         removed.swap(g_sinks);
     }
     for (const auto& sink : removed) {
@@ -161,7 +163,7 @@ void removeAllSinks() {
 }
 
 void flushSinks() {
-    const std::lock_guard lock(g_sink_mutex);
+    const std::scoped_lock lock(g_sink_mutex);
     for (const auto& sink : g_sinks) {
         sink->flush();
     }

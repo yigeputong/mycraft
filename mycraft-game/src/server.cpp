@@ -5,18 +5,31 @@
 #include <random>
 
 #include "MyCraft/tool/MessageReader.hpp"
+
+#include "MyCraft/tool/Log.hpp"
 #include "MyCraft/tool/MessageWriter.hpp"
+
 #include "MyCraft/tool/NetworkTransport.hpp"
+
 #include "MyCraft/tool/Transport.hpp"
 
+
 #include "game/GameServer.h"
+
 #include "game/Protocol.h"
+
 #include "game/core/LightEngine.h"
+
 #include "game/core/Physics.h"
+
 #include "game/core/RayCast.h"
+
 #include "game/core/ecs/PhysicsSystem.h"
+
 #include "game/data/DataLoader.h"
+
 #include "game/server/WorldGenerator.h"
+
 
 namespace game::server {
 
@@ -42,7 +55,7 @@ float NextDropScatter() {
 // ============================================================
 // ECS 辅助方法
 // ============================================================
-game::core::ecs::EntityId GameServer::CreateNetworkEntity(uint32_t& outNetId) {
+game::core::ecs::ECSEntityId GameServer::CreateNetworkEntity(uint32_t& outNetId) {
     outNetId = m_nextNetEntityId++;
     auto eid = m_ecsWorld.CreateEntity();
     m_netToEcsMap[outNetId] = eid;
@@ -679,7 +692,7 @@ void GameServer::TickEntities(float dt) {
     static game::core::ecs::PhysicsSystem<ServerEntityManager> physicsSystem;
     physicsSystem.Update(m_ecsWorld, ctx);
 
-    std::vector<game::core::ecs::EntityId> toDestroy;
+    std::vector<game::core::ecs::ECSEntityId> toDestroy;
     std::vector<int> clientsToSync;
 
     {

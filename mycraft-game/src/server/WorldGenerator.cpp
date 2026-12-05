@@ -1,5 +1,7 @@
 #include "game/server/WorldGenerator.h"
 
+#include "MyCraft/tool/Log.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -9,6 +11,7 @@
 #include <string_view>
 
 #include "game/server/DensityFunctionJson.h"
+
 
 namespace game::server {
 
