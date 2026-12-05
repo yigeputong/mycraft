@@ -1,7 +1,13 @@
 # ============================================================
 # mc-ecs：实体存储（纯头文件，不依赖任何其它引擎目标）
-# 只提供 EntityId 与 EntityStore<EntityT> 模板，不认识任何组件。
+# 只提供 ECSEntityId 与 ECSEntityStore<EntityT> 模板，不认识任何组件。
 # ============================================================
+# ============================================================
+# 旧引擎（R7 删除）：只有构建游戏时才存在。
+# 它要 assimp / glm / glad / SDL3_image / SDL3_net，把它们全挂在游戏开关下面，
+# 引擎自己（mce-*）才能在没有任何图形 SDK 的机器上构建。
+# ============================================================
+if(MYCRAFT_BUILD_GAME)
 add_library(mc-ecs INTERFACE)
 target_include_directories(mc-ecs INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
@@ -85,7 +91,7 @@ target_link_libraries(mc-client
         glad::glad
         glm::glm
         volk::volk
-        Vulkan::Vulkan
+        ${MYCRAFT_VULKAN_LOADER}
         GPUOpen::VulkanMemoryAllocator
     PRIVATE
         assimp::assimp
@@ -121,6 +127,7 @@ if(DEFINED ASAN_DLL_FILE AND NOT ANDROID)
         COMMENT "Copying ASan runtime DLL to mc-client"
     )
 endif()
+endif()
 
 # ============================================================
 # 新引擎（v0.5.0 重写）：按模块拆成多个静态库
@@ -139,6 +146,7 @@ option(MC_ENABLE_WINDOW "MyCraft: 窗口与输入（SDL video）" OFF)
 option(MC_ENABLE_IMGUI "MyCraft: ImGui 平台层" OFF)
 option(MC_ENABLE_RHI_GL "MyCraft: OpenGL 4.6 后端" OFF)
 option(MC_ENABLE_RHI_VK "MyCraft: Vulkan 1.3 后端" OFF)
+option(MC_ENABLE_NET "MyCraft: 传输层（SDL3_net）" OFF)
 
 # 引擎层的诊断日志（Logger::debug）只在 Debug / RelWithDebInfo 下参与编译。
 # 其余配置里它是空操作，连 std::format 都不会执行——错误本身通过 Expected / Status
@@ -151,6 +159,15 @@ set(MC_DETAIL_LOG_DEFS
 # 而 debug() 在头文件里是模板——哪个 TU 看不到它，哪个 TU 里的诊断就整体消失。
 # 之前只挂给 mce-core，结果两个 RHI 后端的日志全被编译成了空操作。
 add_compile_definitions(${MC_DETAIL_LOG_DEFS})
+
+# ---- 引擎版本：唯一真相在这里 ----
+# 版本号只写一次。C++ 侧通过 MYCRAFT_ENGINE_VERSION 宏读取（core.hpp 的
+# kEngineVersion），代码里不再出现任何字面量——改版本只动这一处。
+# 三段分开定义是为了 Vulkan 的 VK_MAKE_VERSION()，它要的是整数。
+set(MYCRAFT_ENGINE_VERSION "0.5.0")
+set(MYCRAFT_ENGINE_VERSION_MAJOR 0)
+set(MYCRAFT_ENGINE_VERSION_MINOR 5)
+set(MYCRAFT_ENGINE_VERSION_PATCH 0)
 
 # ---- mce-core：日志 / 文件 / 平台 / 时钟 / 生命周期（永远存在）----
 add_library(mce-core STATIC
@@ -167,8 +184,32 @@ target_link_libraries(mce-core
 )
 target_compile_definitions(mce-core
     PUBLIC MC_ENABLE_CORE=1
+           MYCRAFT_ENGINE_VERSION="${MYCRAFT_ENGINE_VERSION}"
+           MYCRAFT_ENGINE_VERSION_MAJOR=${MYCRAFT_ENGINE_VERSION_MAJOR}
+           MYCRAFT_ENGINE_VERSION_MINOR=${MYCRAFT_ENGINE_VERSION_MINOR}
+           MYCRAFT_ENGINE_VERSION_PATCH=${MYCRAFT_ENGINE_VERSION_PATCH}
     PRIVATE ${MC_DETAIL_LOG_DEFS}
 )
+
+# ---- mce-data：方块 / 物品 / 语言表 ----# 只依赖 core 与 nlohmann/json。解析、校验、诊断全在这里，不碰窗口与图形，
+# 所以服务端和 --validate-data 这类纯命令行工具都能直接用。
+add_library(mce-data STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/data_loader.cpp)
+target_link_libraries(mce-data
+    PUBLIC mce-core
+    PRIVATE nlohmann_json::nlohmann_json project_options project_sanitizer
+)
+target_compile_definitions(mce-data PUBLIC MC_ENABLE_DATA=1)
+
+# ---- mce-net：传输层（TCP + 长度前缀分帧）----
+# 只搬传输，不含协议：握手、版本号、消息类型都是游戏的语义，留在游戏侧。
+if(MC_ENABLE_NET)
+    add_library(mce-net STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/net.cpp)
+    target_link_libraries(mce-net
+        PUBLIC mce-core SDL3_net::SDL3_net
+        PRIVATE project_options project_sanitizer
+    )
+    target_compile_definitions(mce-net PUBLIC MC_ENABLE_NET=1)
+endif()
 
 # ---- mce-window：窗口、事件、输入 ----
 if(MC_ENABLE_WINDOW)
@@ -201,29 +242,21 @@ if(MC_ENABLE_IMGUI)
     target_compile_definitions(mce-imgui PUBLIC MC_ENABLE_IMGUI=1)
 endif()
 
-# ---- mce-rhi：接口 / 句柄池 / 设备分发（不含具体后端）----
+# ---- mce-rhi-impl：接口 / 句柄池 / 设备分发（不含具体后端）----
+# 这一层是"实现"，不是用户入口。用户入口是下面的聚合目标 mce-rhi。
 if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
-    add_library(mce-rhi STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/rhi.cpp)
-    target_link_libraries(mce-rhi
+    add_library(mce-rhi-impl STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/rhi.cpp)
+    target_link_libraries(mce-rhi-impl
         PUBLIC mce-window
         PRIVATE project_options project_sanitizer
     )
-    target_compile_definitions(mce-rhi PUBLIC MC_ENABLE_RHI=1)
-
-    # 这两个宏必须也加到 mce-rhi 上：rhi.cpp 的分发表要用它们决定编进哪个 case。
-    # 只挂在后端 target 上不行——后端是 mce-rhi 的消费者，不是它的依赖。
-    if(MC_ENABLE_RHI_GL)
-        target_compile_definitions(mce-rhi PUBLIC MC_ENABLE_RHI_GL=1)
-    endif()
-    if(MC_ENABLE_RHI_VK)
-        target_compile_definitions(mce-rhi PUBLIC MC_ENABLE_RHI_VK=1)
-    endif()
+    target_compile_definitions(mce-rhi-impl PUBLIC MC_ENABLE_RHI=1)
 endif()
 
 if(MC_ENABLE_RHI_GL)
     add_library(mce-rhi-gl STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/backend_opengl.cpp)
     target_link_libraries(mce-rhi-gl
-        PUBLIC mce-rhi
+        PUBLIC mce-rhi-impl
         PRIVATE glad::glad project_options project_sanitizer
     )
     target_compile_definitions(mce-rhi-gl PUBLIC MC_ENABLE_RHI_GL=1)
@@ -236,15 +269,36 @@ if(MC_ENABLE_RHI_VK)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/vma_impl.cpp
     )
     target_link_libraries(mce-rhi-vk
-        PUBLIC mce-rhi
+        PUBLIC mce-rhi-impl
         PRIVATE
             volk::volk
-            Vulkan::Vulkan
+            ${MYCRAFT_VULKAN_LOADER}
             GPUOpen::VulkanMemoryAllocator
             project_options
             project_sanitizer
     )
     target_compile_definitions(mce-rhi-vk PUBLIC MC_ENABLE_RHI_VK=1)
+endif()
+
+# ---- mce-rhi：用户入口，装所有已启用的后端 ----
+# 任何时候链 mce-rhi 就能拿到"当前构建里能用的全部后端"，不需要再记得链
+# mce-rhi-gl / mce-rhi-vk —— 忘了链就会在链接期报 createOpenGLDevice 未定义，
+# 那种错误和"后端没编进来"长得一样，很难查。
+# 两个后端 target 本身仍然是公开的：想只拿某一个后端的实现（例如写后端自测）
+# 可以直接链 mce-rhi-gl / mce-rhi-vk。
+#
+# WHOLE_ARCHIVE 是必需的：后端靠静态初始化往注册表里登记，而静态库里没有别处
+# 引用的 .obj 在普通链接下会被整个丢掉，登记就不会发生（症状是"后端明明链了，
+# createDevice 却说不存在"）。
+if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
+    add_library(mce-rhi INTERFACE)
+    target_link_libraries(mce-rhi INTERFACE mce-rhi-impl)
+    if(MC_ENABLE_RHI_GL)
+        target_link_libraries(mce-rhi INTERFACE "$<LINK_LIBRARY:WHOLE_ARCHIVE,mce-rhi-gl>")
+    endif()
+    if(MC_ENABLE_RHI_VK)
+        target_link_libraries(mce-rhi INTERFACE "$<LINK_LIBRARY:WHOLE_ARCHIVE,mce-rhi-vk>")
+    endif()
 endif()
 
 # ---- mce-ui：ImGui 的渲染后端（把 draw data 翻译成场景层 packet）----
@@ -273,10 +327,13 @@ endif()
 # mc：本仓库用的全集（业务层链这一个就够）；mc-headless：无窗口/无图形的最小组合，
 # 它同时是一份可编译的断言——core 里一旦混进窗口依赖，它就编不过。
 add_library(mc INTERFACE)
-target_link_libraries(mc INTERFACE mce-core)
+target_link_libraries(mc INTERFACE mce-core mce-data)
+if(MC_ENABLE_NET)
+    target_link_libraries(mc INTERFACE mce-net)
+endif()
 
 add_library(mc-headless INTERFACE)
-target_link_libraries(mc-headless INTERFACE mce-core)
+target_link_libraries(mc-headless INTERFACE mce-core mce-data)
 
 if(MC_ENABLE_WINDOW)
     target_link_libraries(mc INTERFACE mce-window)
@@ -288,60 +345,44 @@ if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
     target_link_libraries(mc INTERFACE mce-ui)
 endif()
 if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
+    # mce-rhi 已经把两个后端装进去了，这里不用再挨个列。
     target_link_libraries(mc INTERFACE mce-rhi mce-asset)
-endif()
-if(MC_ENABLE_RHI_GL)
-    target_link_libraries(mc INTERFACE mce-rhi-gl)
-endif()
-if(MC_ENABLE_RHI_VK)
-    target_link_libraries(mc INTERFACE mce-rhi-vk)
 endif()
 
 # ============================================================
 # mc-smoke：RHI 冒烟测试（不参与游戏发布，只是"新引擎长什么样"的可运行样本）
 # 桌面端才有窗口与 GL 上下文，Android 上不构建。
 # ============================================================
-if(NOT ANDROID)
+if(NOT ANDROID AND MYCRAFT_BUILD_TESTS)
     add_executable(mc-smoke ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke_rhi.cpp)
-    target_link_libraries(mc-smoke PRIVATE mc)
+    # project_options / project_sanitizer 要和其它可执行文件保持一致，否则冒烟的
+    # 编译选项（/W4、/utf-8、优化级别）与 ASan 插桩都会和引擎库不一样。
+    target_link_libraries(mc-smoke PRIVATE mc project_options project_sanitizer)
 
-    # ---- 冒烟测试的着色器：同一份源码，出 Vulkan / OpenGL 两套 SPIR-V ----
-    # 不用根目录的 add_glsl_shader()：那个是给游戏资源目录（assets/shaders）用的，
-    # 产物位置和游戏绑定，测试要自己一份放可执行文件旁边。
-    if(GLSLC_EXECUTABLE)
-        set(MCE_SMOKE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/smoke_shaders)
-        set(MCE_SMOKE_SHADER_OUTPUTS "")
+    # ---- 冒烟测试的着色器：HLSL 源，DXC 出 Vulkan SPIR-V + OpenGL GLSL ----
+    # 不用根目录那套给游戏资源目录（assets/shaders）的规则：测试要自己一份放可执行
+    # 文件旁边，所以这里指定 OUTPUT_DIR。
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/MyCraftShaders.cmake)
+    set(MCE_SMOKE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/smoke_shaders)
+    mc_add_shaders(mc-smoke
+        SOURCES
+            tests/shaders/quad.vert.hlsl tests/shaders/quad.frag.hlsl
+            tests/shaders/inst.vert.hlsl tests/shaders/inst.frag.hlsl
+            tests/shaders/cube.vert.hlsl tests/shaders/cube.frag.hlsl
+            tests/shaders/ui.vert.hlsl tests/shaders/ui.frag.hlsl
+            tests/shaders/fill.comp.hlsl
+        OUTPUT_DIR ${MCE_SMOKE_SHADER_DIR}
+    )
 
-        foreach(SHADER quad.vert quad.frag inst.vert inst.frag cube.vert cube.frag ui.vert ui.frag)
-            set(SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders/${SHADER})
-            foreach(VARIANT vk gl)
-                if(VARIANT STREQUAL "vk")
-                    set(GLSLC_FLAGS --target-env=vulkan1.2)
-                else()
-                    set(GLSLC_FLAGS --target-env=opengl4.5 -DUSE_OPENGL)
-                endif()
-                set(SHADER_OUT ${MCE_SMOKE_SHADER_DIR}/${SHADER}.${VARIANT}.spv)
-                add_custom_command(
-                    OUTPUT ${SHADER_OUT}
-                    COMMAND ${CMAKE_COMMAND} -E make_directory ${MCE_SMOKE_SHADER_DIR}
-                    COMMAND ${GLSLC_EXECUTABLE} ${GLSLC_FLAGS} ${SHADER_SRC} -o ${SHADER_OUT}
-                    DEPENDS ${SHADER_SRC}
-                    COMMENT "glslc ${SHADER} -> ${VARIANT}.spv"
-                    VERBATIM
-                )
-                list(APPEND MCE_SMOKE_SHADER_OUTPUTS ${SHADER_OUT})
-            endforeach()
-        endforeach()
-
-        add_custom_target(mc-smoke-shaders DEPENDS ${MCE_SMOKE_SHADER_OUTPUTS})
-        add_dependencies(mc-smoke mc-smoke-shaders)
-        add_custom_command(TARGET mc-smoke POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_directory
-                ${MCE_SMOKE_SHADER_DIR}
-                $<TARGET_FILE_DIR:mc-smoke>/assets/shaders
-            COMMENT "Copying smoke shaders next to mc-smoke"
-        )
-    else()
-        message(WARNING "glslc 未找到：mc-smoke 加载不到着色器，绘制用例会被跳过")
-    endif()
+    add_custom_command(TARGET mc-smoke POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${MCE_SMOKE_SHADER_DIR}
+            $<TARGET_FILE_DIR:mc-smoke>/assets/shaders
+        COMMENT "Copying smoke shaders next to mc-smoke"
+    )
+    # 只改着色器时 mc-smoke 不会重链接，上面的 POST_BUILD 也就不会跑——exe 旁边
+    # 会一直是上一次的产物（这次就踩到了：改了 .hlsl，跑的却是旧着色器）。
+    # 让链接步骤依赖着色器产物：产物一变就重链接，POST_BUILD 自然跟着跑。
+    # 清单来自 mc_add_shaders 的返回值，这样加一个着色器不用再改这里。
+    set_property(TARGET mc-smoke APPEND PROPERTY LINK_DEPENDS ${mc-smoke_SHADER_OUTPUTS})
 endif()

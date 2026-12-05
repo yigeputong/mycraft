@@ -1,13 +1,17 @@
 #include "MyCraft/imgui_renderer.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <imgui.h>
 #include <span>
 #include <string>
+#include <utility>
 
-#include <imgui.h>
-
-#include "MyCraft/file.hpp"
-#include "MyCraft/log.hpp"
+#include "MyCraft/core.hpp"
+#include "MyCraft/platform.hpp"
+#include "MyCraft/rhi.hpp"
+#include "MyCraft/scene.hpp"
 
 namespace mc {
 namespace {
@@ -33,16 +37,16 @@ const VertexLayout& uiVertexLayout() {
     static const VertexLayout layout = [] {
         VertexLayout result{};
         result.stride = kUiVertexStride;
-        result.attributes.push_back({0, VertexFormat::Vec2, 0});
-        result.attributes.push_back({1, VertexFormat::Vec2, 8});
-        result.attributes.push_back({2, VertexFormat::Vec4, 16});
+        result.attributes.push_back({.location = 0, .format = VertexFormat::Vec2, .offset = 0});
+        result.attributes.push_back({.location = 1, .format = VertexFormat::Vec2, .offset = 8});
+        result.attributes.push_back({.location = 2, .format = VertexFormat::Vec4, .offset = 16});
         return result;
     }();
     return layout;
 }
 
-Logger& uiLog() {
-    static Logger logger{"imgui-render"};
+const Logger& uiLog() {
+    constexpr Logger logger{"imgui-render"};
     return logger;
 }
 
@@ -73,37 +77,42 @@ bool ImGuiRenderer::initialize(IDevice& device, Backend backend) {
     m_device = &device;
     m_backend = backend;
 
-    // 两套 SPIR-V 的装饰不同（GL 用 SPIR-V 的 GL 方言），不能混用。
-    const std::string suffix = (backend == Backend::OpenGL) ? ".gl.spv" : ".vk.spv";
+    // Vulkan 吃 SPIR-V；OpenGL 吃 SPIRV-Cross 转出来的 GLSL 文本（GL 的 SPIR-V 路径对
+    // 独立纹理/采样器支持不好）。这里不依赖 asset 模块，所以自己拼两条路径。
+    const auto createShaderFrom = [this](const std::string& stem, ShaderStage stage) {
+        if (m_backend == Backend::OpenGL) {
+            const std::string text_file = "shaders/" + stem + ".gl.glsl";
+            const auto text = readFileBytes(assetPath(text_file));
+            if (text.has_value()) {
+                ShaderDesc desc{};
+                desc.stage = stage;
+                desc.language = ShaderLanguage::Glsl;
+                desc.bytecode = std::span<const std::byte>(text->data(), text->size());
+                desc.debug_name = stem;
+                return m_device->createShader(desc);
+            }
+        }
+        const std::string suffix = (m_backend == Backend::OpenGL) ? ".gl.spv" : ".vk.spv";
+        const std::string file = "shaders/" + stem + suffix;
+        const auto bytes = readFileBytes(assetPath(file));
+        if (!bytes.has_value()) {
+            uiLog().error("缺少 {}：{}", file, errorText(bytes.error()));
+            return ShaderRef{};
+        }
+        ShaderDesc desc{};
+        desc.stage = stage;
+        desc.language = ShaderLanguage::SpirV;
+        desc.bytecode = std::span<const std::byte>(bytes->data(), bytes->size());
+        desc.debug_name = stem;
+        return m_device->createShader(desc);
+    };
 
-    const auto vertex_bytes = readFileBytes(assetPath("shaders/ui.vert" + suffix));
-    if (!vertex_bytes.has_value()) {
-        uiLog().error("缺少 ui.vert{}：{}", suffix, errorText(vertex_bytes.error()));
-        return false;
-    }
-    const auto fragment_bytes = readFileBytes(assetPath("shaders/ui.frag" + suffix));
-    if (!fragment_bytes.has_value()) {
-        uiLog().error("缺少 ui.frag{}：{}", suffix, errorText(fragment_bytes.error()));
-        return false;
-    }
-
-    ShaderDesc vertex_desc{};
-    vertex_desc.stage = ShaderStage::Vertex;
-    vertex_desc.language = ShaderLanguage::SpirV;
-    vertex_desc.bytecode = std::span<const std::byte>(vertex_bytes->data(), vertex_bytes->size());
-    vertex_desc.debug_name = "ui.vert";
-    const ShaderRef vertex_shader = m_device->createShader(vertex_desc);
+    const ShaderRef vertex_shader = createShaderFrom("ui.vert", ShaderStage::Vertex);
     if (!vertex_shader.valid()) {
         return false;
     }
 
-    ShaderDesc fragment_desc{};
-    fragment_desc.stage = ShaderStage::Fragment;
-    fragment_desc.language = ShaderLanguage::SpirV;
-    fragment_desc.bytecode =
-        std::span<const std::byte>(fragment_bytes->data(), fragment_bytes->size());
-    fragment_desc.debug_name = "ui.frag";
-    const ShaderRef fragment_shader = m_device->createShader(fragment_desc);
+    const ShaderRef fragment_shader = createShaderFrom("ui.frag", ShaderStage::Fragment);
     if (!fragment_shader.valid()) {
         return false;
     }
@@ -125,7 +134,7 @@ bool ImGuiRenderer::ensureFontTexture() {
         return true;
     }
 
-    ImGuiIO& io = ImGui::GetIO();
+    ImGuiIO const& io = ImGui::GetIO();
     unsigned char* pixels = nullptr;
     int width = 0;
     int height = 0;
@@ -206,24 +215,24 @@ bool ImGuiRenderer::addPass(SceneFrame& frame, std::uint32_t width, std::uint32_
 
     auto* vertices = reinterpret_cast<UiVertex*>(m_vertex_bytes.data());
     auto* indices = reinterpret_cast<std::uint16_t*>(m_index_bytes.data());
-    const float inv_width = 2.0f / static_cast<float>(width);
-    const float inv_height = 2.0f / static_cast<float>(height);
+    const float inv_width = 2.0F / static_cast<float>(width);
+    const float inv_height = 2.0F / static_cast<float>(height);
 
     for (int list_index = 0; list_index < draw_data->CmdListsCount; ++list_index) {
         const ImDrawList* list = draw_data->CmdLists[list_index];
         for (int i = 0; i < list->VtxBuffer.Size; ++i) {
             const ImDrawVert& source = list->VtxBuffer[i];
             UiVertex& target = vertices[i];
-            // ImGui 的坐标原点在左上、y 向下；这里直接换算到裁剪空间（y 向上）。
-            target.x = source.pos.x * inv_width - 1.0f;
-            target.y = 1.0f - source.pos.y * inv_height;
+            // ImGui 的坐标原点在左上、y 向下，与引擎的裁剪空间约定一致，直接线性映射。
+            target.x = (source.pos.x * inv_width) - 1.0F;
+            target.y = (source.pos.y * inv_height) - 1.0F;
             target.u = source.uv.x;
             target.v = source.uv.y;
             const ImU32 color = source.col;
-            target.r = static_cast<float>(color & 0xFFu) / 255.0f;
-            target.g = static_cast<float>((color >> 8) & 0xFFu) / 255.0f;
-            target.b = static_cast<float>((color >> 16) & 0xFFu) / 255.0f;
-            target.a = static_cast<float>((color >> 24) & 0xFFu) / 255.0f;
+            target.r = static_cast<float>(color & 0xFFU) / 255.0F;
+            target.g = static_cast<float>((color >> 8) & 0xFFU) / 255.0F;
+            target.b = static_cast<float>((color >> 16) & 0xFFU) / 255.0F;
+            target.a = static_cast<float>((color >> 24) & 0xFFU) / 255.0F;
         }
         vertices += list->VtxBuffer.Size;
         std::memcpy(indices, list->IdxBuffer.Data, sizeof(ImDrawIdx) * static_cast<std::size_t>(list->IdxBuffer.Size));
@@ -263,14 +272,14 @@ bool ImGuiRenderer::addPass(SceneFrame& frame, std::uint32_t width, std::uint32_
                 continue;
             }
 
-            // 裁剪框：ImGui 给的是左上/右下，RHI 的 scissor 从底边算。
+            // 裁剪框：ImGui 给的是左上/右下，与引擎的 scissor 约定（左上角 + y 向下）一致。
             const float clip_left = command.ClipRect.x;
             const float clip_top = command.ClipRect.y;
             const float clip_right = command.ClipRect.z;
             const float clip_bottom = command.ClipRect.w;
             const float clip_width = clip_right - clip_left;
             const float clip_height = clip_bottom - clip_top;
-            if (clip_width <= 0.0f || clip_height <= 0.0f) {
+            if (clip_width <= 0.0F || clip_height <= 0.0F) {
                 continue;
             }
 
@@ -290,7 +299,7 @@ bool ImGuiRenderer::addPass(SceneFrame& frame, std::uint32_t width, std::uint32_
             packet.texture_count = 1;
             packet.textures[0] = m_font_texture.handle();
             packet.scissor_x = static_cast<std::int32_t>(clip_left);
-            packet.scissor_y = static_cast<std::int32_t>(static_cast<float>(height) - clip_bottom);
+            packet.scissor_y = static_cast<std::int32_t>(clip_top);
             packet.scissor_width = static_cast<std::uint32_t>(clip_width);
             packet.scissor_height = static_cast<std::uint32_t>(clip_height);
         }

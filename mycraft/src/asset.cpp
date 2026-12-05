@@ -1,27 +1,35 @@
 #include "MyCraft/asset.hpp"
 
-#include <algorithm>
-#include <cstddef>
-#include <string>
-
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_surface.h>
 #include <SDL3_image/SDL_image.h>
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
 
-#include "MyCraft/file.hpp"
-#include "MyCraft/log.hpp"
+#include "MyCraft/core.hpp"
+#include "MyCraft/platform.hpp"
+#include "MyCraft/rhi.hpp"
 
 namespace mc {
 namespace {
 
-Logger& assetLog() {
-    static Logger logger{"asset"};
+const Logger& assetLog() {
+    constexpr Logger logger{"asset"};
     return logger;
 }
 
 const char* stageSuffix(ShaderStage stage) {
-    return stage == ShaderStage::Vertex ? ".vert" : ".frag";
+    switch (stage) {
+        case ShaderStage::Vertex: return ".vert";
+        case ShaderStage::Fragment: return ".frag";
+        case ShaderStage::Compute: return ".comp";
+    }
+    return ".vert";
 }
 
 }  // namespace
@@ -57,12 +65,10 @@ Expected<Image> loadImage(const std::string& path) {
     const auto* source = static_cast<const std::byte*>(converted->pixels);
     const std::size_t row_bytes = static_cast<std::size_t>(image.width) * 4;
     for (std::uint32_t row = 0; row < image.height; ++row) {
-        const std::byte* src_row = source + static_cast<std::ptrdiff_t>(row) * converted->pitch;
-        // 翻转行序：图像格式的首行是"视觉上的顶行"，而纹理坐标 v=0 是"数据第 0 行"。
-        // 两端的视口约定已经统一成 GL 式（y 向上、负高度视口在 Vulkan 侧翻转几何），
-        // 所以这里把数据翻成底行在前，两端采样到的都是正的图。
-        std::byte* dst_row =
-            image.rgba.data() + static_cast<std::ptrdiff_t>(image.height - 1 - row) * row_bytes;
+        const std::byte* src_row = source + (static_cast<std::ptrdiff_t>(row) * converted->pitch);
+        // 不翻转：图像格式的首行就是"视觉上的顶行"，而引擎约定"贴图第 0 行 = 画面上边"
+        // （裁剪空间 Y 向下，与 D3D/Vulkan 一致）。两者顺序本来就相同。
+        std::byte* dst_row = image.rgba.data() + (static_cast<std::ptrdiff_t>(row) * row_bytes);
         std::copy(src_row, src_row + row_bytes, dst_row);
     }
     SDL_DestroySurface(converted);
@@ -119,7 +125,22 @@ Expected<TextureRef> createTextureArray(IDevice& device, std::span<const Image> 
 
 ShaderRef loadShader(IDevice& device, Backend backend, const std::string& name,
                      ShaderStage stage) {
-    // 两套 SPIR-V 的装饰不同（GL 方言 vs Vulkan），不能混用，所以按后端拼后缀。
+    // Vulkan 吃 SPIR-V；OpenGL 走 SPIRV-Cross 转出来的 GLSL 文本——GL 的 SPIR-V 路径
+    // 对"独立纹理 + 独立采样器"支持不好，转成 GLSL 才会合成一个 sampler2DArray。
+    // 迁移期里还没换成 HLSL 的着色器只有 .gl.spv，所以 GL 侧保留 SPIR-V 兜底。
+    if (backend == Backend::OpenGL) {
+        const std::string text_file = "shaders/" + name + stageSuffix(stage) + ".gl.glsl";
+        const auto text = readFileBytes(assetPath(text_file));
+        if (text.has_value()) {
+            ShaderDesc desc{};
+            desc.stage = stage;
+            desc.language = ShaderLanguage::Glsl;
+            desc.bytecode = std::span<const std::byte>(text->data(), text->size());
+            desc.debug_name = name + stageSuffix(stage);
+            return device.createShader(desc);
+        }
+    }
+
     const std::string suffix = (backend == Backend::OpenGL) ? ".gl.spv" : ".vk.spv";
     const std::string file = "shaders/" + name + stageSuffix(stage) + suffix;
 
