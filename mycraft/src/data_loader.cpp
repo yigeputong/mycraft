@@ -520,7 +520,7 @@ std::vector<Diagnostic> DataLoader::Load(const std::string& assetsRoot, GameData
 }
 
 void LogDiagnostics(const std::vector<Diagnostic>& diagnostics) {
-    constexpr Logger log{"data"};
+    const Logger log{"data"};
     for (const auto& d : diagnostics) {
         switch (d.severity) {
             case Severity::Error:

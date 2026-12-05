@@ -46,7 +46,7 @@ constexpr std::uint32_t kMaxFramesInFlight = 3;
 constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
 
 const Logger& vkLog() {
-    constexpr Logger logger{"vulkan"};
+    const Logger logger{"vulkan"};
     return logger;
 }
 

@@ -81,6 +81,59 @@ Checks: >-
   -cppcoreguidelines-avoid-non-const-global-variables,
   -cppcoreguidelines-pro-type-union-access
 
+# 命名规范。readability-identifier-naming 已包含在上面的 readability-* 里，
+# 这里只给规则表。两条要点：
+#
+#   1. class 成员与 struct 公开字段分开配——class 私有成员带 m_ 前缀，公开聚合
+#      结构体（Error / Config / RenderPacket）的字段就是 lower_case 无前缀。
+#      只配 MemberCase + MemberPrefix 会把后者全判成违规。
+#   2. 常量有两种合法形态：命名空间级 kCamelCase（kEngineVersion）与全大写
+#      （AIR_ID / NO_ITEM / ECS_INVALID_ENTITY）。IgnoredRegexp 用于让后者合法。
+#
+# 已知噪音：lambda 被当成 variable 检查，我们按函数命名写驼峰（如
+# addCullPackets），会各报一条。要么 NOLINT，要么接受。
+CheckOptions:
+  - key: readability-identifier-naming.NamespaceCase
+    value: lower_case
+  - key: readability-identifier-naming.ClassCase
+    value: CamelCase
+  - key: readability-identifier-naming.StructCase
+    value: CamelCase
+  - key: readability-identifier-naming.EnumCase
+    value: CamelCase
+  - key: readability-identifier-naming.EnumConstantCase
+    value: CamelCase
+  - key: readability-identifier-naming.TypeAliasCase
+    value: CamelCase
+  - key: readability-identifier-naming.FunctionCase
+    value: camelBack
+  - key: readability-identifier-naming.MethodCase
+    value: camelBack
+  - key: readability-identifier-naming.VariableCase
+    value: lower_case
+  - key: readability-identifier-naming.ParameterCase
+    value: lower_case
+  - key: readability-identifier-naming.ClassMemberCase
+    value: lower_case
+  - key: readability-identifier-naming.ClassMemberPrefix
+    value: m_
+  - key: readability-identifier-naming.StructMemberCase
+    value: lower_case
+  - key: readability-identifier-naming.GlobalVariableCase
+    value: lower_case
+  - key: readability-identifier-naming.ConstexprVariableCase
+    value: CamelCase
+  - key: readability-identifier-naming.ConstexprVariablePrefix
+    value: k
+  - key: readability-identifier-naming.GlobalConstantCase
+    value: UPPER_CASE
+  # 全大写常量（AIR_ID / UNKNOWN_ID / NO_ITEM / ECS_INVALID_ENTITY）是数据层
+  # 的公开标识，既不是变量也不是 k 风格常量，两条规则都放行它们。
+  - key: readability-identifier-naming.ConstexprVariableIgnoredRegexp
+    value: '[A-Z_][A-Z0-9_]*'
+  - key: readability-identifier-naming.GlobalConstantIgnoredRegexp
+    value: '[A-Z_][A-Z0-9_]*'
+
 # bugprone 与 performance 视为错误：这两族命中的基本都是真 bug 或真实性能损失，
 # 其余族里混着大量风格偏好，报警即可，不进退出码。
 WarningsAsErrors: 'bugprone-*,performance-*'

@@ -19,7 +19,7 @@ namespace mc {
 namespace {
 
 const Logger& assetLog() {
-    constexpr Logger logger{"asset"};
+    const Logger logger{"asset"};
     return logger;
 }
 

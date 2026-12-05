@@ -20,7 +20,7 @@
 namespace mc {
 namespace {
 
-constexpr Logger g_log{"rhi.gl"};
+const Logger g_log{"rhi.gl"};
 
 template <typename HandleT, typename Slot>
 struct Pool {

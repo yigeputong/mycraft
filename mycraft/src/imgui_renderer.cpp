@@ -46,7 +46,7 @@ const VertexLayout& uiVertexLayout() {
 }
 
 const Logger& uiLog() {
-    constexpr Logger logger{"imgui-render"};
+    const Logger logger{"imgui-render"};
     return logger;
 }
 
