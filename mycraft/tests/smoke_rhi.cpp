@@ -1,94 +1,118 @@
+/*
+  MyCraft
+  Copyright (C) 2026 yigeputong
+
+  This software is provided 'as-is', without any express or implied warranty.
+  In no event will the authors be held liable for any damages arising from
+  the use of this software. Permission is granted to anyone to use this
+  software for any purpose, including commercial applications, and to alter
+  it and redistribute it freely, provided this notice is not removed.
+*/
+
 // =============================================================================
-// RHI 冒烟测试（独立可执行文件，不参与游戏构建）
+//  RHI 冒烟测试（独立可执行文件，不参与游戏构建）
 //
-// 它同时是"新引擎长什么样"的活样本：init → 窗口 → 设备 → 资源 → 帧循环 → 清理。
+//  它同时是"新引擎长什么样"的活样本：init → 窗口 → 设备 → 资源 → 帧循环 → 清理。
 //
-// 用例进度（RHI 的验收标准是"同一段业务代码在两个后端跑通"）：
-//   1. 清屏                     ✅
-//   2. 带纹理四边形             ← 本文件
-//   3. instanced draw
-//   4. drawIndexedIndirect
-//   5. render-to-texture 再采样
+//  用例（RHI 的验收标准是"同一段业务代码在两个后端跑通"）：
+//    1. 清屏
+//    2. 带纹理四边形（贴图数组 + sampler2DArray）
+//    3. 实例化绘制（独立的每实例数据通道，binding 1）
+//    4. 间接绘制（drawIndexedIndirect）
+//    5. 离屏渲染再采样（颜色 + 深度）
+//    6. 3D 立方体（透视投影 + 深度测试）
+//    7. 真实 PNG → 图集数组贴图
+//    8. 动画条 → 帧数组（每帧推进 push constant）
+//    9. 计算着色器写 SSBO，读回校验
 //
-// 运行：
-//   .\mc-smoke.exe            OpenGL
-//   .\mc-smoke.exe --vulkan   Vulkan
-// 窗口内按 Esc 或点关闭按钮退出；控制台打印一次 DeviceInfo。
+//  运行：
+//    .\mc-smoke.exe                        OpenGL
+//    .\mc-smoke.exe --vulkan               Vulkan
+//    .\mc-smoke.exe --headless             跑 6 帧后自动退出（CI 用）
 //
-// 这段代码刻意把"顺序约束"写在注释里，因为它们是业务层看不见的隐式行为。
+//  这段代码刻意把"顺序约束"写在注释里，因为它们是业务层看不见的隐式行为。
 // =============================================================================
 
 #include <MyCraft/asset.hpp>
-#include <MyCraft/clock.hpp>
-#include <MyCraft/file.hpp>
+#include <MyCraft/core.hpp>
 #include <MyCraft/imgui.hpp>
 #include <MyCraft/imgui_renderer.hpp>
-#include <MyCraft/init.hpp>
-#include <MyCraft/input.hpp>
-#include <MyCraft/log.hpp>
+#include <MyCraft/main.hpp>
+#include <MyCraft/math.hpp>
+#if defined(MC_ENABLE_NET)
+#include <MyCraft/net.hpp>
+#endif
+#include <MyCraft/platform.hpp>
 #include <MyCraft/rhi.hpp>
 #include <MyCraft/scene.hpp>
 #include <MyCraft/window.hpp>
+
+#include <imgui.h>
+
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
-#include <imgui.h>
 #include <memory>
 #include <optional>
+#include <print>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
 
 // 饱和度固定的彩虹色，只用来让画面动起来。
 void hueToColor(float hue, float color[4]) {
-    const float h = hue * 6.0f;
+    const float h = hue * 6.0F;
     const int sector = static_cast<int>(h) % 6;
     const float f = h - static_cast<float>(sector);
-    constexpr float kLow = 0.25f;
-    const float rise = kLow + (1.0f - kLow) * f;
-    const float fall = 1.0f - (1.0f - kLow) * f;
-
+    constexpr float kLow = 0.25F;
+    const float rise = kLow + ((1.0F - kLow) * f);
+    const float fall = 1.0F - ((1.0F - kLow) * f);
     switch (sector) {
         case 0:
-            color[0] = 1.0f;
+            color[0] = 1.0F;
             color[1] = rise;
             color[2] = kLow;
             break;
         case 1:
             color[0] = fall;
-            color[1] = 1.0f;
+            color[1] = 1.0F;
             color[2] = kLow;
             break;
         case 2:
             color[0] = kLow;
-            color[1] = 1.0f;
+            color[1] = 1.0F;
             color[2] = rise;
             break;
         case 3:
             color[0] = kLow;
             color[1] = fall;
-            color[2] = 1.0f;
+            color[2] = 1.0F;
             break;
         case 4:
             color[0] = rise;
             color[1] = kLow;
-            color[2] = 1.0f;
+            color[2] = 1.0F;
             break;
         default:
-            color[0] = 1.0f;
+            color[0] = 1.0F;
             color[1] = kLow;
             color[2] = fall;
             break;
     }
-    color[3] = 1.0f;
+    color[3] = 1.0F;
 }
 
-// 用例 2 需要的全部资源。成员声明顺序即析构顺序的逆序，
-// 而且它们都声明在 device 之后——所以会先于 device 销毁。
+// -----------------------------------------------------------------------------
+//  用例 2：带纹理四边形
+//
+//  顶点已经在裁剪空间，所以不需要 uniform——这一条只测 createBuffer /
+//  updateBuffer / createTexture / createPipeline / drawIndexed。
+// -----------------------------------------------------------------------------
 struct QuadResources {
     mc::BufferRef vertices;
     mc::BufferRef indices;
@@ -100,43 +124,19 @@ struct QuadResources {
     bool ready = false;
 };
 
-std::optional<mc::ShaderRef> loadShader(mc::IDevice& device, mc::ShaderStage stage, const std::string& path) {
-    const mc::Expected<std::vector<std::byte>> bytes = mc::readFileBytes(mc::assetPath(path));
-    if (!bytes) {
-        std::fprintf(stderr, "shader %s: %s\n", path.c_str(), bytes.error().message.c_str());
-        return std::nullopt;
-    }
-
-    mc::ShaderDesc desc{};
-    desc.stage = stage;
-    desc.language = mc::ShaderLanguage::SpirV;
-    desc.entry_point = "main";
-    desc.bytecode = std::span<const std::byte>(bytes->data(), bytes->size());
-    desc.debug_name = path;
-
-    mc::ShaderRef shader = device.createShader(desc);
-    if (!shader) {
-        std::fprintf(stderr, "createShader failed: %s\n", path.c_str());
-        return std::nullopt;
-    }
-    return std::make_optional(std::move(shader));
-}
-
-// 用例 2：一个带棋盘贴图的四边形。
-// 顶点已经在裁剪空间，所以不需要 uniform——这一条只测
-// createBuffer / updateBuffer / createTexture / createPipeline / drawIndexed。
-bool buildQuad(mc::IDevice& device, const char* variant, QuadResources& out) {
+bool buildQuad(mc::IDevice& device, mc::Backend backend, QuadResources& out) {
     struct Vertex {
         float x;
         float y;
         float u;
         float v;
     };
+
     constexpr Vertex kVertices[4] = {
-        {-0.75f, -0.75f, 0.0f, 0.0f},
-        {0.75f, -0.75f, 1.0f, 0.0f},
-        {0.75f, 0.75f, 1.0f, 1.0f},
-        {-0.75f, 0.75f, 0.0f, 1.0f},
+        {.x = -0.75F, .y = -0.75F, .u = 0.0F, .v = 0.0F},
+        {.x = 0.75F, .y = -0.75F, .u = 1.0F, .v = 0.0F},
+        {.x = 0.75F, .y = 0.75F, .u = 1.0F, .v = 1.0F},
+        {.x = -0.75F, .y = 0.75F, .u = 0.0F, .v = 1.0F},
     };
     constexpr std::uint16_t kIndices[6] = {0, 1, 2, 0, 2, 3};
 
@@ -156,14 +156,14 @@ bool buildQuad(mc::IDevice& device, const char* variant, QuadResources& out) {
     device.updateBuffer(out.vertices.handle(), 0, std::as_bytes(std::span<const Vertex>(kVertices)));
     device.updateBuffer(out.indices.handle(), 0, std::as_bytes(std::span<const std::uint16_t>(kIndices)));
 
-    // 8x8 棋盘：程序生成，免得测试依赖磁盘上的 png。
+    // 8x8 棋盘：程序生成，免得测试依赖磁盘上的某张图。
     constexpr std::uint32_t kTexSize = 8;
-    std::vector<std::byte> texels(kTexSize * kTexSize * 4);
+    std::vector<std::byte> texels(static_cast<std::size_t>(kTexSize) * kTexSize * 4);
     for (std::uint32_t y = 0; y < kTexSize; ++y) {
         for (std::uint32_t x = 0; x < kTexSize; ++x) {
             const bool light = ((x / 2) + (y / 2)) % 2 == 0;
             const std::byte value = light ? std::byte{0xF0} : std::byte{0x40};
-            const std::size_t base = (static_cast<std::size_t>(y) * kTexSize + x) * 4;
+            const std::size_t base = ((static_cast<std::size_t>(y) * kTexSize) + x) * 4;
             texels[base + 0] = value;
             texels[base + 1] = light ? std::byte{0xD0} : std::byte{0x20};
             texels[base + 2] = light ? std::byte{0x60} : std::byte{0x10};
@@ -186,19 +186,11 @@ bool buildQuad(mc::IDevice& device, const char* variant, QuadResources& out) {
     }
     device.updateTexture(out.texture.handle(), 0, 0, std::span<const std::byte>(texels.data(), texels.size()));
 
-    const std::string prefix = "shaders/quad";
-    const std::string suffix = std::string(".") + variant + ".spv";
-    std::optional<mc::ShaderRef> vertex_shader = loadShader(device, mc::ShaderStage::Vertex, prefix + ".vert" + suffix);
-    if (!vertex_shader) {
+    out.vertex_shader = mc::loadShader(device, backend, "quad", mc::ShaderStage::Vertex);
+    out.fragment_shader = mc::loadShader(device, backend, "quad", mc::ShaderStage::Fragment);
+    if (!out.vertex_shader || !out.fragment_shader) {
         return false;
     }
-    std::optional<mc::ShaderRef> fragment_shader =
-        loadShader(device, mc::ShaderStage::Fragment, prefix + ".frag" + suffix);
-    if (!fragment_shader) {
-        return false;
-    }
-    out.vertex_shader = std::move(*vertex_shader);
-    out.fragment_shader = std::move(*fragment_shader);
 
     mc::VertexLayout layout{};
     layout.attributes = {
@@ -206,24 +198,17 @@ bool buildQuad(mc::IDevice& device, const char* variant, QuadResources& out) {
         mc::VertexAttribute{.location = 1, .format = mc::VertexFormat::Vec2, .offset = 8},
     };
     layout.stride = sizeof(Vertex);
-
     out.layout = layout;
 
     mc::PipelineDesc pipeline_desc{};
     pipeline_desc.vertex_shader = out.vertex_shader.handle();
     pipeline_desc.fragment_shader = out.fragment_shader.handle();
-    pipeline_desc.vertex_layout = layout;
+    pipeline_desc.vertex_layout = std::move(layout);
     pipeline_desc.color_format = mc::TextureFormat::RGBA8_UNorm;
-    pipeline_desc.debug_name = "quad-pipeline";
     // 着色器里有一个 { float uLayer; } 的 push constant 块：std140 把它补齐成 16 字节，
     // 而引擎的校验比较的是"驱动报告的块大小"，所以这里必须写 16，不是 4。
     pipeline_desc.push_constant_size = sizeof(float) * 4;
-    // 顶点直接写在裁剪空间里，没有投影矩阵参与。
-    // 引擎的 Vulkan 后端用负高度视口把 "NDC 里 Y 向下" 翻成了 GL 的 "Y 向上"，
-    // 所以两个后端的绕序一致，正面/背面可以照默认值走——
-    // 这里刻意保留默认的背面剔除，正好把这条约定也测掉。
-    pipeline_desc.state.rasterizer.cull_mode = mc::CullMode::Back;
-
+    pipeline_desc.debug_name = "quad-pipeline";
     out.pipeline = device.createPipeline(pipeline_desc);
     if (!out.pipeline) {
         return false;
@@ -233,11 +218,85 @@ bool buildQuad(mc::IDevice& device, const char* variant, QuadResources& out) {
     return true;
 }
 
-}  // namespace
+// -----------------------------------------------------------------------------
+//  用例 10：视锥剔除
+//
+//  剔除是全引擎唯一"少画了也看不出来"的功能：画错会立刻暴露，少画不会。
+//  所以这条用例不靠眼睛，直接对比 SceneFrame::lastDrawCount()：
+//
+//  - split：四个包 push constant 各不相同 → 状态不同，永不合并；不剔除 4 次、
+//           剔除后 2 次（后两个的包围盒在视锥外）；
+//  - merge：四个包状态完全相同、索引段首尾相接 → 不剔除时合成 1 次；把第 2 个
+//           包判到视锥外之后，合并必须在那里断开 → 2 次（第 1 包单独一次、
+//           第 3+4 包一次）。如果合并越过了被剔除的包，这里会看到 1。
+// -----------------------------------------------------------------------------
+struct CullResources {
+    mc::BufferRef indices;
+    // 剔除的产物不展示，画到一张离屏目标就够了（不声明 Sampled，免得被误用）。
+    mc::TextureRef color;
+    mc::TextureRef depth;
+    bool ready = false;
+};
 
-// 用例 3：实例化绘制。
-// 顶点流复用用例 2 的四边形；每个实例的位置与缩放来自实例流（binding 1），
-// 整体颜色来自 push constant——这一条把两条通道一起走一遍。
+bool buildCull(mc::IDevice& device, CullResources& out) {
+    constexpr std::size_t kSegments = 4;
+    constexpr std::uint16_t kQuadIndices[6] = {0, 1, 2, 0, 2, 3};
+
+    std::array<std::uint16_t, kSegments * 6> indices{};
+    for (std::size_t segment = 0; segment < kSegments; ++segment) {
+        for (std::size_t i = 0; i < 6; ++i) {
+            indices[(segment * 6) + i] = kQuadIndices[i];
+        }
+    }
+
+    out.indices = device.createBuffer(mc::BufferDesc{
+        .size = sizeof(indices),
+        .usage = mc::BufferUsage::Index,
+        .debug_name = "cull-indices",
+    });
+    if (!out.indices) {
+        return false;
+    }
+    device.updateBuffer(out.indices.handle(), 0,
+                        std::as_bytes(std::span<const std::uint16_t>(indices)));
+
+    out.color = device.createTexture(mc::TextureDesc{
+        .width = 64,
+        .height = 64,
+        .array_layers = 1,
+        .mip_levels = 1,
+        .format = mc::TextureFormat::RGBA8_UNorm,
+        .usage = mc::TextureUsage::RenderTarget,
+        .sampler = mc::SamplerDesc{.min_filter = mc::Filter::Nearest, .mag_filter = mc::Filter::Nearest},
+        .debug_name = "cull-color",
+    });
+    if (!out.color) {
+        return false;
+    }
+    out.depth = device.createTexture(mc::TextureDesc{
+        .width = 64,
+        .height = 64,
+        .array_layers = 1,
+        .mip_levels = 1,
+        .format = mc::TextureFormat::D32_SFloat,
+        .usage = mc::TextureUsage::DepthTarget,
+        .sampler = mc::SamplerDesc{.min_filter = mc::Filter::Nearest, .mag_filter = mc::Filter::Nearest},
+        .debug_name = "cull-depth",
+    });
+    if (!out.depth) {
+        return false;
+    }
+
+    out.ready = true;
+    return true;
+}
+
+// -----------------------------------------------------------------------------
+//  用例 3：实例化绘制
+//
+//  顶点流复用用例 2 的四边形；每个实例的位置与缩放来自实例流（binding 1），
+//  整体颜色来自 push constant——这一条把两条通道一起走一遍。
+// -----------------------------------------------------------------------------
 struct InstanceResources {
     mc::BufferRef instances;
     mc::ShaderRef vertex_shader;
@@ -253,11 +312,12 @@ struct InstanceData {
     float layer;  // 采样图集的哪一层（方块 id 落到 layer 就是这个形状）
 };
 
-bool buildInstances(mc::IDevice& device, const char* variant, const QuadResources& quad, InstanceResources& out) {
+bool buildInstances(mc::IDevice& device, mc::Backend backend, const QuadResources& quad,
+                    InstanceResources& out) {
     constexpr InstanceData kInstances[3] = {
-        { -0.45f, 0.35f, 0.45f, 3.0f },
-        { 0.45f, 0.35f, 0.32f, 7.0f },
-        { 0.0f, -0.42f, 0.55f, 12.0f },
+        {.offset_x = -0.45F, .offset_y = 0.35F, .scale = 0.45F, .layer = 3.0F},
+        {.offset_x = 0.45F, .offset_y = 0.35F, .scale = 0.32F, .layer = 7.0F},
+        {.offset_x = 0.0F, .offset_y = -0.42F, .scale = 0.55F, .layer = 12.0F},
     };
 
     out.instances = device.createBuffer(mc::BufferDesc{
@@ -270,19 +330,11 @@ bool buildInstances(mc::IDevice& device, const char* variant, const QuadResource
     }
     device.updateBuffer(out.instances.handle(), 0, std::as_bytes(std::span(kInstances)));
 
-    const std::string prefix = "shaders/inst";
-    const std::string suffix = std::string(".") + variant + ".spv";
-    std::optional<mc::ShaderRef> vertex_shader = loadShader(device, mc::ShaderStage::Vertex, prefix + ".vert" + suffix);
-    if (!vertex_shader) {
+    out.vertex_shader = mc::loadShader(device, backend, "inst", mc::ShaderStage::Vertex);
+    out.fragment_shader = mc::loadShader(device, backend, "inst", mc::ShaderStage::Fragment);
+    if (!out.vertex_shader || !out.fragment_shader) {
         return false;
     }
-    std::optional<mc::ShaderRef> fragment_shader =
-        loadShader(device, mc::ShaderStage::Fragment, prefix + ".frag" + suffix);
-    if (!fragment_shader) {
-        return false;
-    }
-    out.vertex_shader = std::move(*vertex_shader);
-    out.fragment_shader = std::move(*fragment_shader);
 
     mc::VertexLayout instance_layout{};
     instance_layout.attributes = {
@@ -296,11 +348,10 @@ bool buildInstances(mc::IDevice& device, const char* variant, const QuadResource
     pipeline_desc.vertex_shader = out.vertex_shader.handle();
     pipeline_desc.fragment_shader = out.fragment_shader.handle();
     pipeline_desc.vertex_layout = quad.layout;
-    pipeline_desc.instance_layout = instance_layout;
+    pipeline_desc.instance_layout = std::move(instance_layout);
     pipeline_desc.color_format = mc::TextureFormat::RGBA8_UNorm;
     pipeline_desc.push_constant_size = sizeof(float) * 4;
     pipeline_desc.debug_name = "instanced-pipeline";
-
     out.pipeline = device.createPipeline(pipeline_desc);
     if (!out.pipeline) {
         return false;
@@ -310,7 +361,11 @@ bool buildInstances(mc::IDevice& device, const char* variant, const QuadResource
     return true;
 }
 
-// 用例 4：间接绘制。参数放在 GPU 缓冲里，CPU 只告诉后端"读这个缓冲、几条命令"。
+// -----------------------------------------------------------------------------
+//  用例 4：间接绘制
+//
+//  参数放在 GPU 缓冲里，CPU 只告诉后端"读这个缓冲、几条命令"。
+// -----------------------------------------------------------------------------
 struct IndirectResources {
     mc::BufferRef commands;
     bool ready = false;
@@ -320,9 +375,19 @@ bool buildIndirect(mc::IDevice& device, IndirectResources& out) {
     // 每条命令画同一个四边形的一个实例：first_instance 直接选实例流里的下标。
     constexpr mc::DrawIndirectCommand kCommands[2] = {
         mc::DrawIndirectCommand{
-            .index_count = 6, .instance_count = 1, .first_index = 0, .vertex_offset = 0, .first_instance = 0},
+            .index_count = 6,
+            .instance_count = 1,
+            .first_index = 0,
+            .vertex_offset = 0,
+            .first_instance = 0,
+        },
         mc::DrawIndirectCommand{
-            .index_count = 6, .instance_count = 1, .first_index = 0, .vertex_offset = 0, .first_instance = 2},
+            .index_count = 6,
+            .instance_count = 1,
+            .first_index = 0,
+            .vertex_offset = 0,
+            .first_instance = 2,
+        },
     };
 
     out.commands = device.createBuffer(mc::BufferDesc{
@@ -339,183 +404,13 @@ bool buildIndirect(mc::IDevice& device, IndirectResources& out) {
     return true;
 }
 
-// 用例 6：3D。一个立方体，三个不同姿态，靠深度附件产生遮挡关系。
-struct CubeResources {
-    mc::BufferRef vertices;
-    mc::BufferRef indices;
-    mc::PipelineRef pipeline;
-    std::array<std::array<float, 16>, 3> mvp{};  // 每个实例一个 MVP，直接当 push constant
-    bool ready = false;
-};
-
-namespace {
-
-// 列主序 4x4 相乘：result = a * b（与 GLSL 的 mat4 乘法同序）。
-std::array<float, 16> multiply(const std::array<float, 16>& a, const std::array<float, 16>& b) {
-    std::array<float, 16> out{};
-    for (int column = 0; column < 4; ++column) {
-        for (int row = 0; row < 4; ++row) {
-            float sum = 0.0f;
-            for (int k = 0; k < 4; ++k) {
-                sum += a[k * 4 + row] * b[column * 4 + k];
-            }
-            out[column * 4 + row] = sum;
-        }
-    }
-    return out;
-}
-
-std::array<float, 16> makeTranslate(float x, float y, float z) {
-    std::array<float, 16> m{};
-    m[0] = m[5] = m[10] = m[15] = 1.0f;
-    m[12] = x;
-    m[13] = y;
-    m[14] = z;
-    return m;
-}
-
-std::array<float, 16> makeRotateY(float radians) {
-    const float c = std::cos(radians);
-    const float s = std::sin(radians);
-    std::array<float, 16> m{};
-    m[5] = m[15] = 1.0f;
-    m[0] = c;
-    m[2] = -s;
-    m[8] = s;
-    m[10] = c;
-    return m;
-}
-
-std::array<float, 16> makeRotateX(float radians) {
-    const float c = std::cos(radians);
-    const float s = std::sin(radians);
-    std::array<float, 16> m{};
-    m[0] = m[15] = 1.0f;
-    m[5] = c;
-    m[6] = s;
-    m[9] = -s;
-    m[10] = c;
-    return m;
-}
-
-}  // namespace
-
-bool buildCube(mc::IDevice& device, const char* variant, const mc::TextureRef& atlas, const mc::VertexLayout& layout,
-               CubeResources& out) {
-    // 24 个顶点（每面 4 个），每个顶点 8 个 float：位置 3 + UV 2 + 法线 3。
-    // 面与面之间不共享顶点，因为法线不同——共享会让光照糊成一片。
-    struct Vertex {
-        float position[3];
-        float uv[2];
-        float normal[3];
-    };
-    constexpr float kHalf = 0.6f;
-    constexpr Vertex kVertices[24] = {
-        // +Z
-        {{-kHalf, -kHalf, kHalf}, {0, 0}, {0, 0, 1}},
-        {{kHalf, -kHalf, kHalf}, {1, 0}, {0, 0, 1}},
-        {{kHalf, kHalf, kHalf}, {1, 1}, {0, 0, 1}},
-        {{-kHalf, kHalf, kHalf}, {0, 1}, {0, 0, 1}},
-        // -Z
-        {{kHalf, -kHalf, -kHalf}, {0, 0}, {0, 0, -1}},
-        {{-kHalf, -kHalf, -kHalf}, {1, 0}, {0, 0, -1}},
-        {{-kHalf, kHalf, -kHalf}, {1, 1}, {0, 0, -1}},
-        {{kHalf, kHalf, -kHalf}, {0, 1}, {0, 0, -1}},
-        // +X
-        {{kHalf, -kHalf, kHalf}, {0, 0}, {1, 0, 0}},
-        {{kHalf, -kHalf, -kHalf}, {1, 0}, {1, 0, 0}},
-        {{kHalf, kHalf, -kHalf}, {1, 1}, {1, 0, 0}},
-        {{kHalf, kHalf, kHalf}, {0, 1}, {1, 0, 0}},
-        // -X
-        {{-kHalf, -kHalf, -kHalf}, {0, 0}, {-1, 0, 0}},
-        {{-kHalf, -kHalf, kHalf}, {1, 0}, {-1, 0, 0}},
-        {{-kHalf, kHalf, kHalf}, {1, 1}, {-1, 0, 0}},
-        {{-kHalf, kHalf, -kHalf}, {0, 1}, {-1, 0, 0}},
-        // +Y
-        {{-kHalf, kHalf, kHalf}, {0, 0}, {0, 1, 0}},
-        {{kHalf, kHalf, kHalf}, {1, 0}, {0, 1, 0}},
-        {{kHalf, kHalf, -kHalf}, {1, 1}, {0, 1, 0}},
-        {{-kHalf, kHalf, -kHalf}, {0, 1}, {0, 1, 0}},
-        // -Y
-        {{-kHalf, -kHalf, -kHalf}, {0, 0}, {0, -1, 0}},
-        {{kHalf, -kHalf, -kHalf}, {1, 0}, {0, -1, 0}},
-        {{kHalf, -kHalf, kHalf}, {1, 1}, {0, -1, 0}},
-        {{-kHalf, -kHalf, kHalf}, {0, 1}, {0, -1, 0}},
-    };
-    constexpr std::uint16_t kIndices[36] = {0,  1,  2,  0,  2,  3,  4,  5,  6,  4,  6,  7,  8,  9,  10, 8,  10, 11,
-                                            12, 13, 14, 12, 14, 15, 16, 17, 18, 16, 18, 19, 20, 21, 22, 20, 22, 23};
-
-    out.vertices = device.createBuffer(
-        mc::BufferDesc{.size = sizeof(kVertices), .usage = mc::BufferUsage::Vertex, .debug_name = "cube-vertices"});
-    out.indices = device.createBuffer(
-        mc::BufferDesc{.size = sizeof(kIndices), .usage = mc::BufferUsage::Index, .debug_name = "cube-indices"});
-    if (!out.vertices || !out.indices) {
-        return false;
-    }
-    device.updateBuffer(out.vertices.handle(), 0, std::as_bytes(std::span(kVertices)));
-    device.updateBuffer(out.indices.handle(), 0, std::as_bytes(std::span(kIndices)));
-
-    const std::string vert_path = std::string("shaders/cube.vert.") + variant + ".spv";
-    const std::string frag_path = std::string("shaders/cube.frag.") + variant + ".spv";
-    const auto vert_code = mc::readFileBytes(mc::assetPath(vert_path));
-    const auto frag_code = mc::readFileBytes(mc::assetPath(frag_path));
-    if (!vert_code || !frag_code) {
-        return false;
-    }
-    const mc::ShaderRef vert_shader = device.createShader(mc::ShaderDesc{
-        .stage = mc::ShaderStage::Vertex,
-        .language = mc::ShaderLanguage::SpirV,
-        .entry_point = "main",
-        .bytecode = *vert_code,
-        .debug_name = "cube.vert",
-    });
-    const mc::ShaderRef frag_shader = device.createShader(mc::ShaderDesc{
-        .stage = mc::ShaderStage::Fragment,
-        .language = mc::ShaderLanguage::SpirV,
-        .entry_point = "main",
-        .bytecode = *frag_code,
-        .debug_name = "cube.frag",
-    });
-    if (!vert_shader || !frag_shader) {
-        return false;
-    }
-    out.pipeline = device.createPipeline(mc::PipelineDesc{
-        .vertex_shader = vert_shader.handle(),
-        .fragment_shader = frag_shader.handle(),
-        .vertex_layout = layout,
-        .state = mc::GraphicsPipelineState{},
-        .color_format = mc::TextureFormat::RGBA8_UNorm,
-        // 深度格式必须和离屏深度贴图一致，否则管线会被拒绝。
-        .depth_format = mc::TextureFormat::D32_SFloat,
-        .push_constant_size = sizeof(out.mvp[0]),
-        .debug_name = "cube",
-    });
-    if (!out.pipeline) {
-        return false;
-    }
-
-    // 相机朝向是 -Z（GL 约定），所以要把立方体推到 -Z 方向，
-    // 写成 +Z 等于把它放到相机背后——画得再对也看不见。
-    const std::array<float, 16> view = makeTranslate(0.0f, 0.0f, -6.0f);
-    const std::array<float, 16> projection = mc::makePerspective(0.9f, 1.0f, 0.1f, 50.0f, device.backend());
-    for (int i = 0; i < 3; ++i) {
-        const float offset = (static_cast<float>(i) - 1.0f) * 0.75f;
-        const std::array<float, 16> model = multiply(
-            makeTranslate(offset, offset * 0.4f, 0.0f),
-            multiply(makeRotateY(0.6f * static_cast<float>(i)), makeRotateX(0.4f * static_cast<float>(i) + 0.3f)));
-        out.mvp[static_cast<std::size_t>(i)] = multiply(projection, multiply(view, model));
-    }
-
-    (void)atlas;
-    out.ready = true;
-    return true;
-}
-
+// -----------------------------------------------------------------------------
+//  用例 5：离屏渲染
+// -----------------------------------------------------------------------------
 struct OffscreenResources {
     mc::TextureRef color;
     // 深度目标不是可选项：GL 的默认 framebuffer 没有深度附件，
     // 所以"往窗口直接画 3D"在 GL 上等于关掉遮挡关系。
-    // 走离屏就有了一块自己的深度，两个后端的行为才一致。
     mc::TextureRef depth;
     bool ready = false;
 };
@@ -541,7 +436,6 @@ bool buildOffscreen(mc::IDevice& device, OffscreenResources& out) {
         .array_layers = 1,
         .mip_levels = 1,
         .format = mc::TextureFormat::D32_SFloat,
-        // 只当深度目标用：不采样、不当颜色附件，用途写清楚才能让后端挑对内部格式。
         .usage = mc::TextureUsage::DepthTarget,
         .sampler = mc::SamplerDesc{.min_filter = mc::Filter::Nearest, .mag_filter = mc::Filter::Nearest},
         .debug_name = "offscreen-depth",
@@ -549,13 +443,342 @@ bool buildOffscreen(mc::IDevice& device, OffscreenResources& out) {
     if (!out.depth) {
         return false;
     }
+
     out.ready = true;
     return true;
 }
 
-int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业务代码；不带则用 OpenGL。
-    const bool use_vulkan = (argc > 1 && std::strcmp(argv[1], "--vulkan") == 0);
+// -----------------------------------------------------------------------------
+//  用例 6：3D 立方体
+//
+//  三个不同姿态，靠深度附件产生遮挡关系。
+// -----------------------------------------------------------------------------
+struct CubeResources {
+    mc::BufferRef vertices;
+    mc::BufferRef indices;
+    mc::PipelineRef pipeline;
+    std::array<mc::Mat4, 3> mvp{};  // 每个实例一个 MVP，直接当 push constant
+    bool ready = false;
+};
+
+bool buildCube(mc::IDevice& device, mc::Backend backend, const mc::VertexLayout& layout,
+               CubeResources& out) {
+    // 24 个顶点（每面 4 个），每个顶点 8 个 float：位置 3 + UV 2 + 法线 3。
+    // 面与面之间不共享顶点，因为法线不同——共享会让光照糊成一片。
+    struct Vertex {
+        float position[3];
+        float uv[2];
+        float normal[3];
+    };
+
+    constexpr float kHalf = 0.6F;
+    constexpr Vertex kVertices[24] = {
+        // +Z
+        {.position = {-kHalf, -kHalf, kHalf}, .uv = {0, 0}, .normal = {0, 0, 1}},
+        {.position = {kHalf, -kHalf, kHalf}, .uv = {1, 0}, .normal = {0, 0, 1}},
+        {.position = {kHalf, kHalf, kHalf}, .uv = {1, 1}, .normal = {0, 0, 1}},
+        {.position = {-kHalf, kHalf, kHalf}, .uv = {0, 1}, .normal = {0, 0, 1}},
+        // -Z
+        {.position = {kHalf, -kHalf, -kHalf}, .uv = {0, 0}, .normal = {0, 0, -1}},
+        {.position = {-kHalf, -kHalf, -kHalf}, .uv = {1, 0}, .normal = {0, 0, -1}},
+        {.position = {-kHalf, kHalf, -kHalf}, .uv = {1, 1}, .normal = {0, 0, -1}},
+        {.position = {kHalf, kHalf, -kHalf}, .uv = {0, 1}, .normal = {0, 0, -1}},
+        // +X
+        {.position = {kHalf, -kHalf, kHalf}, .uv = {0, 0}, .normal = {1, 0, 0}},
+        {.position = {kHalf, -kHalf, -kHalf}, .uv = {1, 0}, .normal = {1, 0, 0}},
+        {.position = {kHalf, kHalf, -kHalf}, .uv = {1, 1}, .normal = {1, 0, 0}},
+        {.position = {kHalf, kHalf, kHalf}, .uv = {0, 1}, .normal = {1, 0, 0}},
+        // -X
+        {.position = {-kHalf, -kHalf, -kHalf}, .uv = {0, 0}, .normal = {-1, 0, 0}},
+        {.position = {-kHalf, -kHalf, kHalf}, .uv = {1, 0}, .normal = {-1, 0, 0}},
+        {.position = {-kHalf, kHalf, kHalf}, .uv = {1, 1}, .normal = {-1, 0, 0}},
+        {.position = {-kHalf, kHalf, -kHalf}, .uv = {0, 1}, .normal = {-1, 0, 0}},
+        // +Y
+        {.position = {-kHalf, kHalf, kHalf}, .uv = {0, 0}, .normal = {0, 1, 0}},
+        {.position = {kHalf, kHalf, kHalf}, .uv = {1, 0}, .normal = {0, 1, 0}},
+        {.position = {kHalf, kHalf, -kHalf}, .uv = {1, 1}, .normal = {0, 1, 0}},
+        {.position = {-kHalf, kHalf, -kHalf}, .uv = {0, 1}, .normal = {0, 1, 0}},
+        // -Y
+        {.position = {-kHalf, -kHalf, -kHalf}, .uv = {0, 0}, .normal = {0, -1, 0}},
+        {.position = {kHalf, -kHalf, -kHalf}, .uv = {1, 0}, .normal = {0, -1, 0}},
+        {.position = {kHalf, -kHalf, kHalf}, .uv = {1, 1}, .normal = {0, -1, 0}},
+        {.position = {-kHalf, -kHalf, kHalf}, .uv = {0, 1}, .normal = {0, -1, 0}},
+    };
+    constexpr std::uint16_t kIndices[36] = {
+        0,  1,  2,  0,  2,  3,  4,  5,  6,  4,  6,  7,  8,  9,  10, 8,  10, 11,
+        12, 13, 14, 12, 14, 15, 16, 17, 18, 16, 18, 19, 20, 21, 22, 20, 22, 23,
+    };
+
+    out.vertices = device.createBuffer(
+        mc::BufferDesc{.size = sizeof(kVertices), .usage = mc::BufferUsage::Vertex, .debug_name = "cube-vertices"});
+    out.indices = device.createBuffer(
+        mc::BufferDesc{.size = sizeof(kIndices), .usage = mc::BufferUsage::Index, .debug_name = "cube-indices"});
+    if (!out.vertices || !out.indices) {
+        return false;
+    }
+    device.updateBuffer(out.vertices.handle(), 0, std::as_bytes(std::span(kVertices)));
+    device.updateBuffer(out.indices.handle(), 0, std::as_bytes(std::span(kIndices)));
+
+    const mc::ShaderRef vertex_shader = mc::loadShader(device, backend, "cube", mc::ShaderStage::Vertex);
+    const mc::ShaderRef fragment_shader = mc::loadShader(device, backend, "cube", mc::ShaderStage::Fragment);
+    if (!vertex_shader || !fragment_shader) {
+        return false;
+    }
+
+    out.pipeline = device.createPipeline(mc::PipelineDesc{
+        .vertex_shader = vertex_shader.handle(),
+        .fragment_shader = fragment_shader.handle(),
+        .vertex_layout = layout,
+        .state = mc::GraphicsPipelineState{},
+        .color_format = mc::TextureFormat::RGBA8_UNorm,
+        // 深度格式必须和离屏深度贴图一致，否则管线会被拒绝。
+        .depth_format = mc::TextureFormat::D32_SFloat,
+        .push_constant_size = sizeof(out.mvp[0]),
+        .debug_name = "cube",
+    });
+    if (!out.pipeline) {
+        return false;
+    }
+
+    // 相机站在 +Z 看向原点；等价于把世界往 -Z 平移 6。用 lookAt 而不是手写平移：
+    // 视线方向一改，平移量就得跟着算，这里不用。
+    const mc::Mat4 view =
+        mc::lookAt(mc::Vec3{.x = 0.0F, .y = 0.0F, .z = 6.0F}, mc::Vec3{.x = 0.0F, .y = 0.0F, .z = 0.0F}, mc::Vec3{.x = 0.0F, .y = 1.0F, .z = 0.0F});
+    // 投影矩阵三个后端共用一份：深度 [0,1]、裁剪空间 Y 向下，不再需要传后端。
+    const mc::Mat4 projection = mc::makePerspective(0.9F, 1.0F, 0.1F, 50.0F);
+    for (std::size_t i = 0; i < out.mvp.size(); ++i) {
+        const float offset = (static_cast<float>(i) - 1.0F) * 0.75F;
+        const auto angle = static_cast<float>(i);
+        const mc::Mat4 model = mc::translation(mc::Vec3{.x = offset, .y = offset * 0.4F, .z = 0.0F}) *
+                               mc::rotationY(0.6F * angle) *
+                               mc::rotationX((0.4F * angle) + 0.3F);
+        out.mvp[i] = projection * view * model;
+    }
+
+    out.ready = true;
+    return true;
+}
+
+// -----------------------------------------------------------------------------
+//  用例 9：计算着色器写 SSBO，再同步读回校验
+//
+//  这是唯一一个"不用眼睛看"的用例：结果靠 CPU 比对数值，两个后端必须都得到
+//  expected[i] == i * 2 + 7。它同时验证三件事：
+//    1. ShaderStage::Compute 的着色器能创建、能连成计算管线；
+//    2. bindStorageBuffer 的 set/binding 编号在两个后端映射到同一处；
+//    3. 写完之后不靠"碰巧"也能读到——中间那道 memoryBarrier 是必须的。
+// -----------------------------------------------------------------------------
+constexpr std::uint32_t kComputeCount = 256;     // 元素个数
+constexpr std::uint32_t kComputeLocalSize = 64;  // 与 fill.comp 的 local_size_x 一致
+
+struct ComputeResources {
+    mc::BufferRef data;
+    mc::ShaderRef shader;
+    mc::ComputePipelineRef pipeline;
+    bool ready = false;
+};
+
+bool buildCompute(mc::IDevice& device, mc::Backend backend, ComputeResources& out) {
+    // 输入就是下标本身：values[i] = i，着色器会把它变成 i * 2 + 7。
+    std::vector<std::uint32_t> initial(kComputeCount);
+    for (std::uint32_t i = 0; i < kComputeCount; ++i) {
+        initial[i] = i;
+    }
+
+    out.data = device.createBuffer(mc::BufferDesc{
+        .size = static_cast<std::uint64_t>(kComputeCount) * sizeof(std::uint32_t),
+        // Storage：着色器可读写；Readback 是给 readBuffer 用的语义标记。
+        .usage = mc::BufferUsage::Storage | mc::BufferUsage::Readback,
+        .dynamic = false,
+        .debug_name = "compute-data",
+    });
+    if (!out.data) {
+        std::println(stderr, "createBuffer(storage) failed");
+        return false;
+    }
+    device.updateBuffer(out.data.handle(), 0, std::as_bytes(std::span<const std::uint32_t>(initial)));
+
+    out.shader = mc::loadShader(device, backend, "fill", mc::ShaderStage::Compute);
+    if (!out.shader) {
+        return false;
+    }
+
+    out.pipeline = device.createComputePipeline(mc::ComputePipelineDesc{
+        .shader = out.shader.handle(),
+        .push_constant_size = 0,
+        .debug_name = "fill",
+    });
+    if (!out.pipeline) {
+        std::println(stderr, "createComputePipeline failed");
+        return false;
+    }
+
+    out.ready = true;
+    return true;
+}
+
+// -----------------------------------------------------------------------------
+//  用例 0：数学（不需要设备）
+//
+//  这一条存在的理由很实际：矩阵约定（列主序、手性、深度映射）错了，画面不会崩，
+//  只会"看起来怪怪的"——立方体跑出屏幕、远近裁剪面反了。用几个能一眼算出来的
+//  恒等式把它钉住，比对着截图猜快得多。
+// -----------------------------------------------------------------------------
+bool checkMath() {
+    const auto near_eq = [](float a, float b, float eps = 1e-4F) { return std::fabs(a - b) <= eps; };
+
+    // 平移：作用在点上要变，作用在方向上不变（w=0）
+    const mc::Mat4 translate = mc::translation(mc::Vec3{.x = 1.0F, .y = 2.0F, .z = 3.0F});
+    const mc::Vec3 moved = mc::transformPoint(translate, mc::Vec3{.x = 0.5F, .y = 0.5F, .z = 0.5F});
+    const mc::Vec3 direction = mc::transformDirection(translate, mc::Vec3{.x = 0.0F, .y = 0.0F, .z = 1.0F});
+    if (!near_eq(moved.x, 1.5F) || !near_eq(moved.y, 2.5F) || !near_eq(moved.z, 3.5F)) {
+        return false;
+    }
+    if (!near_eq(direction.x, 0.0F) || !near_eq(direction.z, 1.0F)) {
+        return false;
+    }
+
+    // 右手系绕 Y 轴 90°：(1,0,0) → (0,0,-1)
+    const mc::Vec3 rotated =
+        mc::transformDirection(mc::rotationY(mc::radians(90.0F)), mc::Vec3{.x = 1.0F, .y = 0.0F, .z = 0.0F});
+    if (!near_eq(rotated.x, 0.0F) || !near_eq(rotated.z, -1.0F)) {
+        return false;
+    }
+
+    // 逆矩阵：M * M⁻¹ 必须是单位矩阵
+    const mc::Mat4 composed = mc::translation(mc::Vec3{.x = 3.0F, .y = -2.0F, .z = 5.0F}) * mc::rotationY(0.7F) *
+                              mc::rotationX(-0.3F) * mc::scaling(mc::Vec3{.x = 2.0F, .y = 0.5F, .z = 1.5F});
+    const mc::Mat4 identity = composed * mc::inverse(composed);
+    for (std::size_t i = 0; i < 16; ++i) {
+        const float expect = (i % 5 == 0) ? 1.0F : 0.0F;
+        if (!near_eq(identity.v[i], expect, 1e-3F)) {
+            return false;
+        }
+    }
+
+    // 投影：近裁剪面落在后端各自的近端，远裁剪面都落在 1
+    for (const mc::ClipDepth clip : {mc::ClipDepth::NegativeOneToOne, mc::ClipDepth::ZeroToOne}) {
+        const float near_plane = 0.1F;
+        const float far_plane = 100.0F;
+        const mc::Mat4 projection =
+            mc::perspective(0.9F, 1.0F, near_plane, far_plane, clip);
+        const float z_near = mc::transformPoint(projection, mc::Vec3{.x = 0.0F, .y = 0.0F, .z = -near_plane}).z;
+        const float z_far = mc::transformPoint(projection, mc::Vec3{.x = 0.0F, .y = 0.0F, .z = -far_plane}).z;
+        const float expect_near = clip == mc::ClipDepth::ZeroToOne ? 0.0F : -1.0F;
+        if (!near_eq(z_near, expect_near, 1e-3F) || !near_eq(z_far, 1.0F, 1e-3F)) {
+            return false;
+        }
+    }
+
+    // 观察矩阵：相机在 +Z 看原点，等价于把世界往 -Z 平移 6
+    const mc::Mat4 view =
+        mc::lookAt(mc::Vec3{.x = 0.0F, .y = 0.0F, .z = 6.0F}, mc::Vec3{.x = 0.0F, .y = 0.0F, .z = 0.0F}, mc::Vec3{.x = 0.0F, .y = 1.0F, .z = 0.0F});
+    return near_eq(view.v[14], -6.0F, 1e-5F) && near_eq(view.v[0], 1.0F, 1e-5F);
+}
+
+}  // namespace
+
+#if defined(MC_ENABLE_NET)
+// ============================================================
+// 用例 ⑪：传输层回环（默认不跑，`--net` 才跑）
+// 绑 127.0.0.1，不碰外网；万一端口被占就打印 SKIPPED 而不是失败。
+// ============================================================
+bool runNetLoopback() {
+    constexpr std::uint16_t kPort = 47811;
+    constexpr std::chrono::milliseconds kWait{2000};
+
+    auto listener = mc::NetListener::open("127.0.0.1", kPort);
+    if (!listener) {
+        std::println("net    : SKIPPED (listen failed: {})", listener.error().message);
+        return false;
+    }
+
+    auto client = mc::NetChannel::connect("127.0.0.1", kPort, kWait);
+    if (!client) {
+        std::println("net    : SKIPPED (connect failed: {})", client.error().message);
+        return false;
+    }
+
+    mc::NetChannel server_side;
+    if (listener->accept(server_side, kWait) != mc::NetPoll::Message) {
+        std::println("net    : SKIPPED (accept timed out)");
+        return false;
+    }
+
+    const std::string text = "hello, mycraft";
+    std::vector<std::byte> payload(text.size());
+    std::memcpy(payload.data(), text.data(), text.size());
+
+    if (!client->send(payload)) {
+        std::println("net    : FAILED (send: {})", "client");
+        return false;
+    }
+
+    std::vector<std::byte> received;
+    if (server_side.receive(received, kWait) != mc::NetPoll::Message) {
+        std::println("net    : FAILED (server received nothing)");
+        return false;
+    }
+    if (received != payload) {
+        std::println("net    : FAILED (payload mismatch, {} bytes)", received.size());
+        return false;
+    }
+
+    // 回程：服务端发、客户端收，顺便证明两个方向都能用。
+    if (!server_side.send(received)) {
+        std::println("net    : FAILED (send: {})", "server");
+        return false;
+    }
+    std::vector<std::byte> echoed;
+    if (client->receive(echoed, kWait) != mc::NetPoll::Message || echoed != payload) {
+        std::println("net    : FAILED (echo mismatch)");
+        return false;
+    }
+
+    // 超限的消息必须在本地就被拒绝，而不是写出去。
+    std::vector<std::byte> oversized(mc::kNetMaxMessageBytes + 1);
+    if (client->send(oversized)) {
+        std::println("net    : FAILED (oversized message was accepted)");
+        return false;
+    }
+
+    std::println("net    : ok ({} bytes echoed both ways)", payload.size());
+    return true;
+}
+#endif
+
+int main(int argc, char* argv[]) {
+    // 参数按"任意顺序、任意组合"解析：`--headless --vulkan` 与 `--vulkan --headless` 等价。
+    bool use_vulkan = false;
+    bool headless = false;
+    bool net_test = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--vulkan") == 0) {
+            use_vulkan = true;
+        } else if (std::strcmp(argv[i], "--net") == 0) {
+            net_test = true;
+        } else if (std::strcmp(argv[i], "--headless") == 0) {
+            headless = true;
+        }
+    }
     const mc::Backend backend = use_vulkan ? mc::Backend::Vulkan : mc::Backend::OpenGL;
+
+#if defined(MC_ENABLE_NET)
+    // 网络用例不需要窗口，所以放在 init 之前；只有显式 --net 才跑，避免开发时弹防火墙。
+    if (net_test) {
+        const bool net_ok = runNetLoopback();
+        if (!net_ok) {
+            return 1;
+        }
+    }
+#endif
+
+    // 数学用例不需要设备，放最前面：它挂了，后面所有坐标相关的结论都不可信。
+    const bool math_ok = checkMath();
+    std::println("math   : {}", math_ok ? "ok" : "FAILED");
+    if (!math_ok) {
+        return 1;
+    }
 
     // ---- 1. 日志 → 引擎初始化 ------------------------------------------------
     // init 不会替你挂 sink（隐式行为一律不做），所以先挂一个控制台 sink。
@@ -564,9 +787,8 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
     mc::Config config;
     config.app_name = "mc-smoke";
     config.features = mc::Feature::Video;  // 这一版只用窗口，不要音频/网络
-
     if (mc::Status status = mc::init(config); !status) {
-        std::fprintf(stderr, "mc::init failed: %s\n", status.error().message.c_str());
+        std::println(stderr, "mc::init failed: {}", status.error().message);
         return 1;
     }
 
@@ -584,30 +806,28 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
             .graphics_api = use_vulkan ? mc::WindowDesc::GraphicsApi::Auto : mc::WindowDesc::GraphicsApi::OpenGL,
         }};
         if (!window.valid()) {
-            std::fprintf(stderr, "window creation failed\n");
+            std::println(stderr, "window creation failed");
             mc::shutdown();
             return 1;
         }
 
         // 隐式行为：createDevice(OpenGL) 会在 window 上创建 GL 上下文并 MakeCurrent。
         // 之后所有设备调用、以及所有 Ref 的析构，都必须在这个线程里发生。
-        // 前提是窗口用 GraphicsApi::OpenGL 创建——否则这里拿不到上下文。
         auto device_result = mc::createDevice(backend, mc::DeviceDesc{.window = &window});
         if (!device_result) {
-            std::fprintf(stderr, "createDevice failed: %s\n", device_result.error().message.c_str());
+            std::println(stderr, "createDevice failed: {}", device_result.error().message);
             mc::shutdown();
             return 1;
         }
-        std::shared_ptr<mc::IDevice> device = std::move(*device_result);
+        std::shared_ptr<mc::IDevice> const device = std::move(*device_result);
 
-        // ImGui：平台层（事件 + NewFrame）与渲染后端（draw data -> packet）是两层，
-        // 这里先起平台层，再让渲染后端接管它的输出。
-        (void)mc::imgui::init(window, mc::imgui::Config{.font_size = 15.0f});
+        // ImGui：平台层（事件 + NewFrame）与渲染后端（draw data -> packet）是两层。
+        (void)mc::imgui::init(window, mc::imgui::Config{.font_size = 15.0F});
         mc::ImGuiRenderer ui_renderer;
         const bool ui_ready = ui_renderer.initialize(*device, backend);
-        std::printf("ui    : %s\n", ui_ready ? "ok" : "SKIPPED (see errors above)");
+        std::println("ui    : {}", ui_ready ? "ok" : "SKIPPED (see errors above)");
 
-        // ---- 用例 ⑦：真实 PNG -> 数组贴图 ----
+        // ---- 用例 ⑦：真实 PNG → 数组贴图 ------------------------------------
         // 这一步验证的是"资产管线"本身：解码、尺寸一致性检查、逐层上传、mip 链生成。
         // 任何一张图坏掉都不会让程序崩，只会让这个用例显示 SKIPPED 并在日志里点名。
         mc::TextureRef atlas{};
@@ -615,7 +835,7 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
         {
             const auto files = mc::listFiles(mc::assetPath("textures/block"), ".png");
             if (!files.has_value()) {
-                std::printf("atlas : SKIPPED (textures/block: %s)\n", mc::errorText(files.error()));
+                std::println("atlas : SKIPPED ({})", mc::errorText(files.error()));
             } else {
                 std::vector<mc::Image> images;
                 std::size_t skipped = 0;
@@ -623,7 +843,7 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
                 for (const std::string& file : *files) {
                     auto image = mc::loadImage(file);
                     if (!image.has_value()) {
-                        std::printf("atlas : SKIPPED (%s)\n", mc::errorText(image.error()));
+                        std::println("atlas : SKIPPED ({})", mc::errorText(image.error()));
                         images.clear();
                         break;
                     }
@@ -645,47 +865,43 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
                     sampler.mipmap_filter = mc::Filter::Nearest;
                     auto created = mc::createTextureArray(*device, images, 4, sampler);
                     if (!created.has_value()) {
-                        std::printf("atlas : SKIPPED (%s)\n", mc::errorText(created.error()));
+                        std::println("atlas : SKIPPED ({})", mc::errorText(created.error()));
                     } else {
                         atlas = std::move(*created);
                         atlas_layers = images.size();
-                        std::printf("atlas : ok (%zu layers, %ux%u, 4 mips, %zu skipped)\n",
-                                    atlas_layers, images.front().width, images.front().height,
-                                    skipped);
+                        std::println("atlas : ok ({} layers, {}x{}, 4 mips, {} skipped)", atlas_layers,
+                                     images.front().width, images.front().height, skipped);
                     }
                 }
             }
         }
 
-        // ---- 用例 ⑧：动画贴图条 -> 帧数组 ----
-        // 动画贴图和静态图集是两张不同的数组贴图（约定 A）：
-        // 静态按"方块种类"分层，动画按"帧"分层。`water_still.png` 是 16x512 的竖条，
+        // ---- 用例 ⑧：动画贴图条 → 帧数组 ------------------------------------
+        // 动画贴图和静态图集是两张不同的数组贴图：
+        // 静态按"方块种类"分层，动画按"帧"分层。water_still.png 是 16x512 的竖条，
         // 32 帧首尾相接；切片放在调用方做，引擎只提供 createTextureArray。
         mc::TextureRef water_frames{};
         std::size_t water_frame_count = 0;
-        // 指向"每帧要改 push constant"的那个 packet，建帧时赋值。
-        mc::RenderPacket* animated_packets[2] = { nullptr, nullptr };
+        // 指向"每帧要改 push constant"的两个 packet，建帧时赋值。
+        mc::RenderPacket* animated_packets[2] = {nullptr, nullptr};
         {
             auto strip = mc::loadImage(mc::assetPath("textures/block/water_still.png"));
             if (!strip.has_value()) {
-                std::printf("water : SKIPPED (%s)\n", mc::errorText(strip.error()));
+                std::println("water : SKIPPED ({})", mc::errorText(strip.error()));
             } else if (strip->width == 0 || strip->height % strip->width != 0) {
-                std::printf("water : SKIPPED (strip %ux%u is not a stack of squares)\n",
-                            strip->width, strip->height);
+                std::println("water : SKIPPED (strip {}x{} is not a stack of squares)", strip->width,
+                             strip->height);
             } else {
                 const std::uint32_t frame_size = strip->width;
                 const std::size_t frames = strip->height / frame_size;
-                const std::size_t frame_bytes =
-                    static_cast<std::size_t>(frame_size) * frame_size * 4;
-
+                const std::size_t frame_bytes = static_cast<std::size_t>(frame_size) * frame_size * 4;
                 std::vector<mc::Image> sliced;
                 sliced.reserve(frames);
                 for (std::size_t i = 0; i < frames; ++i) {
                     mc::Image frame{};
                     frame.width = frame_size;
                     frame.height = frame_size;
-                    const auto begin = strip->rgba.begin() +
-                                       static_cast<std::ptrdiff_t>(i * frame_bytes);
+                    const auto begin = strip->rgba.begin() + static_cast<std::ptrdiff_t>(i * frame_bytes);
                     frame.rgba.assign(begin, begin + static_cast<std::ptrdiff_t>(frame_bytes));
                     sliced.push_back(std::move(frame));
                 }
@@ -695,39 +911,37 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
                 sampler.min_filter = mc::Filter::Nearest;
                 auto created = mc::createTextureArray(*device, sliced, 1, sampler);
                 if (!created.has_value()) {
-                    std::printf("water : SKIPPED (%s)\n", mc::errorText(created.error()));
+                    std::println("water : SKIPPED ({})", mc::errorText(created.error()));
                 } else {
                     water_frames = std::move(*created);
                     water_frame_count = frames;
-                    std::printf("water : ok (%zu frames, %ux%u)\n", water_frame_count,
-                                frame_size, frame_size);
+                    std::println("water : ok ({} frames, {}x{})", water_frame_count, frame_size, frame_size);
                 }
             }
         }
 
         const mc::DeviceInfo& info = device->info();
-        std::printf("device : %s\n", info.name.c_str());
-        std::printf("driver : %s\n", info.driver.c_str());
-        std::printf("api    : %u.%u (%s)\n", info.api_major, info.api_minor, info.shading_language.c_str());
+        std::println("device : {}", info.name);
+        std::println("driver : {}", info.driver);
+        std::println("api    : {}.{} ({})", info.api_major, info.api_minor, info.shading_language);
 
+        // ---- 3. 资源 ---------------------------------------------------------
         QuadResources quad;
-        const char* variant = use_vulkan ? "vk" : "gl";
-        const bool quad_ready = buildQuad(*device, variant, quad);
-        std::printf("quad   : %s\n", quad_ready ? "ok" : "SKIPPED (see errors above)");
+        const bool quad_ready = buildQuad(*device, backend, quad);
+        std::println("quad   : {}", quad_ready ? "ok" : "SKIPPED (see errors above)");
 
         InstanceResources inst;
-        const bool inst_ready = quad_ready && buildInstances(*device, variant, quad, inst);
-        std::printf("inst   : %s\n", inst_ready ? "ok" : "SKIPPED (see errors above)");
+        const bool inst_ready = quad_ready && buildInstances(*device, backend, quad, inst);
+        std::println("inst   : {}", inst_ready ? "ok" : "SKIPPED (see errors above)");
 
         IndirectResources indirect;
         const bool indirect_ready = inst_ready && buildIndirect(*device, indirect);
-        std::printf("indirect: %s\n", indirect_ready ? "ok" : "SKIPPED (see errors above)");
+        std::println("indirect: {}", indirect_ready ? "ok" : "SKIPPED (see errors above)");
 
         OffscreenResources offscreen;
         const bool rtt_ready = inst_ready && buildOffscreen(*device, offscreen);
-        std::printf("rtt    : %s\n", rtt_ready ? "ok" : "SKIPPED (see errors above)");
+        std::println("rtt    : {}", rtt_ready ? "ok" : "SKIPPED (see errors above)");
 
-        CubeResources cube;
         // 立方体自己的顶点布局：位置 3 + UV 2 + 法线 3 = 32 字节。
         // 不能复用 quad 的布局——GL 的反射校验会拒绝"着色器要用但布局里没有"的属性。
         const mc::VertexLayout cube_layout{
@@ -739,14 +953,30 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
                 },
             .stride = 32,
         };
-        const bool cube_ready = rtt_ready && buildCube(*device, variant, quad.texture, cube_layout, cube);
-        std::printf("cube   : %s\n", cube_ready ? "ok" : "SKIPPED (see errors above)");
+        CubeResources cube;
+        const bool cube_ready = rtt_ready && buildCube(*device, backend, cube_layout, cube);
+        std::println("cube   : {}", cube_ready ? "ok" : "SKIPPED (see errors above)");
 
-        // 场景层的真实用法：一帧两个 pass —— 先离屏画一遍，再回窗口画三趟。
+        CullResources cull;
+        const bool cull_ready = quad_ready && buildCull(*device, cull);
+        if (!cull_ready) {
+            std::println("cull   : SKIPPED (see errors above)");
+        }
+
+        ComputeResources compute;
+        const bool compute_ready = buildCompute(*device, backend, compute);
+        if (!compute_ready) {
+            std::println("compute: SKIPPED (see errors above)");
+        }
+
+        // 0 = 还没派发，1 = 已派发待读回，2 = 已读回并校验
+        std::uint32_t compute_stage = 0;
+
+        // ---- 4. 场景：一帧三个 pass ------------------------------------------
+        // 场景层的真实用法：先离屏画一遍，再回窗口画三趟，最后叠 UI。
         // packet 是值类型，资源建好后填一次，循环里每帧复用同一个 frame。
-        // 实例化与间接绘制共用的整体色调；间接绘制另用冷色调，好区分它重画过哪两个实例。
-        constexpr float kTint[4] = {1.0f, 0.85f, 0.70f, 1.0f};
-        constexpr float kTintIndirect[4] = {0.45f, 0.75f, 1.0f, 1.0f};
+        constexpr float kTint[4] = {1.0F, 0.85F, 0.70F, 1.0F};
+        constexpr float kTintIndirect[4] = {0.45F, 0.75F, 1.0F, 1.0F};
 
         mc::SceneFrame scene_frame;
         if (inst_ready) {
@@ -757,9 +987,7 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
             if (rtt_ready && cube_ready) {
                 mc::RenderPass& rtt_pass =
                     scene_frame.addPass("rtt", offscreen.color.handle(), offscreen.depth.handle());
-                rtt_pass.setClearColor(0.05f, 0.05f, 0.08f, 1.0f);
-
-                // 三个不同姿态的立方体：每个 packet 自带一份 MVP，互不共享。
+                rtt_pass.setClearColor(0.05F, 0.05F, 0.08F, 1.0F);
                 for (std::size_t i = 0; i < cube.mvp.size(); ++i) {
                     mc::RenderPacket& packet = rtt_pass.append();
                     packet.pipeline = cube.pipeline.handle();
@@ -768,17 +996,16 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
                     packet.index_count = 36;
                     packet.wide_indices = false;  // 小网格用 16 位索引，不让引擎猜
                     packet.texture_count = 1;
-                    packet.textures[0] = atlas.valid() ? atlas.handle() : quad.texture.handle();
+                    packet.textures[0] = quad.texture.handle();
                     packet.push_size = sizeof(cube.mvp[i]);
                     std::memcpy(packet.push_constants, cube.mvp[i].data(), sizeof(cube.mvp[i]));
-                    packet.depth = 1.0f - static_cast<float>(i) * 0.1f;  // 透明排序用的键，此 pass 无影响
                 }
             }
 
             // pass 2：窗口。不传目标 = 画到后备缓冲。
             // 注意：这里之后不能再持有 rtt_pass 的引用——addPass 可能让容器的存储搬家。
             mc::RenderPass& world = scene_frame.addPass("world");
-            world.setClearColor(0.10f, 0.34f, 0.36f, 1.0f);
+            world.setClearColor(0.10F, 0.34F, 0.36F, 1.0F);
 
             mc::RenderPacket& quad_packet = world.append();
             quad_packet.pipeline = quad.pipeline.handle();
@@ -796,7 +1023,7 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
             animated_packets[0] = &quad_packet;
 
             // 紧跟着的第二个包：状态完全相同、索引段正好接在上一段后面。
-            // 场景层会把它们合成一次 draw（索引 0..2 与 3..5 -> 一次 6 个索引）。
+            // 场景层会把它们合成一次 draw（索引 0..2 与 3..5 → 一次 6 个索引）。
             mc::RenderPacket& quad_tail = world.append();
             quad_tail.pipeline = quad.pipeline.handle();
             quad_tail.vertex_buffer = quad.vertices.handle();
@@ -809,7 +1036,6 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
             quad_tail.push_size = sizeof(float);
             animated_packets[1] = &quad_tail;
 
-            // 与上一包同管线，排序后应当紧邻（这就是"合批"的最小证据）。
             mc::RenderPacket& inst_packet = world.append();
             inst_packet.pipeline = inst.pipeline.handle();
             inst_packet.vertex_buffer = quad.vertices.handle();
@@ -824,7 +1050,7 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
             std::memcpy(inst_packet.push_constants, kTint, sizeof(kTint));
 
             if (indirect_ready) {
-                mc::RenderPacket& indirect_packet = scene_frame.passAt(scene_frame.passCount() - 1).append();
+                mc::RenderPacket& indirect_packet = world.append();
                 indirect_packet.pipeline = inst.pipeline.handle();
                 indirect_packet.vertex_buffer = quad.vertices.handle();
                 indirect_packet.instance_buffer = inst.instances.handle();
@@ -842,6 +1068,48 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
             }
         }
 
+        // ---- 用例 10 的两张场景帧：包完全相同，只差 push constant 是否彼此相同 ----
+        mc::SceneFrame cull_split_frame;
+        mc::SceneFrame cull_merge_frame;
+        if (cull_ready) {
+            constexpr float kInsideMin[3] = {-0.5F, -0.5F, -0.5F};
+            constexpr float kInsideMax[3] = {0.5F, 0.5F, 0.5F};
+            constexpr float kOutsideMin[3] = {3.0F, 3.0F, 3.0F};
+            constexpr float kOutsideMax[3] = {4.0F, 4.0F, 4.0F};
+
+            const auto addCullPackets = [&](mc::SceneFrame& frame, bool distinct_push) {
+                frame.begin();
+                mc::RenderPass& pass = frame.addPass("cull", cull.color.handle(), cull.depth.handle());
+                pass.setClearColor(0.0F, 0.0F, 0.0F, 1.0F);
+                for (std::size_t i = 0; i < 4; ++i) {
+                    mc::RenderPacket& packet = pass.append();
+                    packet.pipeline = quad.pipeline.handle();
+                    packet.vertex_buffer = quad.vertices.handle();
+                    packet.index_buffer = cull.indices.handle();
+                    packet.index_count = 6;
+                    packet.first_index = i * 6;
+                    packet.wide_indices = false;
+                    packet.texture_count = 1;
+                    packet.textures[0] = quad.texture.handle();
+                    packet.push_size = sizeof(float) * 4;
+                    // split 帧靠 push 各不相同来阻止合并；merge 帧四个包完全相同。
+                    const float layer = distinct_push ? static_cast<float>(i) : 0.0F;
+                    std::memcpy(packet.push_constants, &layer, sizeof(layer));
+                    packet.has_bounds = true;
+                    // 包围盒按"里、外、里、外"交替：这样夹在两个可见包中间的那个
+                    // 不可见包，正是检验"合并是否会越过被剔除的包"的探针。
+                    const bool inside = (i % 2) == 0;
+                    for (int axis = 0; axis < 3; ++axis) {
+                        packet.bounds_min[axis] = inside ? kInsideMin[axis] : kOutsideMin[axis];
+                        packet.bounds_max[axis] = inside ? kInsideMax[axis] : kOutsideMax[axis];
+                    }
+                }
+            };
+            addCullPackets(cull_split_frame, true);
+            addCullPackets(cull_merge_frame, false);
+        }
+
+        // ---- 5. 帧循环 -------------------------------------------------------
         bool running = true;
         window.setEventHandler([&running](const mc::Event& event) {
             if (event.type == mc::Event::Type::Quit || event.type == mc::Event::Type::WindowClosed) {
@@ -853,10 +1121,13 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
         });
 
         mc::Clock clock;
-        float hue = 0.0f;
-        std::size_t water_clock = 0;
-
+        float hue = 0.0F;
+        std::size_t frame_index = 0;
         while (running) {
+            // headless 模式不靠人关窗口：跑够帧数（compute 要等第 3 帧派发、读回）就退出。
+            if (headless && frame_index >= 6) {
+                running = false;
+            }
             mc::pollEvents();  // 事件在回调里处理，这里不需要返回值
 
             // beginFrame 可能因为窗口最小化/交换链重建而返回 false，跳过这一帧即可。
@@ -864,23 +1135,70 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
                 continue;
             }
 
-            // 隐式行为：beginFrame() 已经调过 frameCommandBuffer().begin()，            // 并绑好默认 framebuffer、设好视口、关掉了 scissor。
+            // 隐式行为：beginFrame() 已经调过 frameCommandBuffer().begin()，
+            // 并绑好默认 framebuffer、设好视口、关掉了 scissor。
             mc::ICommandBuffer& commands = device->frameCommandBuffer();
 
-            // 整帧交给场景层：排序 → 逐 pass 设目标 → 清屏 → 绑管线/流/索引/贴图 → 下发。
-            // 上面三个 pass 的 packet 已经排好序，这里不再出现任何手写绑定。
+            // ---- 用例 10：剔除只看计数，不看画面 --------------------------------
+            if (cull_ready && frame_index == 0) {
+                // 恒等矩阵当 view-projection：视锥就是 NDC 的 [-1,1]^3，
+                // 这样"在视锥内"= 包围盒落在 [-0.5,0.5]，不必依赖相机。
+                const mc::Mat4 identity = mc::Mat4::identity();
+                const mc::Frustum frustum = mc::Frustum::fromViewProjection(identity.data());
+
+                cull_split_frame.record(commands);
+                const std::size_t split_all = cull_split_frame.lastDrawCount();
+                cull_split_frame.record(commands, &frustum);
+                const std::size_t split_visible = cull_split_frame.lastDrawCount();
+
+                cull_merge_frame.record(commands);
+                const std::size_t merge_all = cull_merge_frame.lastDrawCount();
+                cull_merge_frame.record(commands, &frustum);
+                const std::size_t merge_visible = cull_merge_frame.lastDrawCount();
+
+                const bool cull_ok = split_all == 4 && split_visible == 2 && merge_all == 1 &&
+                                     merge_visible == 2;
+                std::println("cull   : {} (split {} -> {}, merge {} -> {})",
+                             cull_ok ? "ok" : "FAILED", split_all, split_visible, merge_all,
+                             merge_visible);
+            }
+
             // ---- UI：ImGui 的 draw data 变成场景层的 "ui" pass ----
             // 注意顺序：UI 必须在 record() 之前追加，它是"最后叠加"的那一层。
             if (ui_ready) {
                 mc::imgui::newFrame();
-                ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_Once);
+                ImGui::SetNextWindowPos(ImVec2(12.0F, 12.0F), ImGuiCond_Once);
                 ImGui::Begin("mc engine ui");
-                ImGui::Text("backend : %s", backend == mc::Backend::Vulkan ? "Vulkan" : "OpenGL");
-                ImGui::Text("frame   : %u", ImGui::GetFrameCount());
+                ImGui::TextUnformatted(backend == mc::Backend::Vulkan ? "backend : Vulkan" : "backend : OpenGL");
+                ImGui::TextUnformatted((std::string("frame   : ") + std::to_string(ImGui::GetFrameCount())).c_str());
                 ImGui::Button("a button");
                 ImGui::End();
                 ui_renderer.addPass(scene_frame, static_cast<std::uint32_t>(window.width()),
                                     static_cast<std::uint32_t>(window.height()));
+            }
+
+            // ---- 用例 5 的预览：把离屏贴图贴到屏幕左侧一半的方块里 ----
+            // 这里走"带视口的 pass"而不是在 record() 之后手写命令：视口是命令流状态，
+            // 在场景层之外改它等于偷偷改了下一帧的初始状态，而且 Vulkan 下在渲染通道
+            // 之外发 draw 是非法操作。
+            if (rtt_ready) {
+                const float preview = static_cast<float>(device->frameHeight()) * 0.5F;
+                const float preview_y = static_cast<float>(device->frameHeight()) - preview;
+                mc::RenderPass& preview_pass = scene_frame.addPass("preview");
+                preview_pass.setViewport(0.0F, preview_y, preview, preview);
+
+                mc::RenderPacket& packet = preview_pass.append();
+                packet.pipeline = quad.pipeline.handle();
+                packet.vertex_buffer = quad.vertices.handle();
+                packet.index_buffer = quad.indices.handle();
+                packet.index_count = 6;
+                packet.texture_count = 1;
+                packet.textures[0] = offscreen.color.handle();
+                // 离屏贴图只有一层，必须显式把层号压到 0：push constant 是命令流状态，
+                // 不写就会沿用上一次（水面那 32 层的动画图集）留下的层号，采到黑。
+                const float preview_layer = 0.0F;
+                std::memcpy(packet.push_constants, &preview_layer, sizeof(preview_layer));
+                packet.push_size = sizeof(preview_layer);
             }
 
             if (inst_ready) {
@@ -900,54 +1218,57 @@ int main(int argc, char** argv) {  // --vulkan 用 Vulkan 后端跑同一段业�
 
                 // 动画层号：每 4 帧推进一格，循环 32 帧。push constant 只有 4 字节，
                 // 但足以证明"每帧改参数"这条链路（GL 走 UBO、Vulkan 走真 push constant）。
-                if (water_frames.valid()) {
-                    const float water_layer =
-                        static_cast<float>((water_clock / 4) % water_frame_count);
+                if (water_frames.valid() && water_frame_count > 0) {
+                    const auto water_layer = static_cast<float>((frame_index / 4) % water_frame_count);
                     for (mc::RenderPacket* animated : animated_packets) {
                         if (animated != nullptr) {
                             std::memcpy(animated->push_constants, &water_layer, sizeof(water_layer));
                         }
                     }
                 }
-                ++water_clock;
 
                 scene_frame.record(commands);
 
-            // 合成与剔除之后的真实 draw 数。相邻的 quad_packet / quad_tail 应该被合成一次，
-            // 所以这个数字比 packets 的总数小。
-            {
-                static std::size_t frame_index = 0;
+                // 合成与剔除之后的真实 draw 数。相邻的 quad_packet / quad_tail 应该被合成一次。
                 if (frame_index % 60 == 0) {
-                    std::printf("draws  : %zu\n", scene_frame.lastDrawCount());
+                    std::println("draws  : {}", scene_frame.lastDrawCount());
                 }
-                ++frame_index;
-            }
             }
 
-            if (rtt_ready) {
-                // 预览故意留在场景层之外：它要画在屏幕左下 1/4 的**视口**里，
-                // 而 RenderPass 不设视口（既定边界，等分屏/画中画真出现再加 setViewport）。
-                // 视口取正方形：离屏贴图是 256×256，若用 16:9 的矩形区域采样，
-                // 画面会被横向拉伸——比例必须由视口保持一致，而不是由贴图迁就窗口。
-                const float preview = static_cast<float>(device->frameHeight()) * 0.5f;
-                commands.setViewport(0.0f, 0.0f, preview, preview);
-                commands.bindPipeline(quad.pipeline.handle());
-                commands.bindVertexBuffer(quad.vertices.handle());
-                commands.bindIndexBuffer(quad.indices.handle(), /*wide_indices=*/false);
-                commands.bindTexture(offscreen.color.handle(), 0);
-                commands.drawIndexed(6);
-                commands.setViewport(0.0f, 0.0f, static_cast<float>(device->frameWidth()),
-                                     static_cast<float>(device->frameHeight()));
+            // ---- 用例 9：派发必须录在 end() 之前，读回等 endFrame 之后 ----
+            if (compute_ready && compute_stage == 0 && frame_index >= 2) {
+                commands.bindComputePipeline(compute.pipeline.handle());
+                commands.bindStorageBuffer(compute.data.handle(), 0);
+                commands.dispatch(kComputeCount / kComputeLocalSize);
+                commands.memoryBarrier(mc::MemoryBarrierKind::ComputeToGraphics);
+                compute_stage = 1;
             }
 
             commands.end();
             device->endFrame();
 
-            hue = std::fmod(hue + static_cast<float>(clock.tick()) * 0.15f, 1.0f);
+            if (compute_stage == 1) {
+                std::vector<std::uint32_t> result(kComputeCount, 0);
+                device->readBuffer(compute.data.handle(), 0,
+                                   std::as_writable_bytes(std::span<std::uint32_t>(result)));
+                std::size_t mismatched = 0;
+                for (std::uint32_t i = 0; i < kComputeCount; ++i) {
+                    if (result[i] != (i * 2U) + 7U) {
+                        ++mismatched;
+                    }
+                }
+                std::println("compute: {} ({} values, {} mismatched)", mismatched == 0 ? "ok" : "MISMATCH",
+                             kComputeCount, mismatched);
+                compute_stage = 2;
+            }
+
+            hue = std::fmod(hue + (static_cast<float>(clock.tick()) * 0.15F), 1.0F);
+            ++frame_index;
         }
 
         // 显式等 GPU 收尾，避免设备析构时还有在飞的绘制。
         device->waitIdle();
+
         // quad 与 device 都在这个作用域结束时按声明逆序销毁：资源 → 设备 → 窗口。
     }
 

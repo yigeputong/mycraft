@@ -1,23 +1,26 @@
-#include "MyCraft/rhi.hpp"
-
-#include <SDL3/SDL.h>
-#include <glad/glad.h>
-
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_video.h>
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <glad/glad.h>
+#include <memory>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
-#include "MyCraft/log.hpp"
+#include "MyCraft/core.hpp"
+#include "MyCraft/rhi.hpp"
 #include "MyCraft/window.hpp"
 #include "backend.hpp"
 
 namespace mc {
 namespace {
 
-Logger g_log{"rhi.gl"};
+constexpr Logger g_log{"rhi.gl"};
 
 template <typename HandleT, typename Slot>
 struct Pool {
@@ -26,8 +29,10 @@ struct Pool {
 
     Pool() { slots.emplace_back(); }
 
-    // 取右值：槽位里可能有 unique_ptr（命令缓冲），拷贝构造是删除的。
-    std::uint32_t alloc(Slot&& slot) {
+    // 按值收：槽位里可能有 unique_ptr（命令缓冲），拷贝构造是删除的，所以按值收之后
+    // 内部一律 std::move 进 slots。参数写成 Slot&& 会强迫每个调用点都写 std::move，
+    // 哪怕是 trivially-copyable 的槽位（那种 move 和 copy 没区别，tidy 会报没意义）。
+    std::uint32_t alloc(Slot slot) {
         std::uint32_t index = 0;
         if (!freeList.empty()) {
             index = freeList.back();
@@ -65,11 +70,18 @@ struct BufferSlot {
     GLenum target = GL_ARRAY_BUFFER;
     std::uint64_t size = 0;
     bool dynamic = false;
+    // 记下创建时的用途：bindStorageBuffer 要据此拒绝"不是 SSBO"的缓冲。
+    // 只看 GL target 分不出来——GL 的 buffer 目标只影响绑定习惯，不影响真实用途。
+    BufferUsage usage = BufferUsage::None;
 };
 
 struct TextureSlot {
     std::uint32_t generation = 0;
     GLuint id = 0;
+    // 采样器对象（GL_ARB_sampler_objects）。SPIR-V 里 Texture 和 Sampler 是两个资源，
+    // 只绑纹理不绑采样器的话，驱动得靠"纹理自带参数"这条隐式规则兜底，实测在
+    // 独立采样器下会采到黑。这里显式建一个、绑到同一个纹理单元上。
+    GLuint sampler = 0;
     TextureFormat format = TextureFormat::RGBA8_UNorm;
     std::uint32_t layers = 1;
     std::uint32_t mip_levels = 1;
@@ -96,6 +108,16 @@ struct PipelineSlot {
     VertexLayout instance_layout{};
 };
 
+// 计算管线没有 VAO、没有固定状态，只有 program 和 push constant 的落点。
+// 和图形 PipelineSlot 分开成两种池，是因为句柄类型本来就是两种——混在一起
+// 会让"把计算管线传给 bindPipeline"这种错误重新变成运行期才能发现的问题。
+struct ComputePipelineSlot {
+    std::uint32_t generation = 0;
+    GLuint program = 0;
+    GLuint push_ubo = 0;
+    std::uint32_t push_size = 0;
+};
+
 struct CommandBufferSlot {
     std::uint32_t generation = 0;
     // 用接口类型持有：GlCommandBuffer 在本文件后半段才定义，
@@ -112,6 +134,11 @@ struct CommandBufferSlot {
     }
     if (hasFlag(usage, BufferUsage::Indirect)) {
         return GL_DRAW_INDIRECT_BUFFER;
+    }
+    // SSBO 的真实绑定点由 glBindBufferRange 的 target 决定（见 bindStorageBuffer），
+    // 这里只需要给一个通用目标，创建与读回都按它来。
+    if (hasFlag(usage, BufferUsage::Storage)) {
+        return GL_ARRAY_BUFFER;
     }
     return GL_ARRAY_BUFFER;
 }
@@ -188,7 +215,12 @@ struct CommandBufferSlot {
 }
 
 [[nodiscard]] GLenum toGlStage(ShaderStage stage) noexcept {
-    return stage == ShaderStage::Vertex ? GL_VERTEX_SHADER : GL_FRAGMENT_SHADER;
+    switch (stage) {
+        case ShaderStage::Vertex: return GL_VERTEX_SHADER;
+        case ShaderStage::Fragment: return GL_FRAGMENT_SHADER;
+        case ShaderStage::Compute: return GL_COMPUTE_SHADER;
+    }
+    return GL_FRAGMENT_SHADER;
 }
 
 // Ref 的销毁函数是普通函数指针，成员函数要过一层 thunk。
@@ -196,12 +228,33 @@ void destroyBufferThunk(IDevice& device, BufferHandle handle) { device.destroyBu
 void destroyTextureThunk(IDevice& device, TextureHandle handle) { device.destroyTexture(handle); }
 void destroyShaderThunk(IDevice& device, ShaderHandle handle) { device.destroyShader(handle); }
 void destroyPipelineThunk(IDevice& device, PipelineHandle handle) { device.destroyPipeline(handle); }
+void destroyComputePipelineThunk(IDevice& device, ComputePipelineHandle handle) {
+    device.destroyComputePipeline(handle);
+}
 void destroyCommandBufferThunk(IDevice& device, CommandBufferHandle handle) {
     device.destroyCommandBuffer(handle);
 }
 
+// 环绕模式的枚举 -> GL 常量。写成函数是因为 S/T 两处一模一样，
+// 而嵌套三元在评审时最容易被读反。
+GLint glWrapMode(mc::WrapMode mode) noexcept {
+    switch (mode) {
+        case mc::WrapMode::Repeat:
+            return GL_REPEAT;
+        case mc::WrapMode::MirrorRepeat:
+            return GL_MIRRORED_REPEAT;
+        case mc::WrapMode::ClampToEdge:
+            break;
+    }
+    return GL_CLAMP_TO_EDGE;
+}
+
 }  // namespace
 
+// GlCommandBuffer 不能进匿名 namespace：它被 GlDevice 以引用接收，而 GlDevice
+// 在本文件后半段才定义——把类放进匿名 namespace 会让这里的 class GlDevice&
+// 变成另一个新类型的声明。外部链接无害（外部只通过 ICommandBuffer& 看到它）。
+// NOLINTNEXTLINE(misc-use-internal-linkage)
 class GlCommandBuffer final : public ICommandBuffer {
 public:
     explicit GlCommandBuffer(class GlDevice& device) : m_device(device) {}
@@ -216,6 +269,13 @@ public:
                          std::uint64_t offset) override;
     void bindUniformBuffer(BufferHandle buffer, std::uint32_t binding) override;
     void bindTexture(TextureHandle texture, std::uint32_t binding) override;
+
+    void bindStorageBuffer(BufferHandle buffer, std::uint32_t binding,
+                           std::uint64_t offset) override;
+    void bindComputePipeline(ComputePipelineHandle pipeline) override;
+    void dispatch(std::uint32_t group_count_x, std::uint32_t group_count_y,
+                  std::uint32_t group_count_z) override;
+    void memoryBarrier(MemoryBarrierKind kind) override;
 
     void pushConstants(std::span<const std::byte> data) override;
     void clearColorAndDepth(const float color[4], float depth) override;
@@ -237,8 +297,18 @@ public:
     void endRenderPass() override;
 
 private:
+    // 引用而不是指针：命令缓冲由设备创建、不能活得比设备久，引用把"绝不空"
+    // 写进类型里。代价是这个类不可赋值——命令缓冲本来也不需要。
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
     class GlDevice& m_device;
     PipelineHandle m_pipeline{};
+    // 当前计算管线：dispatch 时用它取 program。与 m_pipeline 分开记，
+    // 因为图形/计算可以在同一帧里交替绑定，互相不能覆盖对方的句柄。
+    ComputePipelineHandle m_compute_pipeline{};
+    // 最近一次 bind 的是不是计算管线。pushConstants 靠它决定写哪一块 UBO：
+    // 图形与计算的 push constant 在 GL 侧是两个不同的 UBO，写错那块不会报错，
+    // 只会在 draw/dispatch 时静默读到旧数据。
+    bool m_compute_pipeline_bound = false;
     // 索引格式随 bindIndexBuffer 记录：GL 的 draw 调用自己带类型，
     // 所以这里必须记住上一次绑定的是 16 位还是 32 位索引，
     // 否则 drawIndexed 只能猜——猜错就是整段索引读成乱码，屏幕上什么都没有。
@@ -251,12 +321,23 @@ private:
     std::uint64_t m_instance_offset = 0;
     // 是否处于离屏渲染里：endRenderPass 要据此把 FBO 与视口还原。
     bool m_in_render_pass = false;
+    // 当前渲染目标的高度。glScissor 的 y 原点**不随** glClipControl 变成左上角，
+    // 而引擎对外的约定是左上角，所以这里要记下目标高度，下发前换成左下角。
+    std::uint32_t m_target_height = 0;
 };
+
 
 class GlDevice final : public IDevice {
 public:
     explicit GlDevice(const DeviceDesc& desc);
     ~GlDevice() override;
+
+    // 设备独占一份 GL 上下文与全部 GL 对象池，复制或移动都只会得到两份指向
+    // 同一批对象的句柄表。它已经由 shared_ptr 管理，这里显式关闭。
+    GlDevice(const GlDevice&) = delete;
+    GlDevice& operator=(const GlDevice&) = delete;
+    GlDevice(GlDevice&&) = delete;
+    GlDevice& operator=(GlDevice&&) = delete;
 
     // 命令缓冲要应用管线状态、绑布局；这两件事只有设备知道怎么做，
     // 所以开给 GlCommandBuffer，而不是把实现细节暴露到公开接口。
@@ -275,6 +356,7 @@ public:
     TextureRef createTexture(const TextureDesc& desc) override;
     ShaderRef createShader(const ShaderDesc& desc) override;
     PipelineRef createPipeline(const PipelineDesc& desc) override;
+    ComputePipelineRef createComputePipeline(const ComputePipelineDesc& desc) override;
     CommandBufferRef createCommandBuffer() override;
     ICommandBuffer& commandBuffer(CommandBufferHandle handle) override;
 
@@ -282,12 +364,15 @@ public:
     void destroyTexture(TextureHandle handle) override;
     void destroyShader(ShaderHandle handle) override;
     void destroyPipeline(PipelineHandle handle) override;
+    void destroyComputePipeline(ComputePipelineHandle handle) override;
     void destroyCommandBuffer(CommandBufferHandle handle) override;
 
     void updateBuffer(BufferHandle handle, std::uint64_t offset,
                       std::span<const std::byte> data) override;
     void updateTexture(TextureHandle handle, std::uint32_t layer, std::uint32_t mip_level,
                        std::span<const std::byte> data) override;
+    void readBuffer(BufferHandle handle, std::uint64_t offset,
+                    std::span<std::byte> out) override;
     void generateMipmaps(TextureHandle handle) override;
 
     bool beginFrame() override;
@@ -305,6 +390,9 @@ public:
     GLuint framebufferFor(TextureHandle color, TextureHandle depth);
     void releaseFramebuffers();
     PipelineSlot* pipelineSlot(PipelineHandle handle) { return m_pipelines.get(handle); }
+    ComputePipelineSlot* computePipelineSlot(ComputePipelineHandle handle) {
+        return m_compute_pipelines.get(handle);
+    }
 
     // 由工厂在构造之后调用：Ref 需要 weak_ptr 回查设备。
     void setSelf(std::weak_ptr<IDevice> self) { m_self = std::move(self); }
@@ -314,10 +402,10 @@ private:
     // 布局与着色器是两次独立编写的，漂移不会在创建时报错，只会画出错误的东西：
     // 属性恒 0、读到相邻属性的字节、矩阵错位。返回 false 表示存在会让着色器
     // 读到越界数据的偏差，调用方必须丢弃这条管线。
-    bool validatePipelineProgram(std::uint32_t program, const PipelineDesc& desc);
+    static bool validatePipelineProgram(std::uint32_t program, const PipelineDesc& desc);
 
-    void applyPipelineState(const PipelineSlot& pipeline);
-    void bindPipelineLayout(const PipelineSlot& pipeline);
+    static void applyPipelineState(const PipelineSlot& pipeline);
+    static void bindPipelineLayout(const PipelineSlot& pipeline);
 
     Window* m_window = nullptr;
     SDL_GLContext m_context = nullptr;
@@ -330,6 +418,7 @@ private:
     std::unordered_map<std::uint64_t, GLuint> m_framebuffers;
     Pool<ShaderHandle, ShaderSlot> m_shaders;
     Pool<PipelineHandle, PipelineSlot> m_pipelines;
+    Pool<ComputePipelineHandle, ComputePipelineSlot> m_compute_pipelines;
     Pool<CommandBufferHandle, CommandBufferSlot> m_command_buffers;
 
     std::unique_ptr<GlCommandBuffer> m_frame_commands;
@@ -339,7 +428,8 @@ private:
 // GlDevice
 // =============================================================================
 
-GlDevice::GlDevice(const DeviceDesc& desc) : m_window(desc.window), m_sdl_window(desc.window ? desc.window->nativeHandle() : nullptr) {
+GlDevice::GlDevice(const DeviceDesc& desc)
+    : m_window(desc.window), m_sdl_window((desc.window != nullptr) ? desc.window->nativeHandle() : nullptr) {
     if (m_sdl_window == nullptr) {
         return;
     }
@@ -374,6 +464,11 @@ GlDevice::GlDevice(const DeviceDesc& desc) : m_window(desc.window), m_sdl_window
     m_info.shading_language = glsl_version != nullptr ? std::string("GLSL ") + glsl_version
                                                       : std::string("GLSL");
 
+    // 把 GL 的坐标系掰成和 Vulkan/D3D12 一致的形态：原点在左上、深度 [0,1]。
+    // 这样 NDC 里 Y 向下、视口/裁剪框的 y 从顶边算、深度不用为 GL 单独映射，
+    // 三个后端共用同一套投影矩阵与同一套矩形坐标。GL 4.5+ 才有这个入口。
+    glClipControl(GL_UPPER_LEFT, GL_ZERO_TO_ONE);
+
     m_frame_commands = std::make_unique<GlCommandBuffer>(*this);
 
     g_log.debug("OpenGL device ready: {} ({}), GL {}.{}", m_info.name, m_info.driver,
@@ -382,22 +477,32 @@ GlDevice::GlDevice(const DeviceDesc& desc) : m_window(desc.window), m_sdl_window
 
 GlDevice::~GlDevice() {
     m_frame_commands.reset();
-    for (auto& slot : m_pipelines.slots) {
+    for (auto const& slot : m_pipelines.slots) {
         if (slot.generation != 0 && slot.program != 0) {
             glDeleteProgram(slot.program);
         }
     }
-    for (auto& slot : m_textures.slots) {
+    // 计算管线的 program 与 push UBO 也要在上下文销毁前释放；
+    // 这里不走 Ref 的析构，因为设备析构时句柄可能还活着。
+    for (auto const& slot : m_compute_pipelines.slots) {
+        if (slot.generation != 0 && slot.program != 0) {
+            glDeleteProgram(slot.program);
+        }
+        if (slot.generation != 0 && slot.push_ubo != 0) {
+            glDeleteBuffers(1, &slot.push_ubo);
+        }
+    }
+    for (auto const& slot : m_textures.slots) {
         if (slot.generation != 0 && slot.id != 0) {
             glDeleteTextures(1, &slot.id);
         }
     }
-    for (auto& slot : m_buffers.slots) {
+    for (auto const& slot : m_buffers.slots) {
         if (slot.generation != 0 && slot.id != 0) {
             glDeleteBuffers(1, &slot.id);
         }
     }
-    for (auto& slot : m_shaders.slots) {
+    for (auto const& slot : m_shaders.slots) {
         if (slot.generation != 0 && slot.id != 0) {
             glDeleteShader(slot.id);
         }
@@ -412,24 +517,25 @@ BufferRef GlDevice::createBuffer(const BufferDesc& desc) {
     slot.target = toGlTarget(desc.usage);
     slot.size = desc.size;
     slot.dynamic = desc.dynamic;
+    slot.usage = desc.usage;
 
     glCreateBuffers(1, &slot.id);
     glNamedBufferData(slot.id, static_cast<GLsizeiptr>(desc.size), nullptr,
                       desc.dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
     glBindBufferBase(slot.target, 0, slot.id);
 
-    const std::uint32_t index = m_buffers.alloc(std::move(slot));
-    const BufferHandle handle{index, m_buffers.slots[index].generation};
+    const std::uint32_t index = m_buffers.alloc(slot);
+    const BufferHandle handle{.index = index, .generation = m_buffers.slots[index].generation};
     return BufferRef{m_self, handle, destroyBufferThunk};
 }
 
 TextureRef GlDevice::createTexture(const TextureDesc& desc) {
     TextureSlot slot;
     slot.format = desc.format;
-    slot.layers = std::max(1u, desc.array_layers);
-    slot.mip_levels = std::max(1u, desc.mip_levels);
-    slot.width = std::max(1u, desc.width);
-    slot.height = std::max(1u, desc.height);
+    slot.layers = std::max(1U, desc.array_layers);
+    slot.mip_levels = std::max(1U, desc.mip_levels);
+    slot.width = std::max(1U, desc.width);
+    slot.height = std::max(1U, desc.height);
     slot.usage = desc.usage;
 
     glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &slot.id);
@@ -438,31 +544,44 @@ TextureRef GlDevice::createTexture(const TextureDesc& desc) {
                        static_cast<GLsizei>(desc.height),
                        static_cast<GLsizei>(slot.layers));
 
-    glTextureParameteri(slot.id, GL_TEXTURE_MIN_FILTER,
-                        desc.sampler.min_filter == Filter::Linear
-                            ? (slot.mip_levels > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR)
-                            : (slot.mip_levels > 1 ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST));
+    // 两级选择分开写：先定"线性还是最近"，再决定"要不要 mip 版本"。
+    // 合在一个三元表达式里读起来要先展开括号，容易看反。
+    const bool has_mips = slot.mip_levels > 1;
+    GLint min_filter = GL_NEAREST;
+    if (desc.sampler.min_filter == Filter::Linear) {
+        min_filter = has_mips ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR;
+    } else {
+        min_filter = has_mips ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST;
+    }
+    glTextureParameteri(slot.id, GL_TEXTURE_MIN_FILTER, min_filter);
     glTextureParameteri(slot.id, GL_TEXTURE_MAG_FILTER,
                         desc.sampler.mag_filter == Filter::Linear ? GL_LINEAR : GL_NEAREST);
-    glTextureParameteri(slot.id, GL_TEXTURE_WRAP_S,
-                        desc.sampler.wrap_u == WrapMode::Repeat
-                            ? GL_REPEAT
-                            : (desc.sampler.wrap_u == WrapMode::MirrorRepeat ? GL_MIRRORED_REPEAT
-                                                                             : GL_CLAMP_TO_EDGE));
-    glTextureParameteri(slot.id, GL_TEXTURE_WRAP_T,
-                        desc.sampler.wrap_v == WrapMode::Repeat
-                            ? GL_REPEAT
-                            : (desc.sampler.wrap_v == WrapMode::MirrorRepeat ? GL_MIRRORED_REPEAT
-                                                                             : GL_CLAMP_TO_EDGE));
-    if (desc.sampler.anisotropy > 1.0f) {
-        GLfloat maxAniso = 1.0f;
+    glTextureParameteri(slot.id, GL_TEXTURE_WRAP_S, glWrapMode(desc.sampler.wrap_u));
+    glTextureParameteri(slot.id, GL_TEXTURE_WRAP_T, glWrapMode(desc.sampler.wrap_v));
+    if (desc.sampler.anisotropy > 1.0F) {
+        GLfloat maxAniso = 1.0F;
         glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maxAniso);
         glTextureParameterf(slot.id, GL_TEXTURE_MAX_ANISOTROPY,
                             std::min(desc.sampler.anisotropy, maxAniso));
     }
 
-    const std::uint32_t index = m_textures.alloc(std::move(slot));
-    const TextureHandle handle{index, m_textures.slots[index].generation};
+    // 同一套参数再建一个采样器对象：SPIR-V 的采样器是独立资源，GL 侧必须真的绑一个
+    // 采样器对象到那个纹理单元，否则"独立采样器"这条路径没有确定的采样状态。
+    glCreateSamplers(1, &slot.sampler);
+    glSamplerParameteri(slot.sampler, GL_TEXTURE_MIN_FILTER, min_filter);
+    glSamplerParameteri(slot.sampler, GL_TEXTURE_MAG_FILTER,
+                        desc.sampler.mag_filter == Filter::Linear ? GL_LINEAR : GL_NEAREST);
+    glSamplerParameteri(slot.sampler, GL_TEXTURE_WRAP_S, glWrapMode(desc.sampler.wrap_u));
+    glSamplerParameteri(slot.sampler, GL_TEXTURE_WRAP_T, glWrapMode(desc.sampler.wrap_v));
+    if (desc.sampler.anisotropy > 1.0F) {
+        GLfloat maxAniso = 1.0F;
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maxAniso);
+        glSamplerParameterf(slot.sampler, GL_TEXTURE_MAX_ANISOTROPY,
+                            std::min(desc.sampler.anisotropy, maxAniso));
+    }
+
+    const std::uint32_t index = m_textures.alloc(slot);
+    const TextureHandle handle{.index = index, .generation = m_textures.slots[index].generation};
     return TextureRef{m_self, handle, destroyTextureThunk};
 }
 
@@ -477,7 +596,7 @@ ShaderRef GlDevice::createShader(const ShaderDesc& desc) {
         glSpecializeShader(slot.id, desc.entry_point.c_str(), 0, nullptr, nullptr);
     } else {
         const char* source = reinterpret_cast<const char*>(desc.bytecode.data());
-        const GLint length = static_cast<GLint>(desc.bytecode.size());
+        const auto length = static_cast<GLint>(desc.bytecode.size());
         glShaderSource(slot.id, 1, &source, &length);
         glCompileShader(slot.id);
     }
@@ -494,14 +613,14 @@ ShaderRef GlDevice::createShader(const ShaderDesc& desc) {
         return {};
     }
 
-    const std::uint32_t index = m_shaders.alloc(std::move(slot));
-    const ShaderHandle handle{index, m_shaders.slots[index].generation};
+    const std::uint32_t index = m_shaders.alloc(slot);
+    const ShaderHandle handle{.index = index, .generation = m_shaders.slots[index].generation};
     return ShaderRef{m_self, handle, destroyShaderThunk};
 }
 
 PipelineRef GlDevice::createPipeline(const PipelineDesc& desc) {
-    ShaderSlot* vs = m_shaders.get(desc.vertex_shader);
-    ShaderSlot* fs = m_shaders.get(desc.fragment_shader);
+    ShaderSlot const* vs = m_shaders.get(desc.vertex_shader);
+    ShaderSlot const* fs = m_shaders.get(desc.fragment_shader);
     if (vs == nullptr || fs == nullptr) {
         g_log.debug("pipeline '{}' references an invalid shader", desc.debug_name);
         return {};
@@ -546,8 +665,7 @@ PipelineRef GlDevice::createPipeline(const PipelineDesc& desc) {
         const std::uint32_t locations = locationCount(attribute.format);
         for (std::uint32_t row = 0; row < locations; ++row) {
             const std::uint32_t location = attribute.location + row;
-            const std::uint32_t offset =
-                attribute.offset + row * componentCount(attribute.format) * sizeof(float);
+            const std::uint32_t offset = attribute.offset + (row * componentCount(attribute.format) * sizeof(float));
             glEnableVertexArrayAttrib(slot.vao, location);
             glVertexArrayAttribFormat(slot.vao, location, static_cast<GLint>(componentCount(attribute.format)),
                                       GL_FLOAT, GL_FALSE, offset);
@@ -560,8 +678,7 @@ PipelineRef GlDevice::createPipeline(const PipelineDesc& desc) {
         const std::uint32_t locations = locationCount(attribute.format);
         for (std::uint32_t row = 0; row < locations; ++row) {
             const std::uint32_t location = attribute.location + row;
-            const std::uint32_t offset =
-                attribute.offset + row * componentCount(attribute.format) * sizeof(float);
+            const std::uint32_t offset = attribute.offset + (row * componentCount(attribute.format) * sizeof(float));
             glEnableVertexArrayAttrib(slot.vao, location);
             glVertexArrayAttribFormat(slot.vao, location, static_cast<GLint>(componentCount(attribute.format)),
                                       GL_FLOAT, GL_FALSE, offset);
@@ -580,8 +697,58 @@ PipelineRef GlDevice::createPipeline(const PipelineDesc& desc) {
     }
 
     const std::uint32_t index = m_pipelines.alloc(std::move(slot));
-    const PipelineHandle handle{index, m_pipelines.slots[index].generation};
+    const PipelineHandle handle{.index = index, .generation = m_pipelines.slots[index].generation};
     return PipelineRef{m_self, handle, destroyPipelineThunk};
+}
+
+ComputePipelineRef GlDevice::createComputePipeline(const ComputePipelineDesc& desc) {
+    ShaderSlot const* shader = m_shaders.get(desc.shader);
+    if (shader == nullptr) {
+        g_log.error("compute pipeline '{}' references an invalid shader", desc.debug_name);
+        return {};
+    }
+    // 阶段不匹配时 glLinkProgram 只会给一句含糊的错误；先按阶段拒绝，
+    // 作者能直接看出是 createShader 传错了 stage，而不是去猜链接日志。
+    if (shader->stage != ShaderStage::Compute) {
+        g_log.error("compute pipeline '{}' requires a Compute shader", desc.debug_name);
+        return {};
+    }
+
+    ComputePipelineSlot slot;
+    slot.push_size = desc.push_constant_size;
+    slot.program = glCreateProgram();
+    if (slot.program == 0) {
+        g_log.error("compute pipeline '{}': glCreateProgram failed", desc.debug_name);
+        return {};
+    }
+
+    glAttachShader(slot.program, shader->id);
+    glLinkProgram(slot.program);
+
+    GLint linked = GL_FALSE;
+    glGetProgramiv(slot.program, GL_LINK_STATUS, &linked);
+    if (linked == GL_FALSE) {
+        GLint log_length = 0;
+        glGetProgramiv(slot.program, GL_INFO_LOG_LENGTH, &log_length);
+        std::string info(static_cast<std::size_t>(std::max(log_length, 1)), '\0');
+        glGetProgramInfoLog(slot.program, log_length, nullptr, info.data());
+        g_log.error("compute pipeline '{}' link failed: {}", desc.debug_name, info);
+        glDeleteProgram(slot.program);
+        return {};
+    }
+
+    // push constant 与图形管线是同一套落法：一块 GL_DYNAMIC_DRAW 的 UBO，
+    // 绑定点是 uniform block 的 globalBinding(0, 2)。
+    // 放在管线里而不是设备里，是因为每个 program 的块大小可以不同。
+    if (slot.push_size > 0) {
+        glCreateBuffers(1, &slot.push_ubo);
+        glNamedBufferData(slot.push_ubo, static_cast<GLsizeiptr>(slot.push_size), nullptr,
+                          GL_DYNAMIC_DRAW);
+    }
+
+    const std::uint32_t index = m_compute_pipelines.alloc(slot);
+    const ComputePipelineHandle handle{.index = index, .generation = m_compute_pipelines.slots[index].generation};
+    return ComputePipelineRef{m_self, handle, destroyComputePipelineThunk};
 }
 
 namespace {
@@ -597,19 +764,19 @@ struct ActiveInput {
 ActiveInput inputShape(GLenum type) {
     switch (type) {
         case GL_FLOAT:
-            return {1, 1};
+            return {.components = 1, .locations = 1};
         case GL_FLOAT_VEC2:
-            return {2, 1};
+            return {.components = 2, .locations = 1};
         case GL_FLOAT_VEC3:
-            return {3, 1};
+            return {.components = 3, .locations = 1};
         case GL_FLOAT_VEC4:
-            return {4, 1};
+            return {.components = 4, .locations = 1};
         case GL_FLOAT_MAT2:
-            return {2, 2};
+            return {.components = 2, .locations = 2};
         case GL_FLOAT_MAT3:
-            return {3, 3};
+            return {.components = 3, .locations = 3};
         case GL_FLOAT_MAT4:
-            return {4, 4};
+            return {.components = 4, .locations = 4};
         default:
             return {};
     }
@@ -710,7 +877,7 @@ bool GlDevice::validatePipelineProgram(std::uint32_t program, const PipelineDesc
     // Vulkan 侧它是 push constant；GL 侧由引擎落成一个 UBO，绑在 uniform block 索引 2
     // （这是引擎的约定，所以 GL 分支的着色器要把这个块声明成 binding = 2）。
     // 这里只做对账，不改写着色器声明的东西——绑定号写错属于作者的错误，不替它修。
-    const GLuint push_index = static_cast<GLuint>(globalBinding(0, 2));
+    const auto push_index = static_cast<GLuint>(globalBinding(0, 2));
     GLint push_block_size = -1;
     GLint block_count = 0;
     glGetProgramiv(program, GL_ACTIVE_UNIFORM_BLOCKS, &block_count);
@@ -719,7 +886,7 @@ bool GlDevice::validatePipelineProgram(std::uint32_t program, const PipelineDesc
         GLint size = 0;
         glGetActiveUniformBlockiv(program, static_cast<GLuint>(i), GL_UNIFORM_BLOCK_BINDING, &binding);
         glGetActiveUniformBlockiv(program, static_cast<GLuint>(i), GL_UNIFORM_BLOCK_DATA_SIZE, &size);
-        if (binding == static_cast<GLint>(push_index)) {
+        if (std::cmp_equal(binding, push_index)) {
             push_block_size = size;
         }
     }
@@ -731,13 +898,13 @@ bool GlDevice::validatePipelineProgram(std::uint32_t program, const PipelineDesc
                         "push_constant_size is 0",
                         desc.debug_name, push_block_size);
             ok = false;
-        } else if (static_cast<std::uint32_t>(push_block_size) > desc.push_constant_size) {
+        } else if (std::cmp_greater(push_block_size, desc.push_constant_size)) {
             // 块比声明的范围大：多出来的部分读到的是 UBO 之外的内存。
             g_log.debug("pipeline '{}' rejected: push constant size mismatch (declared {}, shader block "
                         "is {})",
                         desc.debug_name, desc.push_constant_size, push_block_size);
             ok = false;
-        } else if (static_cast<std::uint32_t>(push_block_size) < desc.push_constant_size) {
+        } else if (std::cmp_less(push_block_size, desc.push_constant_size)) {
             g_log.debug("pipeline '{}' warning: push constant size {} exceeds the shader block {}; the "
                        "extra bytes are unused",
                        desc.debug_name, desc.push_constant_size, push_block_size);
@@ -755,16 +922,15 @@ CommandBufferRef GlDevice::createCommandBuffer() {
     CommandBufferSlot slot;
     slot.object = std::make_unique<GlCommandBuffer>(*this);
     const std::uint32_t index = m_command_buffers.alloc(std::move(slot));
-    const CommandBufferHandle handle{index, m_command_buffers.slots[index].generation};
+    const CommandBufferHandle handle{.index = index, .generation = m_command_buffers.slots[index].generation};
     return CommandBufferRef{m_self, handle, destroyCommandBufferThunk};
 }
 
 ICommandBuffer& GlDevice::commandBuffer(CommandBufferHandle handle) {
-    if (CommandBufferSlot* slot = m_command_buffers.get(handle); slot != nullptr) {
-        if (slot->object != nullptr) {
-            return *slot->object;
-        }
+    if (CommandBufferSlot const* slot = m_command_buffers.get(handle); (slot != nullptr) && (slot->object != nullptr)) {
+        return *slot->object;
     }
+
     // 无效句柄：退回本帧主缓冲（与 Vulkan 后端语义一致）。
     g_log.error("commandBuffer(): 无效的命令缓冲句柄，已退回本帧主缓冲");
     return frameCommandBuffer();
@@ -785,6 +951,8 @@ void GlDevice::destroyTexture(TextureHandle handle) {
         releaseFramebuffers();
         glDeleteTextures(1, &slot->id);
         slot->id = 0;
+        glDeleteSamplers(1, &slot->sampler);
+        slot->sampler = 0;
         m_textures.release(handle);
     }
 }
@@ -811,6 +979,19 @@ void GlDevice::destroyPipeline(PipelineHandle handle) {
     }
 }
 
+void GlDevice::destroyComputePipeline(ComputePipelineHandle handle) {
+    if (ComputePipelineSlot* slot = m_compute_pipelines.get(handle); slot != nullptr) {
+        // 立即删除 program：Ref 析构与显式 destroy 都走这里，不延迟到帧末。
+        glDeleteProgram(slot->program);
+        if (slot->push_ubo != 0) {
+            glDeleteBuffers(1, &slot->push_ubo);
+        }
+        slot->program = 0;
+        slot->push_ubo = 0;
+        m_compute_pipelines.release(handle);
+    }
+}
+
 void GlDevice::destroyCommandBuffer(CommandBufferHandle handle) {
     if (CommandBufferSlot* slot = m_command_buffers.get(handle); slot != nullptr) {
         slot->object.reset();
@@ -820,7 +1001,7 @@ void GlDevice::destroyCommandBuffer(CommandBufferHandle handle) {
 
 void GlDevice::updateBuffer(BufferHandle handle, std::uint64_t offset,
                             std::span<const std::byte> data) {
-    BufferSlot* slot = m_buffers.get(handle);
+    BufferSlot const* slot = m_buffers.get(handle);
     if (slot == nullptr) {
         return;
     }
@@ -831,7 +1012,7 @@ void GlDevice::updateBuffer(BufferHandle handle, std::uint64_t offset,
 void GlDevice::updateTexture(TextureHandle handle, std::uint32_t layer,
                              std::uint32_t mip_level,
                              std::span<const std::byte> data) {
-    TextureSlot* slot = m_textures.get(handle);
+    TextureSlot const* slot = m_textures.get(handle);
     if (slot == nullptr) {
         return;
     }
@@ -847,8 +1028,35 @@ void GlDevice::updateTexture(TextureHandle handle, std::uint32_t layer,
                         toGlFormat(slot->format), toGlType(slot->format), data.data());
 }
 
+void GlDevice::readBuffer(BufferHandle handle, std::uint64_t offset,
+                          std::span<std::byte> out) {
+    BufferSlot* slot = m_buffers.get(handle);
+    if (slot == nullptr) {
+        g_log.error("readBuffer(): 无效的缓冲句柄，已忽略");
+        return;
+    }
+    if (out.empty()) {
+        g_log.error("readBuffer(): 输出 span 为空，已忽略");
+        return;
+    }
+    // 先比 offset 再比剩余长度：写成 offset + out.size() 既有溢出风险，
+    // 也会把越界读误判成"刚好装得下"。
+    if (offset > slot->size || out.size() > slot->size - offset) {
+        g_log.error("readBuffer(): offset {} 加上 {} 字节超出缓冲大小 {}，已忽略", offset,
+                    out.size(), slot->size);
+        return;
+    }
+
+    // glGetBufferSubData 只接受少数几个 target，而元素缓冲的绑定又属于当前 VAO 的状态；
+    // 借道 GL_COPY_READ_BUFFER 来读：任何用途的 buffer 都能读，也不会顺走正在用的绑定。
+    glBindBuffer(GL_COPY_READ_BUFFER, slot->id);
+    // 这个调用本身会等 GPU 把之前的写入完成，GL 侧没有单独的"等待"接口。
+    glGetBufferSubData(GL_COPY_READ_BUFFER, static_cast<GLintptr>(offset),
+                       static_cast<GLsizeiptr>(out.size()), out.data());
+}
+
 void GlDevice::generateMipmaps(TextureHandle handle) {
-    TextureSlot* slot = m_textures.get(handle);
+    TextureSlot const* slot = m_textures.get(handle);
     if (slot == nullptr || slot->mip_levels <= 1) {
         return;
     }
@@ -869,11 +1077,11 @@ bool GlDevice::beginFrame() {
 }
 
 GLuint GlDevice::framebufferFor(TextureHandle color, TextureHandle depth) {
-    TextureSlot* color_slot = textureSlot(color);
+    TextureSlot const* color_slot = textureSlot(color);
     if (color_slot == nullptr) {
         return 0;
     }
-    TextureSlot* depth_slot = depth.valid() ? textureSlot(depth) : nullptr;
+    TextureSlot const* depth_slot = depth.valid() ? textureSlot(depth) : nullptr;
 
     // 句柄的下标与代号一起进 key：句柄会被回收，只用下标会串到别的贴图上。
     std::uint64_t key = color.index;
@@ -882,7 +1090,7 @@ GLuint GlDevice::framebufferFor(TextureHandle color, TextureHandle depth) {
         key = (key << 32) ^ (static_cast<std::uint64_t>(depth.index) << 16) ^ depth.generation;
     }
 
-    if (auto it = m_framebuffers.find(key); it != m_framebuffers.end()) {
+    if (auto const it = m_framebuffers.find(key); it != m_framebuffers.end()) {
         return it->second;
     }
 
@@ -959,8 +1167,10 @@ void GlDevice::applyPipelineState(const PipelineSlot& pipeline) {
     } else {
         glDisable(GL_BLEND);
     }
-    glColorMask((state.blend.write_mask & 0x1) != 0, (state.blend.write_mask & 0x2) != 0,
-                (state.blend.write_mask & 0x4) != 0, (state.blend.write_mask & 0x8) != 0);
+    glColorMask(static_cast<GLboolean>((state.blend.write_mask & 0x1) != 0),
+                static_cast<GLboolean>((state.blend.write_mask & 0x2) != 0),
+                static_cast<GLboolean>((state.blend.write_mask & 0x4) != 0),
+                static_cast<GLboolean>((state.blend.write_mask & 0x8) != 0));
 
     if (state.rasterizer.cull_mode == CullMode::None) {
         glDisable(GL_CULL_FACE);
@@ -972,8 +1182,7 @@ void GlDevice::applyPipelineState(const PipelineSlot& pipeline) {
 
     glPolygonMode(GL_FRONT_AND_BACK, state.rasterizer.wireframe ? GL_LINE : GL_FILL);
 
-    if (state.rasterizer.depth_bias_constant != 0.0f ||
-        state.rasterizer.depth_bias_slope != 0.0f) {
+    if (state.rasterizer.depth_bias_constant != 0.0F || state.rasterizer.depth_bias_slope != 0.0F) {
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(state.rasterizer.depth_bias_slope, state.rasterizer.depth_bias_constant);
     } else {
@@ -993,16 +1202,22 @@ void GlDevice::bindPipelineLayout(const PipelineSlot& pipeline) {
 // GlCommandBuffer
 // =============================================================================
 
-void GlCommandBuffer::begin() { m_pipeline = PipelineHandle{}; }
+void GlCommandBuffer::begin() {
+    m_pipeline = PipelineHandle{};
+    m_compute_pipeline = ComputePipelineHandle{};
+    m_compute_pipeline_bound = false;
+}
 
 void GlCommandBuffer::bindPipeline(PipelineHandle pipeline) {
-    PipelineSlot* slot = m_device.pipelineSlot(pipeline);
+    PipelineSlot const* slot = m_device.pipelineSlot(pipeline);
     if (slot == nullptr) {
         return;
     }
     m_pipeline = pipeline;
-    m_device.applyPipelineState(*slot);
-    m_device.bindPipelineLayout(*slot);
+    // 图形管线接管当前 program 后，push constant 也要回到图形管线那块 UBO。
+    m_compute_pipeline_bound = false;
+    mc::GlDevice::applyPipelineState(*slot);
+    mc::GlDevice::bindPipelineLayout(*slot);
     // 换管线会切 VAO，之前绑在旧 VAO 上的实例 buffer 需要重新绑到新 VAO。
     if (m_instance_buffer.index != 0) {
         bindInstanceBuffer(m_instance_buffer, m_instance_offset);
@@ -1010,8 +1225,8 @@ void GlCommandBuffer::bindPipeline(PipelineHandle pipeline) {
 }
 
 void GlCommandBuffer::bindVertexBuffer(BufferHandle buffer, std::uint64_t offset) {
-    BufferSlot* slot = m_device.bufferSlot(buffer);
-    PipelineSlot* pipeline = m_device.pipelineSlot(m_pipeline);
+    BufferSlot const* slot = m_device.bufferSlot(buffer);
+    PipelineSlot const* pipeline = m_device.pipelineSlot(m_pipeline);
     if (slot == nullptr || pipeline == nullptr) {
         return;
     }
@@ -1023,8 +1238,8 @@ void GlCommandBuffer::bindInstanceBuffer(BufferHandle buffer, std::uint64_t offs
     m_instance_buffer = buffer;
     m_instance_offset = offset;
 
-    BufferSlot* slot = m_device.bufferSlot(buffer);
-    PipelineSlot* pipeline = m_device.pipelineSlot(m_pipeline);
+    BufferSlot const* slot = m_device.bufferSlot(buffer);
+    PipelineSlot const* pipeline = m_device.pipelineSlot(m_pipeline);
     if (slot == nullptr || pipeline == nullptr || pipeline->instance_layout.stride == 0) {
         return;
     }
@@ -1034,8 +1249,8 @@ void GlCommandBuffer::bindInstanceBuffer(BufferHandle buffer, std::uint64_t offs
 
 void GlCommandBuffer::bindIndexBuffer(BufferHandle buffer, bool wide_indices,
                                       std::uint64_t offset) {
-    BufferSlot* slot = m_device.bufferSlot(buffer);
-    PipelineSlot* pipeline = m_device.pipelineSlot(m_pipeline);
+    BufferSlot const* slot = m_device.bufferSlot(buffer);
+    PipelineSlot const* pipeline = m_device.pipelineSlot(m_pipeline);
     if (slot == nullptr || pipeline == nullptr) {
         return;
     }
@@ -1045,7 +1260,7 @@ void GlCommandBuffer::bindIndexBuffer(BufferHandle buffer, bool wide_indices,
 }
 
 void GlCommandBuffer::bindUniformBuffer(BufferHandle buffer, std::uint32_t binding) {
-    BufferSlot* slot = m_device.bufferSlot(buffer);
+    BufferSlot const* slot = m_device.bufferSlot(buffer);
     if (slot == nullptr) {
         return;
     }
@@ -1053,20 +1268,119 @@ void GlCommandBuffer::bindUniformBuffer(BufferHandle buffer, std::uint32_t bindi
 }
 
 void GlCommandBuffer::bindTexture(TextureHandle texture, std::uint32_t binding) {
-    TextureSlot* slot = m_device.textureSlot(texture);
+    TextureSlot const* slot = m_device.textureSlot(texture);
     if (slot == nullptr) {
         return;
     }
     glBindTextureUnit(binding, slot->id);
+    // SPIR-V 的采样器是独立资源：只绑纹理的话，驱动要么沿用这个单元上次的采样器对象，
+    // 要么回落到纹理自带参数——两条都不确定。这里把纹理自己的采样器对象一并绑上。
+    glBindSampler(binding, slot->sampler);
+}
+
+void GlCommandBuffer::bindStorageBuffer(BufferHandle buffer, std::uint32_t binding,
+                                        std::uint64_t offset) {
+    // binding 是 set 2 内的编号；GL 侧直接用 set * 16 + binding 当绑定点，
+    // 和 rhi.hpp 里写的 layout(binding = 32) 对应。
+    if (binding >= 8) {
+        g_log.error("bindStorageBuffer(): binding {} 超出 set 2 的 0..7 范围，已忽略", binding);
+        return;
+    }
+    BufferSlot* slot = m_device.bufferSlot(buffer);
+    if (slot == nullptr) {
+        g_log.error("bindStorageBuffer(): 无效的缓冲句柄，已忽略");
+        return;
+    }
+    // 拿普通顶点/索引缓冲当 SSBO 绑定，GL 不一定报错，但写入位置由驱动决定；
+    // 在绑定处拒绝，问题就会停在"作者忘了加 Storage"这一层，而不是变成花屏。
+    if (!hasFlag(slot->usage, BufferUsage::Storage)) {
+        g_log.error("bindStorageBuffer(): 缓冲不是以 BufferUsage::Storage 创建的，已忽略这次绑定");
+        return;
+    }
+    // offset == size 会让范围长度为 0，GL 会报 INVALID_VALUE；一并挡掉。
+    if (offset >= slot->size) {
+        g_log.error("bindStorageBuffer(): offset {} 超出缓冲大小 {}，已忽略", offset, slot->size);
+        return;
+    }
+    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, globalBinding(2, binding), slot->id,
+                      static_cast<GLintptr>(offset),
+                      static_cast<GLsizeiptr>(slot->size - offset));
+}
+
+void GlCommandBuffer::bindComputePipeline(ComputePipelineHandle pipeline) {
+    ComputePipelineSlot const* slot = m_device.computePipelineSlot(pipeline);
+    if (slot == nullptr) {
+        g_log.error("bindComputePipeline(): 无效的计算管线句柄，已忽略");
+        return;
+    }
+    m_compute_pipeline = pipeline;
+    m_compute_pipeline_bound = true;
+    // 计算管线的 push constant 也落在 globalBinding(0, 2) 上。
+    // program 留到 dispatch 再 glUseProgram：bind 只负责记录，避免中途切 program
+    // 影响同一帧里随后的图形绘制。
+    if (slot->push_ubo != 0) {
+        glBindBufferBase(GL_UNIFORM_BUFFER, globalBinding(0, 2), slot->push_ubo);
+    }
+}
+
+void GlCommandBuffer::dispatch(std::uint32_t group_count_x, std::uint32_t group_count_y,
+                               std::uint32_t group_count_z) {
+    ComputePipelineSlot const* pipeline = m_device.computePipelineSlot(m_compute_pipeline);
+    if (pipeline == nullptr) {
+        g_log.error("dispatch(): 当前没有绑定计算管线，已忽略");
+        return;
+    }
+    glUseProgram(pipeline->program);
+    glDispatchCompute(group_count_x, group_count_y, group_count_z);
+}
+
+void GlCommandBuffer::memoryBarrier(MemoryBarrierKind kind) {
+    switch (kind) {
+        case MemoryBarrierKind::ComputeToGraphics:
+            // dispatch 写完 SSBO 后，顶点读取、索引读取、间接绘制参数、
+            // UBO 与纹理取样都可能立刻读它；只挂一半 bit 会出现"有时候是旧数据"。
+            glMemoryBarrier(GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT |
+                            GL_ELEMENT_ARRAY_BARRIER_BIT | GL_COMMAND_BARRIER_BIT |
+                            GL_SHADER_STORAGE_BARRIER_BIT | GL_UNIFORM_BARRIER_BIT |
+                            GL_TEXTURE_FETCH_BARRIER_BIT);
+            break;
+        case MemoryBarrierKind::GraphicsToCompute:
+            // 反方向：图形/传输刚写完的 SSBO、顶点数据与纹理，下一条 dispatch 要看见。
+            glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT |
+                            GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT |
+                            GL_TEXTURE_UPDATE_BARRIER_BIT |
+                            GL_BUFFER_UPDATE_BARRIER_BIT);
+            break;
+    }
 }
 
 void GlCommandBuffer::pushConstants(std::span<const std::byte> data) {
-    PipelineSlot* pipeline = m_device.pipelineSlot(m_pipeline);
-    if (pipeline == nullptr || pipeline->push_ubo == 0) {
+    // 图形与计算的 push constant 在 GL 侧是两块独立的 UBO，这里按"最后绑的是
+    // 哪类管线"选一块写。两份都写看似保险，实则会互相覆盖，出错时更难查。
+    GLuint ubo = 0;
+    std::uint32_t capacity = 0;
+    if (m_compute_pipeline_bound) {
+        ComputePipelineSlot const* pipeline = m_device.computePipelineSlot(m_compute_pipeline);
+        if (pipeline != nullptr) {
+            ubo = pipeline->push_ubo;
+            capacity = pipeline->push_size;
+        }
+    } else {
+        PipelineSlot const* pipeline = m_device.pipelineSlot(m_pipeline);
+        if (pipeline != nullptr) {
+            ubo = pipeline->push_ubo;
+            capacity = pipeline->push_size;
+        }
+    }
+    if (ubo == 0) {
         return;
     }
-    const std::size_t size = std::min<std::size_t>(data.size(), pipeline->push_size);
-    glNamedBufferSubData(pipeline->push_ubo, 0, static_cast<GLsizeiptr>(size), data.data());
+    // 多出来的字节没有落点，截断而不是写穿 UBO。
+    const std::size_t size = std::min<std::size_t>(data.size(), capacity);
+    if (size == 0) {
+        return;
+    }
+    glNamedBufferSubData(ubo, 0, static_cast<GLsizeiptr>(size), data.data());
 }
 
 void GlCommandBuffer::clearColorAndDepth(const float color[4], float depth) {
@@ -1082,16 +1396,17 @@ void GlCommandBuffer::beginRenderPass(TextureHandle color, TextureHandle depth) 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, static_cast<GLsizei>(m_device.frameWidth()),
                    static_cast<GLsizei>(m_device.frameHeight()));
+        m_target_height = m_device.frameHeight();
         m_in_render_pass = true;
         return;
     }
 
-    TextureSlot* color_slot = m_device.textureSlot(color);
+    TextureSlot const* color_slot = m_device.textureSlot(color);
     if (color_slot == nullptr || !hasFlag(color_slot->usage, TextureUsage::RenderTarget)) {
         g_log.debug("beginRenderPass: color texture is not a render target");
         return;
     }
-    TextureSlot* depth_slot = depth.valid() ? m_device.textureSlot(depth) : nullptr;
+    TextureSlot const* depth_slot = depth.valid() ? m_device.textureSlot(depth) : nullptr;
     if (depth.valid() && (depth_slot == nullptr || !hasFlag(depth_slot->usage, TextureUsage::DepthTarget))) {
         g_log.debug("beginRenderPass: depth texture is not a depth target");
         return;
@@ -1112,6 +1427,7 @@ void GlCommandBuffer::beginRenderPass(TextureHandle color, TextureHandle depth) 
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glViewport(0, 0, static_cast<GLsizei>(color_slot->width),
                static_cast<GLsizei>(color_slot->height));
+    m_target_height = color_slot->height;
     m_in_render_pass = true;
 }
 
@@ -1122,12 +1438,17 @@ void GlCommandBuffer::endRenderPass() {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, static_cast<GLsizei>(m_device.frameWidth()),
                static_cast<GLsizei>(m_device.frameHeight()));
+    m_target_height = m_device.frameHeight();
     m_in_render_pass = false;
 }
 
 void GlCommandBuffer::setViewport(float x, float y, float width, float height,
                                   float min_depth, float max_depth) {
-    glViewport(static_cast<GLint>(x), static_cast<GLint>(y), static_cast<GLsizei>(width),
+    // 引擎约定 (x, y) 是左上角、y 向下。glClipControl(GL_UPPER_LEFT) 只把裁剪空间到
+    // 窗口空间的方向翻了过来，**视口的 y 偏移仍按窗口坐标的左下角为原点**，所以这里
+    // 要再换算一次，否则 y 越大画面越靠上。
+    const auto flipped_y = static_cast<GLint>(static_cast<float>(m_target_height) - y - height);
+    glViewport(static_cast<GLint>(x), flipped_y, static_cast<GLsizei>(width),
                static_cast<GLsizei>(height));
     glDepthRange(min_depth, max_depth);
 }
@@ -1135,7 +1456,10 @@ void GlCommandBuffer::setViewport(float x, float y, float width, float height,
 void GlCommandBuffer::setScissor(std::int32_t x, std::int32_t y, std::uint32_t width,
                                  std::uint32_t height) {
     glEnable(GL_SCISSOR_TEST);
-    glScissor(x, y, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
+    // 引擎约定 (x, y) 是左上角；glScissor 恒按左下角解释，这里做一次换算。
+    const auto flipped_y = static_cast<GLint>(m_target_height) - static_cast<GLint>(y) -
+                           static_cast<GLint>(height);
+    glScissor(x, flipped_y, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
 }
 
 void GlCommandBuffer::draw(std::uint32_t vertex_count, std::uint32_t instance_count,
@@ -1148,18 +1472,18 @@ void GlCommandBuffer::draw(std::uint32_t vertex_count, std::uint32_t instance_co
 void GlCommandBuffer::drawIndexed(std::uint32_t index_count, std::uint32_t instance_count,
                                   std::uint32_t first_index, std::int32_t vertex_offset,
                                   std::uint32_t first_instance) {
-    const std::uint32_t index_size = (m_index_type == GL_UNSIGNED_INT) ? 4u : 2u;
-    const std::uint64_t byte_offset =
-        m_index_offset + static_cast<std::uint64_t>(first_index) * index_size;
+    const std::uint32_t index_size = (m_index_type == GL_UNSIGNED_INT) ? 4U : 2U;
+    const std::uint64_t byte_offset = m_index_offset + (static_cast<std::uint64_t>(first_index) * index_size);
     glDrawElementsInstancedBaseVertexBaseInstance(
         GL_TRIANGLES, static_cast<GLsizei>(index_count), m_index_type,
+        // NOLINTNEXTLINE(performance-no-int-to-ptr) GL 的索引偏移只能是 void*，没有整数重载
         reinterpret_cast<const void*>(static_cast<std::uintptr_t>(byte_offset)),
         static_cast<GLsizei>(instance_count), vertex_offset, first_instance);
 }
 
 void GlCommandBuffer::drawIndexedIndirect(BufferHandle buffer, std::uint64_t offset,
                                           std::uint32_t draw_count, std::uint32_t stride) {
-    BufferSlot* slot = m_device.bufferSlot(buffer);
+    BufferSlot const* slot = m_device.bufferSlot(buffer);
     if (slot == nullptr) {
         return;
     }
@@ -1167,6 +1491,7 @@ void GlCommandBuffer::drawIndexedIndirect(BufferHandle buffer, std::uint64_t off
     // 索引类型跟着 bindIndexBuffer 走：之前写死 GL_UNSIGNED_INT，遇到 uint16 索引
     // 会把索引缓冲读成两倍长，画出来是乱码。
     glMultiDrawElementsIndirect(GL_TRIANGLES, m_index_type,
+                                // NOLINTNEXTLINE(performance-no-int-to-ptr) 同 drawIndexed，GL 只给 void*
                                 reinterpret_cast<const void*>(static_cast<std::uintptr_t>(offset)),
                                 static_cast<GLsizei>(draw_count),
                                 static_cast<GLsizei>(stride));
@@ -1194,5 +1519,24 @@ Expected<std::shared_ptr<IDevice>> createOpenGlDevice(const DeviceDesc& desc) {
     device->setSelf(device);  // 供 Ref 回查设备
     return device;
 }
+
+// =============================================================================
+// 注册
+//
+// 静态初始化期往注册表里塞一条。这依赖 mce-rhi 用 WHOLE_ARCHIVE 链接本库：
+// 这个 TU 里没有别的符号被外部引用，普通链接会把整个 .obj 丢掉，注册也就不会跑。
+// =============================================================================
+
+namespace {
+
+const bool g_backendRegistrar = []() noexcept {
+    return detail::registerBackend(detail::BackendEntry{
+        .backend = Backend::OpenGL,
+        .available = &isOpenGlAvailable,
+        .create = &createOpenGlDevice,
+    });
+}();
+
+}  // namespace
 
 }  // namespace mc
