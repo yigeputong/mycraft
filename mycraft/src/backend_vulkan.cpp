@@ -46,7 +46,8 @@ constexpr std::uint32_t kMaxFramesInFlight = 3;
 constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
 
 const Logger& vkLog() {
-    const Logger logger{"vulkan"};
+    // static：Logger 是值对象，返回引用要求它活得比调用者久；少 static 即悬垂。
+    static const Logger logger{"vulkan"};
     return logger;
 }
 
@@ -539,6 +540,10 @@ public:
     void updateBuffer(BufferHandle handle, std::uint64_t offset, std::span<const std::byte> data) override;
     void updateTexture(TextureHandle handle, std::uint32_t layer, std::uint32_t mip_level,
                        std::span<const std::byte> data) override;
+    void updateTextureRegion(TextureHandle handle, std::uint32_t layer, std::uint32_t x,
+                             std::uint32_t y, std::uint32_t width, std::uint32_t height,
+                             std::span<const std::byte> pixels,
+                             std::uint32_t row_pitch) override;
     void generateMipmaps(TextureHandle handle) override;
     void readBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> out) override;
 
@@ -546,6 +551,9 @@ public:
     void endFrame() override;
     [[nodiscard]] ICommandBuffer& frameCommandBuffer() override;
     void submit(ICommandBuffer& commands) override;
+    bool captureFrame(std::vector<std::byte>& out, std::uint32_t& width,
+                    std::uint32_t& height) override;
+
     void waitIdle() override;
 
     [[nodiscard]] std::uint32_t frameWidth() const noexcept override { return m_extent.width; }
@@ -2803,6 +2811,64 @@ void VkDeviceImpl::updateTexture(TextureHandle handle, std::uint32_t layer, std:
     vmaDestroyBuffer(m_allocator, staging, staging_allocation);
 }
 
+void VkDeviceImpl::updateTextureRegion(TextureHandle handle, std::uint32_t layer, std::uint32_t x,
+                                       std::uint32_t y, std::uint32_t width, std::uint32_t height,
+                                       std::span<const std::byte> pixels,
+                                       std::uint32_t row_pitch) {
+    TextureSlot const* slot = textureSlot(handle);
+    if (slot == nullptr || pixels.empty() || width == 0 || height == 0) {
+        return;
+    }
+
+    VkBufferCreateInfo buffer_info{};
+    buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer_info.size = pixels.size();
+    buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    VmaAllocationCreateInfo allocation{};
+    allocation.usage = VMA_MEMORY_USAGE_CPU_ONLY;
+    allocation.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VkBuffer staging = VK_NULL_HANDLE;
+    VmaAllocation staging_allocation = nullptr;
+    VmaAllocationInfo allocation_info{};
+    if (vmaCreateBuffer(m_allocator, &buffer_info, &allocation, &staging, &staging_allocation,
+                        &allocation_info) != VK_SUCCESS ||
+        allocation_info.pMappedData == nullptr) {
+        if (staging != VK_NULL_HANDLE) {
+            vmaDestroyBuffer(m_allocator, staging, staging_allocation);
+        }
+        vkLog().error("updateTextureRegion(): 上传缓冲创建失败");
+        return;
+    }
+    std::memcpy(allocation_info.pMappedData, pixels.data(), pixels.size());
+
+    VkCommandBuffer cmd = beginSingleTime();
+    // 与整张上传不同，这里贴图已经处于"可采样"布局：离开它、拷完再回来。
+    transitionImage(cmd, slot->image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, slot->layers,
+                    slot->mips);
+
+    VkBufferImageCopy region{};
+    // bufferRowLength 的单位是纹素。传 0 表示"行宽 = 拷贝宽度"，
+    // 而 ImGui 给的是整张图集的跨度，所以必须显式填，否则图像会斜着错开。
+    region.bufferRowLength = row_pitch / 4U;
+    region.imageSubresource = {
+        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+        .mipLevel = 0,
+        .baseArrayLayer = layer,
+        .layerCount = 1,
+    };
+    region.imageOffset = {.x = static_cast<std::int32_t>(x), .y = static_cast<std::int32_t>(y), .z = 0};
+    region.imageExtent = {.width = width, .height = height, .depth = 1};
+    vkCmdCopyBufferToImage(cmd, staging, slot->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                           &region);
+
+    transitionImage(cmd, slot->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
+                    slot->layers, slot->mips);
+    endSingleTime(cmd);
+    vmaDestroyBuffer(m_allocator, staging, staging_allocation);
+}
+
 void VkDeviceImpl::generateMipmaps(TextureHandle handle) {
     TextureSlot* slot = textureSlot(handle);
     if (slot == nullptr || slot->mips <= 1 || slot->image == VK_NULL_HANDLE) {
@@ -2923,6 +2989,16 @@ bool VkDeviceImpl::beginFrame() {
     return true;
 }
 
+bool VkDeviceImpl::captureFrame(std::vector<std::byte>& out, std::uint32_t& width,
+                                std::uint32_t& height) {
+    // 还没做：需要在 present 之前把交换链图像拷到 host-visible 缓冲，
+    // 还要处理图像布局与行序。调试需求先在 OpenGL 后端上满足。
+    (void)out;
+    width = 0;
+    height = 0;
+    vkLog().warn("captureFrame 尚未在 Vulkan 后端实现（先用 --backend opengl 截图）");
+    return false;
+}
 void VkDeviceImpl::endFrame() {
     if (!m_frame_open) {
         return;

@@ -53,6 +53,7 @@
   "options.language_title": "Interface Language",
   "options.language_note": "Switching languages takes effect immediately; every table is already in memory.",
   "options.language.system": "Follow System",
+  "options.language_none": "No language tables loaded",
 
   "options.video.render_distance": "Render Distance (chunks)",
   "options.video.enable_lod": "Enable LOD",

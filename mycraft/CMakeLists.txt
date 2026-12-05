@@ -233,10 +233,13 @@ if(MC_ENABLE_IMGUI)
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_draw.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_tables.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_widgets.cpp
+        # std::string 版的 InputText：UI 里不再有 char[128]，输入框全靠它。
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/misc/cpp/imgui_stdlib.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends/imgui_impl_sdl3.cpp
     )
     target_include_directories(mce-imgui PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/misc/cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends
     )
     target_link_libraries(mce-imgui

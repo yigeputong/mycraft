@@ -44,6 +44,15 @@ namespace mc::imgui {
 /** 初始化参数。 */
 struct Config {
     float font_size = 13.0f; /**< 逻辑字号；图集按 font_size * 像素密度构建。 */
+    /**
+     * 字体文件路径（绝对路径，或用 mc::assetPath() 算好的路径）。
+     *
+     * 留空则用 ImGui 自带的 13px 点阵字体——那个字体的设计尺寸就是 13px，
+     * 放大到 32px 之类的标题会明显发虚。游戏应当传一个真正的轮廓字体。
+     */
+    std::string font_path;
+    /** 是否按简体中文常用字集加载字形。只有 font_path 非空时生效。 */
+    bool font_cjk_ranges = true;
     bool save_layout = false; /**< 是否写布局文件；工具集默认不写。 */
     std::string layout_path = "imgui.ini"; /**< 布局文件路径。 */
     bool enable_keyboard_nav = true; /**< 键盘导航（Tab 切控件）。 */

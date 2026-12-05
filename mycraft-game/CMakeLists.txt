@@ -71,8 +71,15 @@ else()
     # 不碰旧引擎的 mc-client / game-server——"新客户端不依赖旧引擎"
     # 这条约束因此是可编译验证的。
     if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
-        add_executable(mycraft-next ${CMAKE_CURRENT_SOURCE_DIR}/src/app.cpp)
-        target_link_libraries(mycraft-next PRIVATE mc project_options project_sanitizer)
+        add_executable(mycraft-next
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/app.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/Ui.cpp
+        )
+        target_include_directories(mycraft-next PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+        # nlohmann_json 用来读写 level.json / settings.json——引擎的数据层把它当
+        # PRIVATE 依赖，游戏侧要自己用就得显式链接。
+        target_link_libraries(mycraft-next PRIVATE mc nlohmann_json::nlohmann_json
+                                                 project_options project_sanitizer)
         target_compile_definitions(mycraft-next PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
     endif()
 

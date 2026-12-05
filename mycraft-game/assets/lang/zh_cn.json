@@ -53,6 +53,7 @@
   "options.language_title": "界面语言",
   "options.language_note": "语言可随时切换，所有语言表在启动时已载入内存。",
   "options.language.system": "跟随系统",
+  "options.language_none": "没有可用的语言表",
 
   "options.video.render_distance": "渲染距离（区块）",
   "options.video.enable_lod": "启用 LOD",

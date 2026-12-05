@@ -6,26 +6,51 @@
 #include "MyCraft/window.hpp"
 #include "SDL3/SDL_video.h"
 
+#include "MyCraft/core.hpp"
+
 namespace mc::imgui {
 namespace {
+
+const Logger log{"imgui"};
 
 Window* g_window = nullptr;
 Config g_config{};
 float g_pixel_density = 1.0F;
 bool g_initialized = false;
 
-// 按像素密度重建字体图集。ImGui 的默认字体是 13px 位图，放大后必然糊，
-// 所以这里直接以 font_size * density 重新生成。
+// 按像素密度重建字体图集。ImGui 的默认字体是 13px 点阵，放大后必然糊，
+// 所以优先加载调用方给的轮廓字体；没给才退回默认字体。
 void buildFonts(ImGuiIO& io) {
+    // 缩放必须在烘焙图集之前设定：图集是按"当前生效的字号"光栅化的，
+    // 先 Build 再把 FontScaleMain 调大，得到的是 16px 位图被拉成 24px——糊。
+    ImGui::GetStyle() = ImGuiStyle{};
+    ImGui::GetStyle().FontScaleMain = g_pixel_density;
+    ImGui::GetStyle().FontScaleDpi = 1.0F;
+    ImGui::GetStyle().ScaleAllSizes(g_pixel_density);
+
     io.Fonts->Clear();
 
     ImFontConfig font_config;
-    font_config.SizePixels = g_config.font_size * g_pixel_density;
-    font_config.OversampleH = 1;
+    font_config.OversampleH = 2;
     font_config.OversampleV = 1;
     font_config.PixelSnapH = true;
-    io.Fonts->AddFontDefault(&font_config);
-    io.Fonts->Build();
+    font_config.RasterizerDensity = g_pixel_density;
+
+    ImFont* loaded = nullptr;
+    if (!g_config.font_path.empty()) {
+        // 用 ImGui 自己的文件读取：字体数据必须活到图集销毁，交给它管最省心。
+        const ImWchar* ranges =
+            g_config.font_cjk_ranges ? io.Fonts->GetGlyphRangesChineseSimplifiedCommon() : nullptr;
+        loaded = io.Fonts->AddFontFromFileTTF(g_config.font_path.c_str(), g_config.font_size,
+                                              &font_config, ranges);
+        if (loaded == nullptr) {
+            log.warn("font load failed, falling back to the built-in font: {}", g_config.font_path);
+        }
+    }
+    if (loaded == nullptr) {
+        font_config.SizePixels = g_config.font_size;
+        io.Fonts->AddFontDefault(&font_config);
+    }
 
     // 事件坐标已经是物理像素，因此 framebuffer scale 保持 1:1。
     io.DisplayFramebufferScale = ImVec2(1.0F, 1.0F);
@@ -65,11 +90,29 @@ bool init(Window& window, const Config& config) {
         io.IniFilename = nullptr;
     }
 
-    g_pixel_density = SDL_GetWindowPixelDensity(window.nativeHandle());
+    // UI 缩放取"系统显示比例"而不是 framebuffer 的像素密度：Windows 上
+    // SDL_GetWindowSizeInPixels 与 SDL_GetWindowSize 相等，像素密度恒为 1，
+    // 但用户把系统缩放设成 150% 时界面就该大 1.5 倍。
+    g_pixel_density = SDL_GetWindowDisplayScale(window.nativeHandle());
+    if (g_pixel_density <= 0.0F) {
+        g_pixel_density = SDL_GetWindowPixelDensity(window.nativeHandle());
+    }
     if (g_pixel_density <= 0.0F) {
         g_pixel_density = 1.0F;
     }
     buildFonts(io);
+    log.info("style: FontScaleMain={:.2f} FontScaleDpi={:.2f} FontSizeBase={:.2f} ItemSpacing={:.2f}",
+             ImGui::GetStyle().FontScaleMain, ImGui::GetStyle().FontScaleDpi,
+             ImGui::GetStyle().FontSizeBase, ImGui::GetStyle().ItemSpacing.y);
+    int logical_w = 0;
+    int logical_h = 0;
+    int pixel_w = 0;
+    int pixel_h = 0;
+    SDL_GetWindowSize(window.nativeHandle(), &logical_w, &logical_h);
+    SDL_GetWindowSizeInPixels(window.nativeHandle(), &pixel_w, &pixel_h);
+    log.info("font {}px, pixel density {:.2f}, display scale {:.2f}, logical {}x{}, pixels {}x{}",
+             g_config.font_size, g_pixel_density, SDL_GetWindowDisplayScale(window.nativeHandle()),
+             logical_w, logical_h, pixel_w, pixel_h);
 
     if (!ImGui_ImplSDL3_InitForOther(window.nativeHandle())) {
         ImGui::DestroyContext(context);

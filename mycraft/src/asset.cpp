@@ -19,7 +19,9 @@ namespace mc {
 namespace {
 
 const Logger& assetLog() {
-    const Logger logger{"asset"};
+    // static：Logger 现在是"值对象"（string_view + 枚举），返回引用就必须让它活
+    // 得比调用者久。少了 static 会返回悬垂引用——能编过，但那是未定义行为。
+    static const Logger logger{"asset"};
     return logger;
 }
 

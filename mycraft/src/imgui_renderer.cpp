@@ -46,7 +46,8 @@ const VertexLayout& uiVertexLayout() {
 }
 
 const Logger& uiLog() {
-    const Logger logger{"imgui-render"};
+    // static：Logger 是值对象，返回引用要求它活得比调用者久；少 static 即悬垂。
+    static const Logger logger{"imgui-render"};
     return logger;
 }
 
@@ -76,6 +77,10 @@ ImGuiRenderer::~ImGuiRenderer() { shutdown(); }
 bool ImGuiRenderer::initialize(IDevice& device, Backend backend) {
     m_device = &device;
     m_backend = backend;
+
+    // 声明支持动态纹理：字体按需光栅化（新字号出现时重新烘焙一小块图集）
+    // 完全靠这条标志，不声明的话 ImGui 只能拉伸已烘焙的那一档位图。
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
 
     // Vulkan 吃 SPIR-V；OpenGL 吃 SPIRV-Cross 转出来的 GLSL 文本（GL 的 SPIR-V 路径对
     // 独立纹理/采样器支持不好）。这里不依赖 asset 模块，所以自己拼两条路径。
@@ -126,46 +131,146 @@ bool ImGuiRenderer::initialize(IDevice& device, Backend backend) {
     return true;
 }
 
-bool ImGuiRenderer::ensureFontTexture() {
+bool ImGuiRenderer::syncTextures() {
     if (m_device == nullptr) {
         return false;
     }
-    if (m_font_texture.valid()) {
-        return true;
+
+    // ImGui 1.93 的动态纹理协议：后端每帧把 Textures[] 里的请求处理完，
+    // 并把状态回报成 OK / Destroyed。字体按需光栅化就靠这条链路。
+    //
+    // 官方后端（imgui_impl_opengl3 / imgui_impl_vulkan 的 RenderDrawData）遍历的是
+    // draw_data->Textures 而不是 platform_io.Textures：前者允许应用覆写或关闭更新。
+    // 我们跟着官方走，拿不到 ImDrawData 时再退回 platform_io。
+    const ImDrawData* draw_data = ImGui::GetDrawData();
+    // draw_data->Textures 是**指针**（可被应用置空以自行管理纹理更新），
+    // 所以两级判空：先取指针，再取它指向的列表。
+    const ImVector<ImTextureData*>* textures =
+        (draw_data != nullptr) ? draw_data->Textures : &ImGui::GetPlatformIO().Textures;
+    if (textures == nullptr) {
+        textures = &ImGui::GetPlatformIO().Textures;
     }
 
-    ImGuiIO const& io = ImGui::GetIO();
-    unsigned char* pixels = nullptr;
-    int width = 0;
-    int height = 0;
-    io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
-    if (pixels == nullptr || width <= 0 || height <= 0) {
-        return false;
+    for (ImTextureData* texture : *textures) {
+        if (texture == nullptr) {
+            continue;
+        }
+
+        AtlasSlot* slot = nullptr;
+        AtlasSlot* spare = nullptr;
+        for (AtlasSlot& candidate : m_atlases) {
+            if (candidate.key == texture) {
+                slot = &candidate;
+                break;
+            }
+            if (candidate.key == nullptr && spare == nullptr) {
+                spare = &candidate;
+            }
+        }
+
+        if (texture->Status == ImTextureStatus_WantDestroy) {
+            // 官方 GL 后端要等 `UnusedFrames > 0` 才真删：销毁请求发出时，
+            // 上一帧命令可能还在飞，立刻删就是"用已释放的纹理"。
+            // 我们两个后端共用一条路径，取 >= 2 覆盖 Vulkan 的双缓冲在飞帧。
+            if (texture->UnusedFrames < kDestroyDelayFrames) {
+                continue;
+            }
+            if (slot != nullptr) {
+                slot->texture.reset();
+                slot->key = nullptr;
+                slot->width = 0;
+                slot->height = 0;
+            }
+            texture->SetTexID(ImTextureID_Invalid);
+            texture->SetStatus(ImTextureStatus_Destroyed);
+            continue;
+        }
+
+        const bool wants_create = texture->Status == ImTextureStatus_WantCreate;
+        const bool wants_update = texture->Status == ImTextureStatus_WantUpdates;
+        if (!wants_create && !wants_update) {
+            continue;
+        }
+
+        if (slot == nullptr) {
+            slot = spare;
+        }
+        if (slot == nullptr) {
+            uiLog().error("UI 纹理槽已满（{}），图集更新被丢弃", kMaxAtlasTextures);
+            return false;
+        }
+
+        const auto width = static_cast<std::uint32_t>(texture->Width);
+        const auto height = static_cast<std::uint32_t>(texture->Height);
+        const auto pitch = static_cast<std::uint32_t>(texture->GetPitch());
+
+        // 尺寸变了就重建纹理：整张上传时尺寸不符会越界。
+        if (!slot->texture.valid() || slot->width != width || slot->height != height) {
+            slot->texture.reset();
+
+            TextureDesc desc{};
+            desc.width = width;
+            desc.height = height;
+            desc.array_layers = 1;
+            desc.format = TextureFormat::RGBA8_UNorm;
+            desc.usage = TextureUsage::Sampled;
+            desc.sampler.mag_filter = Filter::Linear;
+            desc.sampler.min_filter = Filter::Linear;
+            desc.sampler.wrap_u = WrapMode::ClampToEdge;
+            desc.sampler.wrap_v = WrapMode::ClampToEdge;
+            desc.debug_name = "imgui-font";
+            slot->texture = m_device->createTexture(desc);
+            slot->key = texture;
+            slot->width = width;
+            slot->height = height;
+            if (!slot->texture.valid()) {
+                uiLog().error("UI 图集纹理创建失败（{}x{}）", width, height);
+                slot->key = nullptr;
+                slot->width = 0;
+                slot->height = 0;
+                return false;
+            }
+            uiLog().debug("图集纹理重建：{}x{}", width, height);
+            texture->SetTexID(static_cast<ImTextureID>(slot->texture.handle().index));
+        }
+
+        // 增量更新走子矩形：官方两个后端都是这个做法。ImGui 只会往
+        // "从没用过的区域"写新字形，所以不存在读写同一区域的问题。
+        if (wants_update && !texture->Updates.empty()) {
+            for (const ImTextureRect& rect : texture->Updates) {
+                if (rect.w <= 0 || rect.h <= 0) {
+                    continue;
+                }
+                const auto* base = static_cast<const std::byte*>(texture->GetPixelsAt(rect.x, rect.y));
+                const std::size_t bytes =
+                    static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4U;
+                m_device->updateTextureRegion(slot->texture.handle(), 0,
+                                              static_cast<std::uint32_t>(rect.x),
+                                              static_cast<std::uint32_t>(rect.y),
+                                              static_cast<std::uint32_t>(rect.w),
+                                              static_cast<std::uint32_t>(rect.h),
+                                              std::span<const std::byte>(base, bytes), pitch);
+            }
+            texture->SetStatus(ImTextureStatus_OK);
+            continue;
+        }
+
+        // 新建（或重建）时必须整张上传：新图集的其余部分是未初始化的内存。
+        const auto* pixels = static_cast<const std::byte*>(texture->GetPixels());
+        const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U;
+        if (pixels != nullptr && size > 0) {
+            m_device->updateTexture(slot->texture.handle(), 0, 0,
+                                    std::span<const std::byte>(pixels, size));
+        }
+        texture->SetStatus(ImTextureStatus_OK);
     }
 
-    TextureDesc desc{};
-    desc.width = static_cast<std::uint32_t>(width);
-    desc.height = static_cast<std::uint32_t>(height);
-    desc.array_layers = 1;
-    desc.format = TextureFormat::RGBA8_UNorm;
-    desc.usage = TextureUsage::Sampled;
-    desc.sampler.mag_filter = Filter::Linear;
-    desc.sampler.min_filter = Filter::Linear;
-    desc.sampler.wrap_u = WrapMode::ClampToEdge;
-    desc.sampler.wrap_v = WrapMode::ClampToEdge;
-    desc.debug_name = "imgui-font";
-    m_font_texture = m_device->createTexture(desc);
-    if (!m_font_texture.valid()) {
-        return false;
+    for (const AtlasSlot& slot : m_atlases) {
+        if (slot.texture.valid()) {
+            return true;
+        }
     }
-
-    const auto* bytes = reinterpret_cast<const std::byte*>(pixels);
-    const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
-    m_device->updateTexture(m_font_texture.handle(), 0, 0, std::span<const std::byte>(bytes, size));
-
-    // 纹理句柄交给 ImGui 只是为了让它知道"图集已就绪"；真正的采样由我们固定绑定。
-    io.Fonts->SetTexID(reinterpret_cast<ImTextureID>(static_cast<std::uintptr_t>(m_font_texture.handle().index)));
-    return true;
+    return false;
 }
 
 bool ImGuiRenderer::ensureVertexCapacity(std::size_t bytes, bool index_buffer) {
@@ -204,7 +309,8 @@ bool ImGuiRenderer::addPass(SceneFrame& frame, std::uint32_t width, std::uint32_
     if (draw_data == nullptr || draw_data->TotalVtxCount == 0 || draw_data->TotalIdxCount == 0) {
         return false;
     }
-    if (!ensureFontTexture()) {
+    const bool synced = syncTextures();
+    if (!synced) {
         return false;
     }
 
@@ -237,6 +343,19 @@ bool ImGuiRenderer::addPass(SceneFrame& frame, std::uint32_t width, std::uint32_
         vertices += list->VtxBuffer.Size;
         std::memcpy(indices, list->IdxBuffer.Data, sizeof(ImDrawIdx) * static_cast<std::size_t>(list->IdxBuffer.Size));
         indices += list->IdxBuffer.Size;
+    }
+
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        for (int k = 0; k < 4; ++k) {
+            uiLog().info("vtx[{}] pos=({:.2f},{:.2f}) uv=({:.3f},{:.3f}) a={:.3f}", k,
+                         static_cast<const UiVertex*>(static_cast<const void*>(m_vertex_bytes.data()))[k].x,
+                         static_cast<const UiVertex*>(static_cast<const void*>(m_vertex_bytes.data()))[k].y,
+                         static_cast<const UiVertex*>(static_cast<const void*>(m_vertex_bytes.data()))[k].u,
+                         static_cast<const UiVertex*>(static_cast<const void*>(m_vertex_bytes.data()))[k].v,
+                         static_cast<const UiVertex*>(static_cast<const void*>(m_vertex_bytes.data()))[k].a);
+        }
     }
 
     if (!ensureVertexCapacity(vertex_bytes, false) || !ensureVertexCapacity(index_bytes, true)) {
@@ -297,7 +416,25 @@ bool ImGuiRenderer::addPass(SceneFrame& frame, std::uint32_t width, std::uint32_
             packet.base_vertex = static_cast<std::int32_t>(vertex_cursor);
             packet.instance_count = 1;
             packet.texture_count = 1;
-            packet.textures[0] = m_font_texture.handle();
+            // 每条指令用它自己声明的纹理：图集会随字号扩容而换对象，
+            // 指令里带的 TexID 就是我们登记纹理时写进去的句柄索引。
+            TextureHandle command_texture{};
+            const auto command_id = static_cast<std::uint32_t>(command.GetTexID());
+            for (const AtlasSlot& slot : m_atlases) {
+                if (slot.texture.valid() && slot.texture.handle().index == command_id) {
+                    command_texture = slot.texture.handle();
+                    break;
+                }
+            }
+            if (!command_texture.valid()) {
+                for (const AtlasSlot& slot : m_atlases) {
+                    if (slot.texture.valid()) {
+                        command_texture = slot.texture.handle();
+                        break;
+                    }
+                }
+            }
+            packet.textures[0] = command_texture;
             packet.scissor_x = static_cast<std::int32_t>(clip_left);
             packet.scissor_y = static_cast<std::int32_t>(clip_top);
             packet.scissor_width = static_cast<std::uint32_t>(clip_width);
@@ -314,7 +451,12 @@ bool ImGuiRenderer::addPass(SceneFrame& frame, std::uint32_t width, std::uint32_
 
 void ImGuiRenderer::shutdown() {
     m_pipeline.reset();
-    m_font_texture.reset();
+    for (AtlasSlot& slot : m_atlases) {
+        slot.texture.reset();
+        slot.key = nullptr;
+        slot.width = 0;
+        slot.height = 0;
+    }
     m_vertex_buffer.reset();
     m_index_buffer.reset();
     m_vertex_capacity = 0;

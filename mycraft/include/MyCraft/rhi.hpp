@@ -987,6 +987,30 @@ public:
                                std::span<const std::byte> data) = 0;
 
     /**
+     * 只更新一张贴图的某个矩形区域（mip 0）。
+     *
+     * 为什么需要它：ImGui 的动态字体图集只往"从未用过的区域"写新字形，
+     * 每帧整张重传的话，1024×1024 的图集就是每帧 4 MB 的巴士搬运。
+     * 官方后端（imgui_impl_opengl3 / imgui_impl_vulkan）都走子矩形上传。
+     *
+     * \param handle 目标贴图（必须是已创建的句柄）。
+     * \param layer 数组层。
+     * \param x 区域左上角 x，像素单位。
+     * \param y 区域左上角 y，像素单位；与贴图数据一样从**上边**算起。
+     * \param width 区域宽。
+     * \param height 区域高。
+     * \param pixels 区域第一行起始处的像素数据，长度至少 height * row_pitch。
+     * \param row_pitch 源数据每行字节数（可以大于 width * 每像素字节数）。
+     *
+     * \threadsafety 只能在一个录制线程上调用。
+     */
+    virtual void updateTextureRegion(TextureHandle handle, std::uint32_t layer,
+                                     std::uint32_t x, std::uint32_t y,
+                                     std::uint32_t width, std::uint32_t height,
+                                     std::span<const std::byte> pixels,
+                                     std::uint32_t row_pitch) = 0;
+
+    /**
      * 同步读回：先等 GPU 干完手头的活，再把缓冲内容拷到 out。
      *
      * 这是一次会阻塞的操作（Vulkan 侧要建 staging 并等待栅栏），只给调试、自检、
@@ -1049,6 +1073,22 @@ public:
      */
     [[nodiscard]] virtual std::uint32_t frameHeight() const noexcept = 0;
 
+    /**
+     * 把当前后台缓冲拷回 CPU。用途只有一个：**调试**（截图、逐像素比对）。
+     *
+     * 必须在 endFrame() 之前调用。返回的行序是 OpenGL 的原生顺序（**从下往上**），
+     * 写图片前通常要把行倒过来；两个后端都返回同一套行序，调用方不用分情况。
+     *
+     * \param out 输出缓冲，会被 resize 成 width * height * 4（RGBA8）。
+     * \param width 输出宽度（物理像素）。
+     * \param height 输出高度（物理像素）。
+     * \returns 是否成功；该后端未实现时返回 false 并打 warn。
+     *
+     * \threadsafety 录制线程。
+     * \since This function is available since MyCraft 0.5.0.
+     */
+    virtual bool captureFrame(std::vector<std::byte>& out, std::uint32_t& width,
+                              std::uint32_t& height) = 0;
     /**
      * 就绪判断：不需要窗口也能探测，给启动时选后端用。
      *

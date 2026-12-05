@@ -772,9 +772,9 @@ public:
      * 扫描 `<assetsRoot>` 下的数据包并构建只读快照。
      *
      * ```
-     * data/blocks/*.json  → 方块表（条目 id 由文件路径决定，air 恒为 0）
-     * data/items/*.json   → 独立物品表
-     * lang/*.json         → 显示名语言表（可选，缺失不算错误）
+     * data/blocks/<file>.json  → 方块表（条目 id 由文件路径决定，air 恒为 0）
+     * data/items/<file>.json   → 独立物品表
+     * lang/<file>.json         → 显示名语言表（可选，缺失不算错误）
      * ```
      *
      * 物品 id 分配顺序：先给 `providesItem` 的方块（按方块 id 顺序，即字典序），再给

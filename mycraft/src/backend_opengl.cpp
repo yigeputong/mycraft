@@ -371,6 +371,10 @@ public:
                       std::span<const std::byte> data) override;
     void updateTexture(TextureHandle handle, std::uint32_t layer, std::uint32_t mip_level,
                        std::span<const std::byte> data) override;
+    void updateTextureRegion(TextureHandle handle, std::uint32_t layer, std::uint32_t x,
+                             std::uint32_t y, std::uint32_t width, std::uint32_t height,
+                             std::span<const std::byte> pixels,
+                             std::uint32_t row_pitch) override;
     void readBuffer(BufferHandle handle, std::uint64_t offset,
                     std::span<std::byte> out) override;
     void generateMipmaps(TextureHandle handle) override;
@@ -379,6 +383,9 @@ public:
     void endFrame() override;
     [[nodiscard]] ICommandBuffer& frameCommandBuffer() override;
     void submit(ICommandBuffer& commands) override;
+    bool captureFrame(std::vector<std::byte>& out, std::uint32_t& width,
+                    std::uint32_t& height) override;
+
     void waitIdle() override;
 
     [[nodiscard]] std::uint32_t frameWidth() const noexcept override;
@@ -1028,6 +1035,36 @@ void GlDevice::updateTexture(TextureHandle handle, std::uint32_t layer,
                         toGlFormat(slot->format), toGlType(slot->format), data.data());
 }
 
+void GlDevice::updateTextureRegion(TextureHandle handle, std::uint32_t layer, std::uint32_t x,
+                                   std::uint32_t y, std::uint32_t width, std::uint32_t height,
+                                   std::span<const std::byte> pixels,
+                                   std::uint32_t row_pitch) {
+    TextureSlot const* slot = m_textures.get(handle);
+    if (slot == nullptr || width == 0 || height == 0) {
+        return;
+    }
+    if (pixels.empty()) {
+        g_log.error("updateTextureRegion(): 像素数据为空，已忽略");
+        return;
+    }
+
+    // 官方 imgui_impl_opengl3 在 UpdateTexture() 里做的就是这件事：临时改两个
+    // GL_UNPACK 状态、传完恢复。不恢复的话，后面任何 glTexImage* 都会沿用这里的
+    // 行宽假设，症状是"某张贴图突然斜了"——很难联想到是 UI 留下的状态。
+    GLint last_row_length = 0;
+    glGetIntegerv(GL_UNPACK_ROW_LENGTH, &last_row_length);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    // GL_UNPACK_ROW_LENGTH 的单位是像素，不是字节。
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(row_pitch / 4U));
+
+    glTextureSubImage3D(slot->id, 0, static_cast<GLint>(x), static_cast<GLint>(y),
+                        static_cast<GLint>(layer), static_cast<GLsizei>(width),
+                        static_cast<GLsizei>(height), 1, toGlFormat(slot->format),
+                        toGlType(slot->format), pixels.data());
+
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, last_row_length);
+}
+
 void GlDevice::readBuffer(BufferHandle handle, std::uint64_t offset,
                           std::span<std::byte> out) {
     BufferSlot* slot = m_buffers.get(handle);
@@ -1121,6 +1158,25 @@ void GlDevice::releaseFramebuffers() {
     m_framebuffers.clear();
 }
 
+bool GlDevice::captureFrame(std::vector<std::byte>& out, std::uint32_t& width,
+                            std::uint32_t& height) {
+    const std::uint32_t frame_width = frameWidth();
+    const std::uint32_t frame_height = frameHeight();
+    if (frame_width == 0 || frame_height == 0) {
+        return false;
+    }
+    width = frame_width;
+    height = frame_height;
+    const auto gl_width = static_cast<GLsizei>(frame_width);
+    const auto gl_height = static_cast<GLsizei>(frame_height);
+    out.resize(static_cast<std::size_t>(frame_width) * static_cast<std::size_t>(frame_height) * 4U);
+    // 从默认帧缓冲读：此时还停在 endFrame() 之前，内容就是这一帧画完的结果。
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    // 行序是"从下往上"，由调用方决定要不要翻转（PNG 存的是从上往下）。
+    glReadPixels(0, 0, gl_width, gl_height, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+    return true;
+}
 void GlDevice::endFrame() {
     if (m_sdl_window != nullptr) {
         SDL_GL_SwapWindow(m_sdl_window);
@@ -1472,6 +1528,8 @@ void GlCommandBuffer::draw(std::uint32_t vertex_count, std::uint32_t instance_co
 void GlCommandBuffer::drawIndexed(std::uint32_t index_count, std::uint32_t instance_count,
                                   std::uint32_t first_index, std::int32_t vertex_offset,
                                   std::uint32_t first_instance) {
+    while (glGetError() != GL_NO_ERROR) {
+    }
     const std::uint32_t index_size = (m_index_type == GL_UNSIGNED_INT) ? 4U : 2U;
     const std::uint64_t byte_offset = m_index_offset + (static_cast<std::uint64_t>(first_index) * index_size);
     glDrawElementsInstancedBaseVertexBaseInstance(
@@ -1479,6 +1537,7 @@ void GlCommandBuffer::drawIndexed(std::uint32_t index_count, std::uint32_t insta
         // NOLINTNEXTLINE(performance-no-int-to-ptr) GL 的索引偏移只能是 void*，没有整数重载
         reinterpret_cast<const void*>(static_cast<std::uintptr_t>(byte_offset)),
         static_cast<GLsizei>(instance_count), vertex_offset, first_instance);
+
 }
 
 void GlCommandBuffer::drawIndexedIndirect(BufferHandle buffer, std::uint64_t offset,
