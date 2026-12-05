@@ -1,8 +1,10 @@
 #include "MyCraft/rhi.hpp"
 
-#include <algorithm>
+#include <cstdint>
+#include <memory>
 #include <unordered_set>
 
+#include "MyCraft/core.hpp"
 #include "backend.hpp"
 
 namespace mc {
@@ -12,7 +14,7 @@ bool VertexLayout::valid() const noexcept {
     if (attributes.empty()) {
         return stride == 0;
     }
-    if (stride == 0 || stride > (1u << 20)) {
+    if (stride == 0 || stride > (1U << 20)) {
         return false;
     }
 
@@ -40,37 +42,24 @@ bool VertexLayout::valid() const noexcept {
 // =============================================================================
 // 后端分发
 //
-// 这里引用工厂函数就等于把那个后端的 .obj 拖进链接，所以每个 case 都按模块开关
-// 编译。没链进来的后端在这里直接"不存在"：isAvailable 返回 false，
-// createDevice 返回一条能看懂的错误，而不是 undefined symbol。
+// 只查注册表，不直接引用任何后端符号：链接行上有哪个后端，表里就有哪一条。
+// 没链进来的后端查表为 nullptr，isAvailable 返回 false，createDevice 返回一条
+// 能看懂的错误，而不是 undefined symbol。
 // =============================================================================
 
 bool IDevice::isAvailable(Backend backend) noexcept {
-    switch (backend) {
-#if defined(MC_ENABLE_RHI_GL)
-        case Backend::OpenGL: return isOpenGlAvailable();
-#endif
-#if defined(MC_ENABLE_RHI_VK)
-        case Backend::Vulkan: return isVulkanAvailable();
-#endif
-        default: break;
-    }
-    return false;
+    const detail::BackendEntry* entry = detail::findBackend(backend);
+    return entry != nullptr && entry->available != nullptr && entry->available();
 }
 
 Expected<std::shared_ptr<IDevice>> createDevice(Backend backend, const DeviceDesc& desc) {
-    switch (backend) {
-#if defined(MC_ENABLE_RHI_GL)
-        case Backend::OpenGL: return createOpenGlDevice(desc);
-#endif
-#if defined(MC_ENABLE_RHI_VK)
-        case Backend::Vulkan: return createVulkanDevice(desc);
-#endif
-        default: break;
+    const detail::BackendEntry* entry = detail::findBackend(backend);
+    if (entry == nullptr || entry->create == nullptr) {
+        return failAs<std::shared_ptr<IDevice>>(
+            "this graphics backend was not linked into the engine "
+            "(link mc, or mce-rhi which brings every enabled backend)");
     }
-    return failAs<std::shared_ptr<IDevice>>(
-        "this graphics backend was not compiled into the engine "
-        "(enable MC_ENABLE_RHI_GL or MC_ENABLE_RHI_VK)");
+    return entry->create(desc);
 }
 
 }  // namespace mc
