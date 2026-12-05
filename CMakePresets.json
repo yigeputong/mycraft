@@ -20,6 +20,7 @@
             "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
             "cacheVariables": {
                 "VCPKG_TARGET_TRIPLET": "x64-windows-static-md",
+                "VCPKG_MANIFEST_FEATURES": "image;graphics-gl;graphics-vk;game;net",
                 "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL"
             }
         },
@@ -56,6 +57,23 @@
             "binaryDir": "${sourceDir}/build/msvc-asan",
             "cacheVariables": {
                 "SANITIZER": "address"
+            }
+        },
+        {
+            "name": "windows-clang-headless",
+            "displayName": "Windows Clang Headless (仅引擎，无需 GPU/SDK)",
+            "inherits": "windows-clang",
+            "binaryDir": "${sourceDir}/build/clang-headless",
+            "cacheVariables": {
+                "MYCRAFT_BUILD_GAME": "OFF",
+                "MYCRAFT_BUILD_TESTS": "OFF",
+                "MC_ENABLE_WINDOW": "OFF",
+                "MC_ENABLE_IMGUI": "OFF",
+                "MC_ENABLE_RHI_GL": "OFF",
+                "MC_ENABLE_RHI_VK": "OFF",
+                "MC_ENABLE_NET": "OFF",
+                "VCPKG_MANIFEST_FEATURES": "",
+                "VCPKG_MANIFEST_NO_DEFAULT_FEATURES": "ON"
             }
         },
         {

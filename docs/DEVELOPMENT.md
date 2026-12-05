@@ -1,0 +1,344 @@
+# MyCraft 开发文档
+
+面向"要在 MyCraft 上写游戏"或"要改引擎"的人。API 逐条声明见 [`ENGINE_API.md`](ENGINE_API.md)，
+这里讲的是**怎么把它们按正确顺序用起来**，以及那些踩过才知道的坑。
+
+---
+
+## 1. 快速开始
+
+```powershell
+# 完整构建（引擎 + 游戏 + 两个后端）
+cmake --preset windows-clang
+cmake --build build\clang --config RelWithDebInfo --target mycraft
+
+# 只构建引擎内核（不需要 Vulkan SDK / GPU）
+cmake --preset windows-clang-headless
+cmake --build build\clang-headless --config RelWithDebInfo --target mce-data
+```
+
+冒烟测试是"新引擎长什么样"的可运行样本，**改引擎之后先跑它**：
+
+```powershell
+cd build\clang\RelWithDebInfo
+.\mc-smoke.exe --headless            # OpenGL，跑完自动退出
+.\mc-smoke.exe --vulkan --headless   # 同一份业务代码，换后端
+.\mc-smoke.exe --net                 # 传输层回环（默认不跑，避免防火墙弹窗）
+```
+
+十个用例（`math` / `ui` / `atlas` / `water` / `quad` / `inst` / `indirect` / `rtt` / `cube` / `cull` / `compute`）
+必须全 `ok`。**注意：用例全绿只证明"没崩、管线建成了"，不能证明画面是对的**——
+方向反了、纹理采到黑，用例照样 ok。涉及坐标系的改动必须人眼确认。
+
+---
+
+## 2. 模块与 target
+
+| CMake 选项 | target | 公开头 |
+|---|---|---|
+| 总是 | `mce-core` | `core.hpp`（错误/日志/生命周期） |
+| 总是 | `mce-data` | `data.hpp`（方块/物品/语言） |
+| `MC_ENABLE_NET` | `mce-net` | `net.hpp`（传输层） |
+| `MC_ENABLE_WINDOW` | `mce-window` | `window.hpp`、`platform.hpp` |
+| `MC_ENABLE_IMGUI` | `mce-imgui` | `imgui.hpp` |
+| `MC_ENABLE_RHI_GL` / `_VK` | `mce-rhi`（入口，装全部已启用后端） | `rhi.hpp` |
+| `MC_ENABLE_RHI_GL` | `mce-rhi-gl`（公开，可单独链） | —（OpenGL 后端实现） |
+| `MC_ENABLE_RHI_VK` | `mce-rhi-vk`（公开，可单独链） | —（Vulkan 后端实现） |
+| `MC_ENABLE_IMGUI` + 任一 RHI | `mce-ui` | `imgui_renderer.hpp` |
+| 任一 RHI | `mce-asset` | `asset.hpp` |
+
+聚合 target：`mc`（全量）、`mc-headless`（core + data）。
+
+RHI 有三层，名字别记混了：
+
+- `mce-rhi-impl` —— `rhi.cpp` 的实现（句柄池、设备分发），**不是给用户链的**；
+- `mce-rhi-gl` / `mce-rhi-vk` —— 两个后端，各自独立成库，公开可见；
+- `mce-rhi` —— **用户入口**，把实现和"当前构建里所有已启用的后端"装在一起。
+
+所以只链 `mce-rhi` 就够了。
+
+后端不是靠 `#ifdef` 分发的，而是**静态注册表**：每个后端在自己的 TU 里于静态
+初始化期登记一条记录（可用性探测 + 创建函数），`createDevice` 只查表。链接行上
+有哪个后端，表里就有哪一条；没有的查表得到 nullptr，返回一条能看懂的错误：
+
+```
+createDevice failed: this graphics backend was not linked into the engine
+(link mc, or mce-rhi which brings every enabled backend)
+```
+
+这也是 `mce-rhi` 用 `WHOLE_ARCHIVE` 链接后端的唯一原因：后端 TU 里没有被别处
+引用的符号，普通链接会把整个 `.obj` 丢掉，登记就不会发生。加后端时记得这条。
+
+未启用模块的公开头会 `#error`，所以"我忘了开开关"会在编译期暴露，不会在运行期变成空指针。
+
+---
+
+## 3. 程序骨架
+
+### 3.1 完整顺序
+
+```cpp
+#include <MyCraft/main.hpp>     // 必须在唯一一个含 main 的 TU 里包含
+#include <MyCraft/core.hpp>
+#include <MyCraft/platform.hpp>
+#include <MyCraft/window.hpp>
+#include <MyCraft/rhi.hpp>
+#include <MyCraft/scene.hpp>
+
+int main(int argc, char* argv[]) {
+    mc::addSink(std::make_shared<mc::ConsoleSink>(true));   // init 不挂 sink，自己挂
+
+    mc::Config config;
+    config.app_name = "demo";
+    config.features = mc::Feature::Video;
+    if (mc::Status status = mc::init(config); !status) {
+        return 1;
+    }
+
+    {   // ← 这个作用域就是生命周期：资源和设备必须在窗口之前消失
+        mc::Window window{{ .title = "demo", .width = 1280, .height = 720 }};
+        if (!window.valid()) {
+            mc::shutdown();
+            return 1;
+        }
+
+        auto device_result = mc::createDevice(mc::Backend::Vulkan, mc::DeviceDesc{.window = &window});
+        if (!device_result) {
+            mc::shutdown();
+            return 1;
+        }
+        const std::shared_ptr<mc::IDevice> device = std::move(*device_result);
+
+        // 资源（纹理/管线/缓冲）写在这里：它们必须比 device 活得短
+        bool running = true;
+        window.setEventHandler([&running](const mc::Event& event) {
+            if (event.type == mc::Event::Type::Quit ||
+                event.type == mc::Event::Type::WindowClosed) {
+                running = false;
+            }
+            return true;                    // true = 已消费
+        });
+
+        while (running) {
+            mc::pollEvents();               // 事件在回调里处理，无返回值
+            if (!device->beginFrame()) {
+                continue;                   // swapchain 正在重建，本帧跳过
+            }
+            mc::ICommandBuffer& commands = device->frameCommandBuffer();
+
+            mc::SceneFrame scene;
+            scene.setTargetExtent(device->frameWidth(), device->frameHeight());
+            // … 往 scene 里 addPass / 塞 packet …
+
+            scene.record(commands);
+            commands.end();
+            device->endFrame();
+        }
+
+        device->waitIdle();                 // 资源在 device 析构前必须先释放
+    }                                       // device → window 依次析构
+
+    mc::shutdown();
+    return 0;
+}
+```
+
+### 3.2 析构顺序（最容易写错的地方）
+
+```
+资源（纹理/缓冲/管线/Ref）   ← 最先销毁
+  ↓
+IDevice                      ← 它持有 GL 上下文 / VkDevice
+  ↓
+Window                       ← 它持有原生窗口，上下文挂在它上面
+  ↓
+mc::shutdown()               ← 最后
+```
+
+三条推论：
+
+1. **任何 `TextureRef` / `BufferRef` / `PipelineRef` 都必须比 `device` 先销毁**。
+   `Ref` 内部持 `weak_ptr<IDevice>`，设备已经没了就析构不了，句柄泄漏（Vulkan 上还会报校验层错误）。
+2. **不要在 `Window` 之后还碰 `device`**。GL 的 `glDelete*` 需要上下文，上下文挂在窗口上。
+3. **类成员按声明逆序析构**：如果 `struct Game { Window window; Ref<Device> device; }`，
+   实际顺序是 `device` 先、`window` 后——**顺序正好反了会崩**。写类的时候让
+   "资源 → 设备 → 窗口" 按声明顺序排列，析构时自然逆序正确。
+
+### 3.3 SDL 的归属
+
+`mc::init()` 内部调用 `SDL_Init`，`mc::shutdown()` 调用 `SDL_Quit`。**全进程只允许一套**。
+旧引擎（`Eng::*`）也在自己的 `Init` 里初始化 SDL，所以两套并存期间必须只有一个在跑——
+R7 迁移时这一点要先定，否则会出现"看起来能跑，退出时偶发崩溃"。
+
+---
+
+## 4. 帧循环的约定
+
+| 约定 | 原因 |
+|---|---|
+| `beginFrame()` 返回 `false` 就 `continue` | swapchain/`OUT_OF_DATE` 重建中，此时没有可用的帧命令缓冲 |
+| 每帧一个 `frameCommandBuffer()` | 它是持久对象，不要缓存引用到下一帧 |
+| 命令必须 `end()` | 漏掉会有未结束的渲染过程，Vulkan 校验层直接报错 |
+| **`scene.record()` 之后不要再录命令** | 场景层已经把 pass 收尾、恢复满目标裁剪框；再录就是在"pass 之外"画 |
+| 视口/裁剪框要在 pass 内设置，并成对恢复 | 它们是命令流状态，不继承、不自动复原 |
+
+最后一条是踩过的坑：曾经把"离屏预览"直接录在 `record()` 之后，OpenGL 上表现为
+"画在 UI 上层"，Vulkan 上直接导致后续 pass 失效（动态渲染要求 draw 必须在 render pass 内）。
+现在 `RenderPass` 自带 `setViewport()`，预览框变成了一个普通 pass。
+
+---
+
+## 5. 场景层怎么用
+
+```
+SceneFrame            一帧
+ ├─ RenderPass("rtt")  一个渲染目标 + 有序 packet
+ ├─ RenderPass("world")
+ └─ RenderPass("ui")
+```
+
+- **packet 是一次 draw 的全部输入**（管线、三条缓冲、贴图、push constant、包围盒、裁剪框）。
+  它是纯值类型，帧内有效，不持资源所有权。
+- **相邻并且状态完全相同的 packet 会被自动合并**，所以顺序有语义：同材质的连在一起能少 draw。
+- **`has_bounds` 不填就不参与剔除**。填了之后 `record(commands, &frustum)` 会剔除视锥外的包。
+- 合并与剔除是联动的：合并候选也必须可见，否则会出现"状态相同就把视锥外的包顺手并进来"的 bug。
+
+---
+
+## 6. 着色器
+
+### 6.1 源语言是 HLSL，产物是两套
+
+```
+xxx.vert.hlsl ──dxc──→ xxx.vert.vk.spv     (Vulkan)
+             └─dxc─→ (中间 .gl.spv) ──spirv-cross──→ xxx.vert.gl.glsl  (OpenGL)
+```
+
+为什么 OpenGL 不直接用 SPIR-V：DXC 把 `Texture2DArray` 和 `SamplerState` 编成**两个独立资源**，
+而 GL 的 `ARB_gl_spirv` 对"同一 binding 上两个变量"处理不了，实测采样恒为黑。
+spirv-cross 生成的 GLSL 会把它们合并成 `sampler2DArray`，这条路才通。
+
+### 6.2 命名即契约
+
+`quad.vert.hlsl` → `quad.vert.vk.spv` / `quad.vert.gl.glsl`，
+运行时用 `loadShader(device, backend, "quad", ShaderStage::Vertex)` 找它——**名字不带扩展名**。
+
+### 6.3 绑定契约
+
+| set | 内容 | GL 侧落点 |
+|---|---|---|
+| 0 | uniform / push constant | `binding 2`（push constant 用 UBO 顶替） |
+| 1 | 采样贴图 0..15 | `binding 0..15` |
+| 2 | 存储缓冲（SSBO） | `binding 32..39` |
+
+即 `globalBinding(set, binding) = set * 16 + binding`。
+
+写 push constant 的模板：
+
+```hlsl
+struct PushConstantsData { float4 tint; };
+#ifdef USE_OPENGL
+ConstantBuffer<PushConstantsData> pushConstants : register(b2, space0);
+#else
+[[vk::push_constant]] ConstantBuffer<PushConstantsData> pushConstants;
+#endif
+```
+
+`[[vk::push_constant]]` **不能直接修饰 cbuffer**，必须先有 struct（DXC 报
+`'push_constant' attribute only applies to global variables of struct type`）。
+
+### 6.4 改了着色器要重新链接 exe
+
+`mc_add_shaders` 的产物挂在 `LINK_DEPENDS` 上。没有这条时，只改 `.hlsl` 不会触发重链接，
+`POST_BUILD` 的拷贝也就不会跑——你改了半小时，跑的一直是第一版（这个坑踩过两次）。
+
+---
+
+## 7. 日志与错误
+
+```cpp
+constexpr mc::Logger log{"renderer"};     // 值对象：模块名 + 级别，零分配
+log.info("pipeline '{}' created", name);
+```
+
+- **日志对象按模块持有**，不要做全局单例；全局的只有 sink 列表。
+- `debug()` 只在 `MC_DETAIL_LOGS` 打开的构建里存在（Debug / RelWithDebInfo），
+  Release 下整段被丢掉，**参数也不会被求值**——可以放心写昂贵的表达式。
+- 失败不要抛异常，用 `Status` / `Expected<T>`：
+
+```cpp
+mc::Expected<mc::TextureRef> load(const std::string& path) {
+    auto image = mc::loadImage(mc::assetPath(path));
+    if (!image) {
+        return mc::failAs<mc::TextureRef>(image.error().message);
+    }
+    // …
+}
+```
+
+---
+
+## 8. 代码约定
+
+| 项 | 约定 |
+|---|---|
+| 命名空间 | 一律 `mc`，不再分层（不搞 `mc::render::` 这种） |
+| 命名 | 类型大驼峰 `RenderPass`；方法小驼峰 `addPass()`；成员变量 `m_` 前缀；常量 `kMaxPacketTextures` |
+| 头文件 | 公开头 `.hpp` 放 `mycraft/include/MyCraft/`，实现 `.cpp` 放 `mycraft/src/` |
+| 注释 | Doxygen，`# CategoryXxx` 开头，`\param` / `\returns` / `\threadsafety` |
+| 第三方 | **公开头不许出现** SDL/glm/Vulkan 的类型（`main.hpp` 是唯一例外） |
+| 错误 | 不抛异常；构造失败用 `Expected`，运行期错误用 `Status` |
+| 魔法数字 | 具名常量，`inline constexpr` |
+
+`clang-tidy` 的检查集在 `.clang-tidy`，`bugprone-*` 与 `performance-*` 视为错误。
+**不要全量跑 `--fix`**：它在"多行语句 + 类型推断"上会生成非法代码（实测把
+`m_buffers.alloc(slot)` 改成 `m_buffers.alloc(slot) = 0`）。按单检查、单文件修。
+
+---
+
+## 9. 构建系统
+
+- **编译缓存**：自动探测 `sccache`。关闭用 `-DMYCRAFT_USE_SCCACHE=OFF`，
+  换工具用 `-DMYCRAFT_COMPILER_LAUNCHER=ccache`。命中率可以 `sccache --show-stats` 看。
+- **依赖分层**（`vcpkg.json` features）：
+
+  | feature | 内容 |
+  |---|---|
+  | （默认） | `nlohmann-json`、`libiconv`、`sdl3` |
+  | `image` | `sdl3-image[jpeg,png]` |
+  | `graphics-gl` | `glad[extensions]` |
+  | `graphics-vk` | `vulkan-headers`、`volk`、`vulkan-memory-allocator`、`sdl3[vulkan]` |
+  | `game` | `assimp`、`glm` |
+  | `net` | `sdl3-net` |
+
+  `headless` 预设用 `VCPKG_MANIFEST_NO_DEFAULT_FEATURES` 只装默认那一组，
+  所以**没有 Vulkan SDK 的机器也能配置和编译内核**。
+
+- **两个构建目录不要共享 `VCPKG_INSTALLED_DIR`**：vcpkg 会按当前特性集清理该目录，
+  把另一个构建需要的包装删掉。
+
+---
+
+## 10. 踩坑清单（都是真发生过的）
+
+| 症状 | 真实原因 |
+|---|---|
+| `no template named '_Iter_diff_t'` 一堆标准库错误 | 某个头文件的 `namespace` 括号没配平 |
+| `SDL_main` 未定义符号 | `main` 写成了 `int main(int, char* const*)`，被 `#define main SDL_main` 改名后签名不匹配 |
+| `explicit specialization of 'std::hash<...>' after instantiation` | `std::hash` 特化放在了第一次使用之后 |
+| UI 文字跑到屏幕下半部分 | `glScissor` 的 y 原点不受 `glClipControl` 影响，仍是左下角 |
+| 视口位置整体上下颠倒 | 同上，`glViewport` 的 y 偏移也是左下角 |
+| 贴图全黑（GL） | 独立 `SamplerState` 没有对应的 GL 采样器对象；或 `sampler2DArray` 用了 `sampler2D` |
+| 改了着色器没生效 | 没有 `LINK_DEPENDS`，exe 不重链接，`POST_BUILD` 不跑 |
+| 顶点属性找不到 | GL 侧有反射校验会报错；Vulkan 没有反射，只会画糊 |
+| 整屏消失（Vulkan） | 正面绕序与视口翻转方向不匹配，三角形被当背面剔除 |
+| `mce-core` 编不过 / 找不到窗口符号 | `MC_ENABLE_*` 的宏必须定义在**读它的 TU 所属 target** 上 |
+
+---
+
+## 11. 还要做的事
+
+- `mce-net` 只有传输层，协议（握手、版本、断线）留在游戏侧。
+- 游戏仍跑在旧引擎上，R7 迁移未开始。
+- 没有 `install()` / `export()`，所以现在还不能被外部项目 `find_package`。
+- 没有应用循环门面（`app.hpp`）——按约定，骨架照第 3 节自己写。

@@ -7,23 +7,100 @@ project(mycraft VERSION 0.4.0 LANGUAGES C CXX)
 # =============================================================================
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# ---- 编译缓存 ----
+# sccache 走内容寻址缓存，同一份源码 + 同一套参数第二次编译直接命中。
+# 显式关闭：-DMYCRAFT_USE_SCCACHE=OFF；换成别的工具：-DMYCRAFT_COMPILER_LAUNCHER=ccache。
+# 找不到时静默跳过——缓存是加速项，不该让构建失败。
+option(MYCRAFT_USE_SCCACHE "用 sccache 加速编译（找到才启用）" ON)
+set(MYCRAFT_COMPILER_LAUNCHER "" CACHE STRING "编译器启动器（留空则由 MYCRAFT_USE_SCCACHE 决定）")
+
+if(MYCRAFT_COMPILER_LAUNCHER)
+    set(CMAKE_CXX_COMPILER_LAUNCHER "${MYCRAFT_COMPILER_LAUNCHER}")
+    set(CMAKE_C_COMPILER_LAUNCHER "${MYCRAFT_COMPILER_LAUNCHER}")
+    message(STATUS "编译缓存: ${MYCRAFT_COMPILER_LAUNCHER}")
+elseif(MYCRAFT_USE_SCCACHE)
+    find_program(MYCRAFT_SCCACHE sccache)
+    if(MYCRAFT_SCCACHE)
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${MYCRAFT_SCCACHE}")
+        set(CMAKE_C_COMPILER_LAUNCHER "${MYCRAFT_SCCACHE}")
+        message(STATUS "编译缓存: ${MYCRAFT_SCCACHE}")
+    else()
+        message(STATUS "编译缓存: 未找到 sccache，按普通方式构建")
+    endif()
+endif()
+
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")
 
 # =============================================================================
-# 2. 全局依赖查找 (vcpkg)
+# 2. 模块开关与依赖查找
+#
+# 顺序很重要：先声明"要哪些模块"，再决定"找哪些包"。
+# 引擎必须能在没有 Vulkan SDK / GPU 驱动的机器上构建（服务端、数据校验工具），
+# 所以图形相关的 find_package 全部挂在开关下面。
 # =============================================================================
-find_package(SDL3                  CONFIG REQUIRED)
-find_package(SDL3_image            CONFIG REQUIRED)
-find_package(SDL3_net              CONFIG REQUIRED)
-find_package(assimp                CONFIG REQUIRED)
-find_package(glad                  CONFIG REQUIRED)
-find_package(glm                   CONFIG REQUIRED)
-find_package(volk                  CONFIG REQUIRED)
-find_package(Vulkan                       REQUIRED)
-find_package(VulkanMemoryAllocator CONFIG REQUIRED)
-find_package(nlohmann_json         CONFIG REQUIRED)
+
+# ---- 本仓库（游戏侧）要用的模块 --------------------------------------
+# 引擎自己的默认值是"全关"（见 mycraft/CMakeLists.txt 的 option），这里只是本仓库
+# 这个消费者的声明。不带 FORCE，所以 `-DMC_ENABLE_IMGUI=OFF` 依然有效。
+option(MC_ENABLE_WINDOW "MyCraft: 窗口与输入（SDL video）" ON)
+option(MC_ENABLE_IMGUI "MyCraft: ImGui 平台层" ON)
+option(MC_ENABLE_RHI_GL "MyCraft: OpenGL 4.6 后端" ON)
+option(MC_ENABLE_RHI_VK "MyCraft: Vulkan 1.3 后端" ON)
+option(MC_ENABLE_NET    "MyCraft: 传输层（SDL3_net）" ON)
+
+option(MYCRAFT_BUILD_GAME "构建游戏与服务端（需要旧引擎、assimp、SDL3_net）" ON)
+option(MYCRAFT_BUILD_TESTS "构建 RHI 冒烟测试" ON)
+
+set(MYCRAFT_GRAPHICS OFF)
+if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
+    set(MYCRAFT_GRAPHICS ON)
+endif()
+
+# ---- 内核：任何构建都需要 ---------------------------------------------
+# SDL3 只用到它的 IO / 平台 / 计时，不碰 window 之外的东西，所以带窗口的机器和
+# 纯命令行机器都能满足；nlohmann_json 是数据层的头文件库。
+find_package(SDL3                 CONFIG REQUIRED)
+find_package(nlohmann_json        CONFIG REQUIRED)
+
+# ---- 图形：只有开了 RHI 才找 ------------------------------------------
+if(MYCRAFT_GRAPHICS)
+    # 贴图解码（PNG -> 2D 数组）
+    find_package(SDL3_image CONFIG REQUIRED)
+endif()
+if(MC_ENABLE_RHI_GL OR MYCRAFT_BUILD_GAME)
+    find_package(glad CONFIG REQUIRED)
+endif()
+if(MC_ENABLE_RHI_VK OR MYCRAFT_BUILD_GAME)
+    find_package(volk                      CONFIG REQUIRED)
+    # 只依赖 vulkan-headers，不依赖 vulkan-loader：加载器由 volk 在运行期自己找
+    # （vulkan-1.dll / libvulkan.so）。所以这里 QUIET，拿不到就完全不链 Vulkan::Vulkan。
+    find_package(Vulkan QUIET)
+    find_package(VulkanMemoryAllocator     CONFIG REQUIRED)
+endif()
+
+# Vulkan 加载器只用于链接（volk 运行期也会自己 dlopen）。没装 loader 时留空，
+# 下游用 ${MYCRAFT_VULKAN_LOADER} 而不是硬写 Vulkan::Vulkan。
+if(TARGET Vulkan::Vulkan)
+    set(MYCRAFT_VULKAN_LOADER Vulkan::Vulkan)
+else()
+    set(MYCRAFT_VULKAN_LOADER "")
+    message(STATUS "未找到 Vulkan 加载器：只链 volk，运行期由 volk 动态加载 vulkan-1.dll")
+endif()
+
+# ---- 网络：引擎的传输层与旧引擎的 mc-net 都用 SDL3_net ------------------
+# 拆成独立 feature 之后，headless 构建（关掉 MC_ENABLE_NET）不会拉它。
+if(MC_ENABLE_NET OR MYCRAFT_BUILD_GAME)
+    find_package(SDL3_net CONFIG REQUIRED)
+endif()
+
+# ---- 旧引擎：只有要构建游戏才找 ---------------------------------------
+# R7 把游戏迁到新引擎之后，这几行连同 mycraft/CMakeLists.txt 里的旧引擎目标一起删。
+if(MYCRAFT_BUILD_GAME)
+    find_package(assimp   CONFIG REQUIRED)
+    find_package(glm      CONFIG REQUIRED)
+endif()
 
 # =============================================================================
 # 3. 核心开发选项
@@ -221,15 +298,27 @@ if (SANITIZER)
 endif()
 
 # =============================================================================
-# 5. Shader 编译逻辑
+# 5. Shader 编译逻辑（游戏侧遗留的 GLSL 管线）
 # =============================================================================
+# 引擎自己的着色器已经改用 HLSL + DXC（见 mycraft/cmake/MyCraftShaders.cmake），
+# 不再需要 glslc。这里剩下的是游戏侧还没迁移的 12 个 GLSL 源，属于 R7 的收尾工作。
+# 所以 glslc 缺失时只警告：引擎、冒烟测试、纯数据工具都不受影响。
 find_program(GLSLC_EXECUTABLE glslc HINTS "$ENV{PATH}")
-if(NOT GLSLC_EXECUTABLE)
-    message(FATAL_ERROR "glslc not found")
+if(GLSLC_EXECUTABLE)
+    message(STATUS "glslc: ${GLSLC_EXECUTABLE}")
+else()
+    message(WARNING
+        "没找到 glslc：游戏侧那批 GLSL 着色器不会被编译。"
+        "引擎自身用 DXC 出 SPIR-V/GLSL，不受影响；要跑游戏请装 Vulkan SDK 并把 Bin 加进 PATH。")
 endif()
-message(STATUS "glslc: ${GLSLC_EXECUTABLE}")
 
-function(add_glsl_shader TARGET NAME)
+if(NOT GLSLC_EXECUTABLE)
+    # 给一个空实现：目标照样存在，下游的 add_dependencies 不会因为找不到目标而报错。
+    function(add_glsl_shader TARGET NAME)
+        add_custom_target(${TARGET})
+    endfunction()
+else()
+    function(add_glsl_shader TARGET NAME)
     # assets 位于 mycraft/ 业务层子目录，使用 PROJECT_SOURCE_DIR 显式定位，
     # 不依赖调用点的 CMAKE_CURRENT_SOURCE_DIR（原写法过于隐式）
     set(SRC_DIR ${PROJECT_SOURCE_DIR}/mycraft-game/assets/shaders/src)
@@ -250,14 +339,12 @@ function(add_glsl_shader TARGET NAME)
 
     add_custom_target(${TARGET} DEPENDS ${VERT_VK} ${FRAG_VK} ${VERT_GL} ${FRAG_GL})
 endfunction()
+endif()
 
-# ---- 本项目（游戏侧）用到的引擎模块 --------------------------------
-# 引擎自己的默认值是"全关"：新消费者什么都不配就得到最小内核 mc-core。
-# 这里是本仓库的消费者声明，改这里而不是改引擎默认值。
-set(MC_ENABLE_WINDOW ON CACHE BOOL "" FORCE)
-set(MC_ENABLE_IMGUI  ON CACHE BOOL "" FORCE)
-set(MC_ENABLE_RHI_GL ON CACHE BOOL "" FORCE)
-set(MC_ENABLE_RHI_VK ON CACHE BOOL "" FORCE)
-
+# ---- 工程目录 ---------------------------------------------------------
+# 引擎永远构建；游戏依赖旧引擎与 assimp，可以用 -DMYCRAFT_BUILD_GAME=OFF 跳过，
+# 这就是"在没有图形/SDK 的机器上构建引擎"的入口。
 add_subdirectory(mycraft)
-add_subdirectory(mycraft-game)
+if(MYCRAFT_BUILD_GAME)
+    add_subdirectory(mycraft-game)
+endif()

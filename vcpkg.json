@@ -1,32 +1,73 @@
 {
+  "name": "mycraft",
+  "version-string": "0.5.0",
+  "description": "MyCraft 引擎与游戏。依赖按特性分组：默认装桌面开发全套，headless 构建用 VCPKG_MANIFEST_NO_DEFAULT_FEATURES 只装内核。",
+  "default-features": [
+    "image",
+    "graphics-gl",
+    "graphics-vk",
+    "game",
+    "net"
+  ],
   "dependencies": [
-    "assimp",
-    {
-      "name": "glad",
-      "features": [
-        "extensions"
-      ]
-    },
-    "glm",
     "nlohmann-json",
+    "libiconv",
     {
       "name": "sdl3",
-      "features": [
-        "vulkan"
-      ]
-    },
-    {
-      "name": "sdl3-image",
-      "features": [
-        "jpeg",
-        "png"
-      ]
-    },
-    "sdl3-net",
-    "libiconv",
-    "volk",
-    "vulkan",
-    "vulkan-memory-allocator"
+      "default-features": false
+    }
   ],
+  "features": {
+    "image": {
+      "description": "贴图解码（PNG/JPEG -> RGBA 数组）",
+      "dependencies": [
+        {
+          "name": "sdl3-image",
+          "features": [
+            "jpeg",
+            "png"
+          ]
+        }
+      ]
+    },
+    "graphics-gl": {
+      "description": "OpenGL 4.6 后端：glad（带扩展声明）",
+      "dependencies": [
+        {
+          "name": "glad",
+          "features": [
+            "extensions"
+          ]
+        }
+      ]
+    },
+    "graphics-vk": {
+      "description": "Vulkan 后端：vulkan-headers + volk（loader 由 volk 负责）+ VMA",
+      "dependencies": [
+        "vulkan-headers",
+        "volk",
+        "vulkan-memory-allocator",
+        {
+          "name": "sdl3",
+          "features": [
+            "vulkan"
+          ]
+        }
+      ]
+    },
+    "game": {
+      "description": "旧引擎与游戏本体：模型导入 / 数学（R7 后只剩数学）",
+      "dependencies": [
+        "assimp",
+        "glm"
+      ]
+    },
+    "net": {
+      "description": "旧引擎的联网（mc-net，R7 删除；引擎新网络层将来自己实现）",
+      "dependencies": [
+        "sdl3-net"
+      ]
+    }
+  },
   "builtin-baseline": "5d68747adeb88f05aac8ca4d18d29e50296509b1"
 }
