@@ -4,6 +4,7 @@
 #include <imgui_impl_sdl3.h>
 
 #include "MyCraft/window.hpp"
+#include "SDL3/SDL_events.h"
 #include "SDL3/SDL_video.h"
 
 #include "MyCraft/core.hpp"
@@ -121,8 +122,31 @@ bool init(Window& window, const Config& config) {
     }
 
     // ImGui 必须比业务代码先看到事件，否则拖窗口/输入法会抢焦点。
-    window.setRawEventHandler([](const SDL_Event& event) {
-        return ImGui_ImplSDL3_ProcessEvent(&event);
+    //
+    // 但"后端处理了"不等于"业务不该看到"：ImGui_ImplSDL3_ProcessEvent 对几乎所有
+    // 鼠标键盘事件都返回 true，照它的返回值拦下来，游戏就永远收不到走路和视角输入
+    // （症状是 UI 一切正常、画面纹丝不动）。真正该拦的判断依据是 WantCapture*，
+    // 而且相对鼠标模式（游戏内）下视角优先，UI 不抢鼠标。
+    window.setRawEventHandler([&window](const SDL_Event& event) {
+        ImGui_ImplSDL3_ProcessEvent(&event);
+        const ImGuiIO& io = ImGui::GetIO();
+        const bool locked = window.relativeMouse();
+        switch (event.type) {
+            case SDL_EVENT_MOUSE_MOTION:
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_BUTTON_UP:
+            case SDL_EVENT_MOUSE_WHEEL:
+                return !locked && io.WantCaptureMouse;
+            case SDL_EVENT_KEY_DOWN:
+            case SDL_EVENT_KEY_UP:
+                return !locked && io.WantCaptureKeyboard;
+            case SDL_EVENT_TEXT_INPUT:
+                return true;  // 文本输入只归 ImGui，业务不需要
+            default:
+                // 窗口事件（关闭、改变尺寸、焦点）必须继续往下传，
+                // 否则点关闭按钮没反应。
+                return false;
+        }
     });
 
     g_initialized = true;

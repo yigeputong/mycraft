@@ -260,6 +260,8 @@ struct Options {
     bool play = false;
     // 调试：headless 下自动按住前进，用来验碰撞与流式加载（没有窗口就按不了键）。
     bool walk = false;
+    // 调试：每 120 帧打一行心跳（帧号、fps、玩家位置），用来确认窗口在连续出帧。
+    bool log_frames = false;
     std::string assets_root = "assets";
     // 调试：渲染到第 screenshot_frame 帧时把窗口内容存成 PNG 然后退出。
     std::string screenshot;
@@ -278,6 +280,8 @@ struct Options {
             options.play = true;
         } else if (arg == "--walk") {
             options.walk = true;
+        } else if (arg == "--log-frames") {
+            options.log_frames = true;
         } else if (arg == "--assets" && (i + 1) < argc) {
             options.assets_root = argv[++i];
         } else if (arg == "--screenshot" && (i + 1) < argc) {
@@ -454,6 +458,12 @@ int App::run() const {
         state.device_info.driver_version = info.driver;
         state.device_info.shading_language = info.shading_language;
 
+        // 进游戏内就把光标锁进窗口：第一人称视角靠相对位移，光标不锁的话
+        // 会贴着屏幕边缘、而且一点击就点到别的窗口上。退回菜单时再放开。
+        if (state.state == game::ui::GameState::Playing) {
+            window.setRelativeMouse(true);
+        }
+
         // Frame 必须跨帧存活：设置面板直接改 frame.render / frame.window。
         game::ui::Frame frame;
         frame.width = device->frameWidth();
@@ -517,6 +527,8 @@ int App::run() const {
         actions.set_player_fly_mode = [&state](bool enabled) { state.player_fly_mode = enabled; };
 
         bool running = true;
+        // 调试截图只做一次：取完继续跑，不改变循环的退出条件。
+        bool screenshot_taken = false;
         game::player::Input player_input;
         // 键盘状态按"按下/松开"维护，而不是每帧查键盘：事件是离散的，
         // 查 SDL 键盘状态会把 ImGui 抢走的按键也算进来。
@@ -600,6 +612,13 @@ int App::run() const {
             frame.height = static_cast<int>(device->frameHeight());
             state.fps = delta > 0.0 ? static_cast<float>(1.0 / delta) : 0.0F;
             state.frame_ms = static_cast<float>(delta * 1000.0);
+
+            // 窗口失焦时 SDL 会自己解除相对鼠标模式，回到游戏内要再锁一次，
+            // 否则视角只能转到光标撞上屏幕边缘为止。
+            const bool playing = state.state == game::ui::GameState::Playing;
+            if (playing != window.relativeMouse()) {
+                window.setRelativeMouse(playing);
+            }
 
             // 卡顿一帧就把人埋进地里：dt 截断到 100ms，和物理步长无关，但足够稳。
             const float dt = static_cast<float>(std::min(delta, 0.1));
@@ -701,7 +720,10 @@ int App::run() const {
             }
 
             // 截图必须在 endFrame() 之前：交换缓冲之后后台缓冲的内容不再有定义。
-            if (!m_options.screenshot.empty() && frame_index >= m_options.screenshot_frame) {
+            // 只截一帧就走，不打断后面的帧——有窗口时用户是来看连续画面的，不该
+            // 因为开了调试截图就把窗口关掉。headless 有自己的帧数上限，会自己退。
+            if (!m_options.screenshot.empty() && !screenshot_taken &&
+                frame_index >= m_options.screenshot_frame) {
                 std::vector<std::byte> pixels;
                 std::uint32_t shot_width = 0;
                 std::uint32_t shot_height = 0;
@@ -711,11 +733,17 @@ int App::run() const {
                 } else {
                     g_log.error("screenshot failed");
                 }
-                running = false;
+                screenshot_taken = true;
             }
 
             device->endFrame();
             ++frame_index;
+            // 心跳：确认窗口在连续出帧。默认关，--log-frames 打开。
+            if (m_options.log_frames && (frame_index % 120U) == 0U) {
+                g_log.info("frame {:6}  {:.1f} fps  玩家 ({:.1f}, {:.1f}, {:.1f})  区块 {}", frame_index,
+                           1.0F / std::max(dt, 1.0e-6F), player.position.x, player.position.y,
+                           player.position.z, terrain_world.chunks().size());
+            }
         }
 
         g_log.info("frames  : {}", frame_index);
