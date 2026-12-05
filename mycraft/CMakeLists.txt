@@ -180,10 +180,14 @@ add_library(mce-core STATIC
 target_include_directories(mce-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mce-core
     PUBLIC SDL3::SDL3
+           glm::glm
     PRIVATE project_options project_sanitizer
 )
 target_compile_definitions(mce-core
     PUBLIC MC_ENABLE_CORE=1
+           # 引擎的裁剪空间约定：深度 [0,1]、Y 向下。这个宏必须在 include glm 之前
+           # 生效，所以走 PUBLIC 编译定义而不是在某个头里 #define。
+           GLM_FORCE_DEPTH_ZERO_TO_ONE=1
            MYCRAFT_ENGINE_VERSION="${MYCRAFT_ENGINE_VERSION}"
            MYCRAFT_ENGINE_VERSION_MAJOR=${MYCRAFT_ENGINE_VERSION_MAJOR}
            MYCRAFT_ENGINE_VERSION_MINOR=${MYCRAFT_ENGINE_VERSION_MINOR}

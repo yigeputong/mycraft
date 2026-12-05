@@ -36,7 +36,7 @@
 ```
 
 `data.hpp` 只依赖 `core.hpp`；`ecs.hpp` 不依赖引擎内任何头；`scene.hpp` 依赖
-`rhi.hpp`，`rhi.hpp` 不反向依赖 `scene.hpp`——这条单向性是渲染分层的底线。`math.hpp` 不依赖任何东西，被 `rhi.hpp`（投影矩阵）和业务层共用。
+`rhi.hpp`，`rhi.hpp` 不反向依赖 `scene.hpp`——这条单向性是渲染分层的底线。数学用第三方 glm（内核依赖），不再有引擎自带的 `math.hpp`。
 
 **两世代共存**：仓库里还有旧引擎（`Engine.hpp` / `IGame.hpp`，命名空间 `Eng`）。
 新旧同名概念语义不同，同一个 TU 里不能同时用，R7 会整体拆掉旧的。
@@ -79,7 +79,7 @@ inline constexpr std::uint32_t    kEngineVersionPatch = MYCRAFT_ENGINE_VERSION_P
 | `ecs.hpp` | 否 | freelist/generation 表无锁；要并行就按实体分片，别给存储加锁 |
 | `net.hpp` | 否 | 每个 `NetChannel` 归一个线程；服务端多连接时每个连接一个 channel，分别轮询 |
 | `data.hpp` | 部分 | `GameData` 加载后只读，`const` 查询可并发；`Load`/`SetLanguage`/`RefreshItemStackComponents` 不可 |
-| `math.hpp` | 是 | 纯值类型与纯函数，无全局状态；可以随便并发 |
+| glm | 是 | 纯值类型与纯函数，无全局状态；可以随便并发 |
 
 ## 2. 模块开关 → target
 
@@ -617,51 +617,36 @@ template <> struct std::hash<mc::ResourceLocation> {
 三条硬约定：数字 id 由加载顺序决定、**绝不进存档**；方块与物品是两套 id 空间；
 `mycraft:air` 恒 0、物品 0 恒为 `NO_ITEM`。
 
-## 12. `math.hpp` — 向量与矩阵
+## 12. 数学：glm
 
-公开头零第三方依赖（**不引 glm**）。矩阵是列主序、64 字节，可以直接当 push constant 或 uniform 上传，不需要任何转换。
+数学不在引擎里另造一套，直接用 **glm**。它是引擎的**内核依赖**（任何构建都装），
+并且由 `mce-core` 以 `PUBLIC` 方式下发一个编译定义：
 
-```cpp
-inline constexpr float kPi = 3.14159265358979323846f;  // 圆周率
-float radians(float degrees) noexcept;                  // 角度 → 弧度
-float degrees(float radians) noexcept;                  // 弧度 → 角度
-
-struct Vec2 { float x, y; };
-struct Vec3 { float x, y, z; };                         // 12 字节，可直接进顶点布局
-struct Vec4 { float x, y, z, w; };                      // 16 字节，std140 友好
-Vec3 operator+(Vec3 a, Vec3 b) noexcept;                // 逐分量运算，另有 - * / 与 Vec2/Vec4 同形版本
-float dot(Vec3 a, Vec3 b) noexcept;                     // 点积
-Vec3 cross(Vec3 a, Vec3 b) noexcept;                    // 叉积
-float length(Vec3 v) noexcept;                          // 长度
-Vec3 normalize(Vec3 v) noexcept;                        // 归一化；零向量返回零（不是 NaN）
-Vec3 lerp(Vec3 a, Vec3 b, float t) noexcept;            // 线性插值
-
-struct Mat4 {
-    std::array<float, 16> v{};                          // 列主序：v[column * 4 + row]
-    float* data() noexcept;                             // 给 push constant / uniform 直接读
-    const float* data() const noexcept;                 // 同上，只读
-    static Mat4 identity() noexcept;                    // 单位矩阵
-};
-Mat4 operator*(const Mat4& a, const Mat4& b) noexcept;  // 与 GLSL 的 mat4 乘法同序
-Mat4 translation(Vec3 offset) noexcept;                 // 平移
-Mat4 scaling(Vec3 factor) noexcept;                     // 缩放
-Mat4 rotationX(float radians) noexcept;                 // 绕 X 轴
-Mat4 rotationY(float radians) noexcept;                 // 绕 Y 轴
-Mat4 rotationZ(float radians) noexcept;                 // 绕 Z 轴
-Vec3 transformPoint(const Mat4& m, Vec3 point) noexcept;      // 作用在点上：带上平移，最后除 w
-Vec3 transformDirection(const Mat4& m, Vec3 dir) noexcept;    // 作用在方向上：w = 0，忽略平移
-Mat4 inverse(const Mat4& m) noexcept;                         // 逆矩阵；奇异时返回单位阵
-Mat4 lookAt(Vec3 eye, Vec3 center, Vec3 up) noexcept;         // 视图矩阵（右手系）
-
-enum class ClipDepth : std::uint8_t {
-    NegativeOneToOne,  // OpenGL：深度 [-1, 1]
-    ZeroToOne,         // Vulkan / D3D：深度 [0, 1]
-};
-Mat4 perspective(float fov_y_radians, float aspect, float near_plane, float far_plane,
-                 ClipDepth clip) noexcept;              // 透视投影
+```cmake
+GLM_FORCE_DEPTH_ZERO_TO_ONE=1
 ```
 
-`rhi.hpp` 的 `makePerspective(...)` 固定用 `ClipDepth::ZeroToOne`：三个后端统一，业务只写一份投影矩阵，不需要知道跑在哪。
+这一个宏就是引擎的裁剪空间契约：深度 `[0, 1]`、Y 向下、右手系。它必须在 include
+glm 之前生效——`rhi.hpp` 里有 `#error` 守卫，自己 `find_package(glm)` 却忘了带这个
+定义的工程会当场被拦下，而不是等到"远处的东西突然消失"才发现。
+
+列主序是 glm 的固有布局，`glm::mat4` 的 16 个 float 可以原样 memcpy 进 push
+constant（HLSL 的 `float4x4` 默认也是列主序），不需要转置。
+
+```cpp
+glm::mat4 view = glm::lookAt(glm::vec3{0.0F, 0.0F, 6.0F}, glm::vec3{0.0F},
+                             glm::vec3{0.0F, 1.0F, 0.0F});            // 视图
+glm::mat4 proj = mc::makePerspective(0.9F, aspect, 0.1F, 500.0F);      // 投影，见下
+glm::mat4 model = glm::translate(glm::mat4{1.0F}, position) *
+                  glm::rotate(glm::mat4{1.0F}, yaw, glm::vec3{0.0F, 1.0F, 0.0F}) *
+                  glm::scale(glm::mat4{1.0F}, scale);
+```
+
+引擎只额外提供 `makePerspective`（在 `rhi.hpp`，一行转发 `glm::perspective`）：
+深度约定要跟后端绑定，这个决定不能散落在业务代码里。
+
+其余需要什么就用 glm 的什么——`glm::quat`（朝向）、`glm::inverse`、`glm::decompose`、
+`glm::intersectRayPlane`……引擎不再重复实现，也不再维护 `Vec3`/`Mat4` 这类同义类型。
 
 裁剪空间一律按 D3D/Vulkan 约定（Y 向下、深度 [0,1]、正面按 NDC 逆时针）。GL 后端用
 `glClipControl(GL_UPPER_LEFT, GL_ZERO_TO_ONE)` 把自己摆成同样的形态，所以投影矩阵只有一份，
@@ -717,5 +702,5 @@ class NetListener {
 - `rhi.hpp` 没有 storage image（只支持 SSBO 读写）；没有多颜色附件、没有 MSAA。
 - `scene.hpp` 不建材质、不做 RenderGraph、透明 pass 的 `transparentLess` 尚未被真实使用。
 - `data.hpp` 没有公开的校验入口（`--validate-data` 的 `DataValidation` 仍在游戏侧）。
-- `math.hpp` 只有 2D/3D 刚体需要的部分：没有四元数、没有欧拉角互转、没有几何相交测试（视锥剔除的 `Frustum` 在 `scene.hpp` 里自己算）。
+- 数学全交给 glm，引擎没有自己的向量/矩阵类型；视锥剔除的 `Frustum` 仍是 `scene.hpp` 里的纯 float 实现（公开头不因此引入 glm 之外的依赖）。
 - 没有任何 `install()` / `export()` 目标，外部工程无法 `find_package`；也没有着色器构建的公开入口（`glslc` 规则现在写在 `mycraft/CMakeLists.txt` 里）。

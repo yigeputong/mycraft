@@ -92,8 +92,16 @@
 #error "MyCraft: RHI 未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_RHI_GL ON) 和/或 set(MC_ENABLE_RHI_VK ON)，并链接 mc。"
 #endif
 
+// glm 的深度范围必须是 [0,1]；这个宏由 mce-core 作为 PUBLIC 定义下发。
+// 在 include glm 之前检查，否则查的是"已经被影响过一遍"的宏状态。
+#if !defined(GLM_FORCE_DEPTH_ZERO_TO_ONE)
+#error "MyCraft: 需要 GLM_FORCE_DEPTH_ZERO_TO_ONE。链 mc 会自动带上；自己找 glm 的话请同样定义它。"
+#endif
+
+#include <glm/ext/matrix_clip_space.hpp>
+#include <glm/glm.hpp>
+
 #include "MyCraft/core.hpp"
-#include "MyCraft/math.hpp"
 
 namespace mc {
 
@@ -1067,8 +1075,11 @@ public:
  * （GL 侧用 `glClipControl(GL_UPPER_LEFT, GL_ZERO_TO_ONE)` 摆成同样的形态），
  * 所以投影矩阵只有一份，业务不需要知道跑在哪个后端上。
  *
- * 真正的实现在 `math.hpp` 的 `perspective()`；这里保留一层是为了让"引擎对作者的
- * 承诺"和实现放在一起。
+ * 这个约定由 `GLM_FORCE_DEPTH_ZERO_TO_ONE` 落地：引擎对 glm 的这个宏是 PUBLIC
+ * 定义，凡是链了 `mc` 的 TU 都一致。**不要**在别处重新定义它，也不要手写
+ * `glm::perspective` 之外的投影——两种深度范围混用，表现是"远处的东西突然消失"。
+ *
+ * 矩阵数学本身用 glm（列主序，内存即上传格式），引擎不再自带一套实现。
  *
  * \param fov_y_radians 垂直视角（弧度）。
  * \param aspect 宽高比。
@@ -1076,9 +1087,9 @@ public:
  * \param far_plane 远裁剪面，必须 > near_plane。
  * \returns 列主序的投影矩阵，可直接上传为 uniform / push constant。
  */
-[[nodiscard]] inline Mat4 makePerspective(float fov_y_radians, float aspect, float near_plane,
-                                          float far_plane) noexcept {
-    return perspective(fov_y_radians, aspect, near_plane, far_plane, ClipDepth::ZeroToOne);
+[[nodiscard]] inline glm::mat4 makePerspective(float fov_y_radians, float aspect, float near_plane,
+                                               float far_plane) noexcept {
+    return glm::perspective(fov_y_radians, aspect, near_plane, far_plane);
 }
 
 }  // namespace mc

@@ -38,14 +38,19 @@
 #include <MyCraft/imgui.hpp>
 #include <MyCraft/imgui_renderer.hpp>
 #include <MyCraft/main.hpp>
-#include <MyCraft/math.hpp>
-#if defined(MC_ENABLE_NET)
+#ifdef MC_ENABLE_NET
 #include <MyCraft/net.hpp>
 #endif
 #include <MyCraft/platform.hpp>
 #include <MyCraft/rhi.hpp>
 #include <MyCraft/scene.hpp>
 #include <MyCraft/window.hpp>
+
+#include <glm/ext/matrix_clip_space.hpp>
+#include <glm/ext/matrix_transform.hpp>
+#include <glm/gtc/matrix_inverse.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <glm/glm.hpp>
 
 #include <imgui.h>
 
@@ -457,7 +462,7 @@ struct CubeResources {
     mc::BufferRef vertices;
     mc::BufferRef indices;
     mc::PipelineRef pipeline;
-    std::array<mc::Mat4, 3> mvp{};  // 每个实例一个 MVP，直接当 push constant
+    std::array<glm::mat4, 3> mvp{};  // 每个实例一个 MVP，直接当 push constant
     bool ready = false;
 };
 
@@ -542,16 +547,16 @@ bool buildCube(mc::IDevice& device, mc::Backend backend, const mc::VertexLayout&
 
     // 相机站在 +Z 看向原点；等价于把世界往 -Z 平移 6。用 lookAt 而不是手写平移：
     // 视线方向一改，平移量就得跟着算，这里不用。
-    const mc::Mat4 view =
-        mc::lookAt(mc::Vec3{.x = 0.0F, .y = 0.0F, .z = 6.0F}, mc::Vec3{.x = 0.0F, .y = 0.0F, .z = 0.0F}, mc::Vec3{.x = 0.0F, .y = 1.0F, .z = 0.0F});
+    const glm::mat4 view = glm::lookAt(glm::vec3{0.0F, 0.0F, 6.0F}, glm::vec3{0.0F, 0.0F, 0.0F},
+                                       glm::vec3{0.0F, 1.0F, 0.0F});
     // 投影矩阵三个后端共用一份：深度 [0,1]、裁剪空间 Y 向下，不再需要传后端。
-    const mc::Mat4 projection = mc::makePerspective(0.9F, 1.0F, 0.1F, 50.0F);
+    const glm::mat4 projection = mc::makePerspective(0.9F, 1.0F, 0.1F, 50.0F);
     for (std::size_t i = 0; i < out.mvp.size(); ++i) {
         const float offset = (static_cast<float>(i) - 1.0F) * 0.75F;
         const auto angle = static_cast<float>(i);
-        const mc::Mat4 model = mc::translation(mc::Vec3{.x = offset, .y = offset * 0.4F, .z = 0.0F}) *
-                               mc::rotationY(0.6F * angle) *
-                               mc::rotationX((0.4F * angle) + 0.3F);
+        const glm::mat4 model = glm::translate(glm::mat4{1.0F}, glm::vec3{offset, offset * 0.4F, 0.0F}) *
+                                glm::rotate(glm::mat4{1.0F}, 0.6F * angle, glm::vec3{0.0F, 1.0F, 0.0F}) *
+                                glm::rotate(glm::mat4{1.0F}, (0.4F * angle) + 0.3F, glm::vec3{1.0F, 0.0F, 0.0F});
         out.mvp[i] = projection * view * model;
     }
 
@@ -623,14 +628,18 @@ bool buildCompute(mc::IDevice& device, mc::Backend backend, ComputeResources& ou
 //  这一条存在的理由很实际：矩阵约定（列主序、手性、深度映射）错了，画面不会崩，
 //  只会"看起来怪怪的"——立方体跑出屏幕、远近裁剪面反了。用几个能一眼算出来的
 //  恒等式把它钉住，比对着截图猜快得多。
+//
+//  数学本身来自 glm，这条用例守的不是"glm 对不对"，而是**我们的配置对不对**：
+//  深度范围靠 GLM_FORCE_DEPTH_ZERO_TO_ONE 这个宏，宏没传到位就和着色器对不上；
+//  列主序靠 glm 的内存布局，布局变了 push constant 就得转置。
 // -----------------------------------------------------------------------------
 bool checkMath() {
     const auto near_eq = [](float a, float b, float eps = 1e-4F) { return std::fabs(a - b) <= eps; };
 
     // 平移：作用在点上要变，作用在方向上不变（w=0）
-    const mc::Mat4 translate = mc::translation(mc::Vec3{.x = 1.0F, .y = 2.0F, .z = 3.0F});
-    const mc::Vec3 moved = mc::transformPoint(translate, mc::Vec3{.x = 0.5F, .y = 0.5F, .z = 0.5F});
-    const mc::Vec3 direction = mc::transformDirection(translate, mc::Vec3{.x = 0.0F, .y = 0.0F, .z = 1.0F});
+    const glm::mat4 translate = glm::translate(glm::mat4{1.0F}, glm::vec3{1.0F, 2.0F, 3.0F});
+    const glm::vec4 moved = translate * glm::vec4{0.5F, 0.5F, 0.5F, 1.0F};
+    const glm::vec4 direction = translate * glm::vec4{0.0F, 0.0F, 1.0F, 0.0F};
     if (!near_eq(moved.x, 1.5F) || !near_eq(moved.y, 2.5F) || !near_eq(moved.z, 3.5F)) {
         return false;
     }
@@ -638,51 +647,62 @@ bool checkMath() {
         return false;
     }
 
+    // 列主序：平移量落在第 4 列，即 m[3][0..2]；如果哪天变成行主序，这里是第一个报警点
+    if (!near_eq(translate[3][0], 1.0F) || !near_eq(translate[3][1], 2.0F) ||
+        !near_eq(translate[3][2], 3.0F)) {
+        return false;
+    }
+
     // 右手系绕 Y 轴 90°：(1,0,0) → (0,0,-1)
-    const mc::Vec3 rotated =
-        mc::transformDirection(mc::rotationY(mc::radians(90.0F)), mc::Vec3{.x = 1.0F, .y = 0.0F, .z = 0.0F});
+    const glm::mat4 rotate_y = glm::rotate(glm::mat4{1.0F}, glm::radians(90.0F), glm::vec3{0.0F, 1.0F, 0.0F});
+    const glm::vec4 rotated = rotate_y * glm::vec4{1.0F, 0.0F, 0.0F, 0.0F};
     if (!near_eq(rotated.x, 0.0F) || !near_eq(rotated.z, -1.0F)) {
         return false;
     }
 
     // 逆矩阵：M * M⁻¹ 必须是单位矩阵
-    const mc::Mat4 composed = mc::translation(mc::Vec3{.x = 3.0F, .y = -2.0F, .z = 5.0F}) * mc::rotationY(0.7F) *
-                              mc::rotationX(-0.3F) * mc::scaling(mc::Vec3{.x = 2.0F, .y = 0.5F, .z = 1.5F});
-    const mc::Mat4 identity = composed * mc::inverse(composed);
-    for (std::size_t i = 0; i < 16; ++i) {
-        const float expect = (i % 5 == 0) ? 1.0F : 0.0F;
-        if (!near_eq(identity.v[i], expect, 1e-3F)) {
-            return false;
+    const glm::mat4 composed =
+        glm::translate(glm::mat4{1.0F}, glm::vec3{3.0F, -2.0F, 5.0F}) *
+        glm::rotate(glm::mat4{1.0F}, 0.7F, glm::vec3{0.0F, 1.0F, 0.0F}) *
+        glm::rotate(glm::mat4{1.0F}, -0.3F, glm::vec3{1.0F, 0.0F, 0.0F}) *
+        glm::scale(glm::mat4{1.0F}, glm::vec3{2.0F, 0.5F, 1.5F});
+    const glm::mat4 identity = composed * glm::inverse(composed);
+    for (int column = 0; column < 4; ++column) {
+        for (int row = 0; row < 4; ++row) {
+            const float expect = (column == row) ? 1.0F : 0.0F;
+            if (!near_eq(identity[column][row], expect, 1e-3F)) {
+                return false;
+            }
         }
     }
 
-    // 投影：近裁剪面落在后端各自的近端，远裁剪面都落在 1
-    for (const mc::ClipDepth clip : {mc::ClipDepth::NegativeOneToOne, mc::ClipDepth::ZeroToOne}) {
-        const float near_plane = 0.1F;
-        const float far_plane = 100.0F;
-        const mc::Mat4 projection =
-            mc::perspective(0.9F, 1.0F, near_plane, far_plane, clip);
-        const float z_near = mc::transformPoint(projection, mc::Vec3{.x = 0.0F, .y = 0.0F, .z = -near_plane}).z;
-        const float z_far = mc::transformPoint(projection, mc::Vec3{.x = 0.0F, .y = 0.0F, .z = -far_plane}).z;
-        const float expect_near = clip == mc::ClipDepth::ZeroToOne ? 0.0F : -1.0F;
-        if (!near_eq(z_near, expect_near, 1e-3F) || !near_eq(z_far, 1.0F, 1e-3F)) {
-            return false;
-        }
+    // 投影：深度范围必须是 [0,1]（GLM_FORCE_DEPTH_ZERO_TO_ONE 生效的证据）。
+    // 近平面映到 0、远平面映到 1；要是拿到 -1，说明宏没传到位，远平面会被裁剪掉。
+    constexpr float kNear = 0.1F;
+    constexpr float kFar = 100.0F;
+    const glm::mat4 projection = mc::makePerspective(0.9F, 1.0F, kNear, kFar);
+    const auto clip_z = [&projection](float z) {
+        const glm::vec4 clip = projection * glm::vec4{0.0F, 0.0F, z, 1.0F};
+        return clip.z / clip.w;
+    };
+    if (!near_eq(clip_z(-kNear), 0.0F, 1e-3F) || !near_eq(clip_z(-kFar), 1.0F, 1e-3F)) {
+        return false;
     }
 
     // 观察矩阵：相机在 +Z 看原点，等价于把世界往 -Z 平移 6
-    const mc::Mat4 view =
-        mc::lookAt(mc::Vec3{.x = 0.0F, .y = 0.0F, .z = 6.0F}, mc::Vec3{.x = 0.0F, .y = 0.0F, .z = 0.0F}, mc::Vec3{.x = 0.0F, .y = 1.0F, .z = 0.0F});
-    return near_eq(view.v[14], -6.0F, 1e-5F) && near_eq(view.v[0], 1.0F, 1e-5F);
+    const glm::mat4 view = glm::lookAt(glm::vec3{0.0F, 0.0F, 6.0F}, glm::vec3{0.0F, 0.0F, 0.0F},
+                                       glm::vec3{0.0F, 1.0F, 0.0F});
+    return near_eq(view[3][2], -6.0F, 1e-5F) && near_eq(view[0][0], 1.0F, 1e-5F);
 }
 
 }  // namespace
 
-#if defined(MC_ENABLE_NET)
+#ifdef MC_ENABLE_NET
 // ============================================================
 // 用例 ⑪：传输层回环（默认不跑，`--net` 才跑）
 // 绑 127.0.0.1，不碰外网；万一端口被占就打印 SKIPPED 而不是失败。
 // ============================================================
+namespace {
 bool runNetLoopback() {
     constexpr std::uint16_t kPort = 47811;
     constexpr std::chrono::milliseconds kWait{2000};
@@ -745,6 +765,7 @@ bool runNetLoopback() {
     std::println("net    : ok ({} bytes echoed both ways)", payload.size());
     return true;
 }
+}  // namespace
 #endif
 
 int main(int argc, char* argv[]) {
@@ -763,7 +784,7 @@ int main(int argc, char* argv[]) {
     }
     const mc::Backend backend = use_vulkan ? mc::Backend::Vulkan : mc::Backend::OpenGL;
 
-#if defined(MC_ENABLE_NET)
+#ifdef MC_ENABLE_NET
     // 网络用例不需要窗口，所以放在 init 之前；只有显式 --net 才跑，避免开发时弹防火墙。
     if (net_test) {
         const bool net_ok = runNetLoopback();
@@ -998,7 +1019,7 @@ int main(int argc, char* argv[]) {
                     packet.texture_count = 1;
                     packet.textures[0] = quad.texture.handle();
                     packet.push_size = sizeof(cube.mvp[i]);
-                    std::memcpy(packet.push_constants, cube.mvp[i].data(), sizeof(cube.mvp[i]));
+                    std::memcpy(packet.push_constants, glm::value_ptr(cube.mvp[i]), sizeof(cube.mvp[i]));
                 }
             }
 
@@ -1143,8 +1164,8 @@ int main(int argc, char* argv[]) {
             if (cull_ready && frame_index == 0) {
                 // 恒等矩阵当 view-projection：视锥就是 NDC 的 [-1,1]^3，
                 // 这样"在视锥内"= 包围盒落在 [-0.5,0.5]，不必依赖相机。
-                const mc::Mat4 identity = mc::Mat4::identity();
-                const mc::Frustum frustum = mc::Frustum::fromViewProjection(identity.data());
+                const glm::mat4 identity{1.0F};
+                const mc::Frustum frustum = mc::Frustum::fromViewProjection(glm::value_ptr(identity));
 
                 cull_split_frame.record(commands);
                 const std::size_t split_all = cull_split_frame.lastDrawCount();

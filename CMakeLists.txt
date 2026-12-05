@@ -1,19 +1,15 @@
 cmake_minimum_required(VERSION 3.22.1)
-
 project(mycraft VERSION 0.4.0 LANGUAGES C CXX)
-
 # =============================================================================
 # 1. 全局配置
 # =============================================================================
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-
 # ---- 编译缓存 ----
 # sccache 走内容寻址缓存，同一份源码 + 同一套参数第二次编译直接命中。
 # 显式关闭：-DMYCRAFT_USE_SCCACHE=OFF；换成别的工具：-DMYCRAFT_COMPILER_LAUNCHER=ccache。
 # 找不到时静默跳过——缓存是加速项，不该让构建失败。
 option(MYCRAFT_USE_SCCACHE "用 sccache 加速编译（找到才启用）" ON)
 set(MYCRAFT_COMPILER_LAUNCHER "" CACHE STRING "编译器启动器（留空则由 MYCRAFT_USE_SCCACHE 决定）")
-
 if(MYCRAFT_COMPILER_LAUNCHER)
     set(CMAKE_CXX_COMPILER_LAUNCHER "${MYCRAFT_COMPILER_LAUNCHER}")
     set(CMAKE_C_COMPILER_LAUNCHER "${MYCRAFT_COMPILER_LAUNCHER}")
@@ -28,11 +24,9 @@ elseif(MYCRAFT_USE_SCCACHE)
         message(STATUS "编译缓存: 未找到 sccache，按普通方式构建")
     endif()
 endif()
-
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")
-
 # =============================================================================
 # 2. 模块开关与依赖查找
 #
@@ -40,7 +34,6 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")
 # 引擎必须能在没有 Vulkan SDK / GPU 驱动的机器上构建（服务端、数据校验工具），
 # 所以图形相关的 find_package 全部挂在开关下面。
 # =============================================================================
-
 # ---- 本仓库（游戏侧）要用的模块 --------------------------------------
 # 引擎自己的默认值是"全关"（见 mycraft/CMakeLists.txt 的 option），这里只是本仓库
 # 这个消费者的声明。不带 FORCE，所以 `-DMC_ENABLE_IMGUI=OFF` 依然有效。
@@ -49,21 +42,18 @@ option(MC_ENABLE_IMGUI "MyCraft: ImGui 平台层" ON)
 option(MC_ENABLE_RHI_GL "MyCraft: OpenGL 4.6 后端" ON)
 option(MC_ENABLE_RHI_VK "MyCraft: Vulkan 1.3 后端" ON)
 option(MC_ENABLE_NET    "MyCraft: 传输层（SDL3_net）" ON)
-
 option(MYCRAFT_BUILD_GAME "构建游戏与服务端（需要旧引擎、assimp、SDL3_net）" ON)
 option(MYCRAFT_BUILD_TESTS "构建 RHI 冒烟测试" ON)
-
 set(MYCRAFT_GRAPHICS OFF)
 if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
     set(MYCRAFT_GRAPHICS ON)
 endif()
-
 # ---- 内核：任何构建都需要 ---------------------------------------------
 # SDL3 只用到它的 IO / 平台 / 计时，不碰 window 之外的东西，所以带窗口的机器和
 # 纯命令行机器都能满足；nlohmann_json 是数据层的头文件库。
 find_package(SDL3                 CONFIG REQUIRED)
 find_package(nlohmann_json        CONFIG REQUIRED)
-
+find_package(glm                 CONFIG REQUIRED)  # 数学是引擎内核依赖，不受开关影响
 # ---- 图形：只有开了 RHI 才找 ------------------------------------------
 if(MYCRAFT_GRAPHICS)
     # 贴图解码（PNG -> 2D 数组）
@@ -79,7 +69,6 @@ if(MC_ENABLE_RHI_VK OR MYCRAFT_BUILD_GAME)
     find_package(Vulkan QUIET)
     find_package(VulkanMemoryAllocator     CONFIG REQUIRED)
 endif()
-
 # Vulkan 加载器只用于链接（volk 运行期也会自己 dlopen）。没装 loader 时留空，
 # 下游用 ${MYCRAFT_VULKAN_LOADER} 而不是硬写 Vulkan::Vulkan。
 if(TARGET Vulkan::Vulkan)
@@ -88,36 +77,29 @@ else()
     set(MYCRAFT_VULKAN_LOADER "")
     message(STATUS "未找到 Vulkan 加载器：只链 volk，运行期由 volk 动态加载 vulkan-1.dll")
 endif()
-
 # ---- 网络：引擎的传输层与旧引擎的 mc-net 都用 SDL3_net ------------------
 # 拆成独立 feature 之后，headless 构建（关掉 MC_ENABLE_NET）不会拉它。
 if(MC_ENABLE_NET OR MYCRAFT_BUILD_GAME)
     find_package(SDL3_net CONFIG REQUIRED)
 endif()
-
 # ---- 旧引擎：只有要构建游戏才找 ---------------------------------------
 # R7 把游戏迁到新引擎之后，这几行连同 mycraft/CMakeLists.txt 里的旧引擎目标一起删。
 if(MYCRAFT_BUILD_GAME)
     find_package(assimp   CONFIG REQUIRED)
-    find_package(glm      CONFIG REQUIRED)
 endif()
-
 # =============================================================================
 # 3. 核心开发选项
 # =============================================================================
 add_library(project_options INTERFACE)
-
 target_compile_features(project_options INTERFACE cxx_std_23)
 # INTERFACE 库的属性必须带 INTERFACE_ 前缀才能向链接方传播
 set_target_properties(project_options PROPERTIES INTERFACE_CXX_EXTENSIONS OFF)
-
 target_compile_definitions(project_options INTERFACE
     GLM_FORCE_DEPTH_ZERO_TO_ONE
     IMGUI_IMPL_VULKAN_USE_VOLK
     VULKAN_HPP_NO_STRUCT_CONSTRUCTORS
     $<$<CONFIG:Debug>:MYCRAFT_DEBUG>
 )
-
 # =============================================================================
 # 3.1 编译器特定选项 (警告与诊断)
 # =============================================================================
@@ -126,7 +108,6 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     target_compile_options(project_options INTERFACE 
         /utf-8 /W4 /WX- /permissive- /MP
     )
-
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     # ★ 核心修复：使用前端变体来区分 clang-cl 和纯 clang
     if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
@@ -144,7 +125,6 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
             -fdiagnostics-color=always
         )
     endif()
-
 else()
     # ---- GCC / 其他 ----
     target_compile_options(project_options INTERFACE 
@@ -152,7 +132,6 @@ else()
         -fdiagnostics-color=always
     )
 endif()
-
 # =============================================================================
 # 3.2 针对不同构建配置的极致优化
 # =============================================================================
@@ -201,18 +180,14 @@ else()
         $<$<CONFIG:Release>: -flto=auto -Wl,--gc-sections>
     )
 endif()
-
 # =============================================================================
 # 3.5 架构基线（SIMD 自动向量化）
 # =============================================================================
 include(CheckCXXCompilerFlag)
-
 set(MYCRAFT_ARCH_BASELINE "auto" CACHE STRING
     "架构基线: auto / x86-64-v2 / armv8.2-a / off")
 set_property(CACHE MYCRAFT_ARCH_BASELINE PROPERTY STRINGS auto x86-64-v2 armv8.2-a off)
-
 if(NOT MYCRAFT_ARCH_BASELINE STREQUAL "off")
-
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64|i[3-6]86")
         # ---------- x86-64 ----------
         if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
@@ -229,7 +204,6 @@ if(NOT MYCRAFT_ARCH_BASELINE STREQUAL "off")
                 message(WARNING "编译器不支持 -march=x86-64-v2，回退到默认基线")
             endif()
         endif()
-
     elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64|arm64-v8a")
         # ---------- ARM64 ----------
         if(APPLE)
@@ -244,26 +218,21 @@ if(NOT MYCRAFT_ARCH_BASELINE STREQUAL "off")
                 message(WARNING "编译器不支持 -march=armv8.2-a，回退到默认基线")
             endif()
         endif()
-
     else()
         message(STATUS "未识别的目标架构 ${CMAKE_SYSTEM_PROCESSOR}，跳过架构基线配置")
     endif()
-
 endif()
-
 # =============================================================================
 # 4. Sanitizer 配置
 # =============================================================================
 set(SANITIZER "" CACHE STRING "启用 Sanitizer: address, undefined, thread, address+undefined")
 add_library(project_sanitizer INTERFACE)
-
 if (SANITIZER)
     message(STATUS "Sanitizer enabled: ${SANITIZER}")
     if (SANITIZER AND MSVC)
         target_compile_definitions(project_sanitizer INTERFACE
             _DISABLE_VECTOR_ANNOTATION _DISABLE_STRING_ANNOTATION _DISABLE_OPTIONAL_ANNOTATION)
     endif()
-
     # 统一用前端变体判断
     if (CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
         if (SANITIZER STREQUAL "address")
@@ -296,7 +265,6 @@ if (SANITIZER)
         endif()
     endif()
 endif()
-
 # =============================================================================
 # 5. Shader 编译逻辑（游戏侧遗留的 GLSL 管线）
 # =============================================================================
@@ -311,7 +279,6 @@ else()
         "没找到 glslc：游戏侧那批 GLSL 着色器不会被编译。"
         "引擎自身用 DXC 出 SPIR-V/GLSL，不受影响；要跑游戏请装 Vulkan SDK 并把 Bin 加进 PATH。")
 endif()
-
 if(NOT GLSLC_EXECUTABLE)
     # 给一个空实现：目标照样存在，下游的 add_dependencies 不会因为找不到目标而报错。
     function(add_glsl_shader TARGET NAME)
@@ -324,23 +291,19 @@ else()
     set(SRC_DIR ${PROJECT_SOURCE_DIR}/mycraft-game/assets/shaders/src)
     set(OUT_DIR ${PROJECT_SOURCE_DIR}/mycraft-game/assets/shaders/build/${NAME})
     file(MAKE_DIRECTORY ${OUT_DIR})
-
     set(VERT_GLSL ${SRC_DIR}/${NAME}.vert)
     set(FRAG_GLSL ${SRC_DIR}/${NAME}.frag)
     set(VERT_VK   ${OUT_DIR}/vert.vk.spv)
     set(FRAG_VK   ${OUT_DIR}/frag.vk.spv)
     set(VERT_GL   ${OUT_DIR}/vert.gl.spv)
     set(FRAG_GL   ${OUT_DIR}/frag.gl.spv)
-
     add_custom_command(OUTPUT ${VERT_VK} COMMAND ${GLSLC_EXECUTABLE} --target-env=vulkan1.2 ${VERT_GLSL} -o ${VERT_VK} DEPENDS ${VERT_GLSL} VERBATIM COMMENT "VK vert: ${NAME}")
     add_custom_command(OUTPUT ${FRAG_VK} COMMAND ${GLSLC_EXECUTABLE} --target-env=vulkan1.2 ${FRAG_GLSL} -o ${FRAG_VK} DEPENDS ${FRAG_GLSL} VERBATIM COMMENT "VK frag: ${NAME}")
     add_custom_command(OUTPUT ${VERT_GL} COMMAND ${GLSLC_EXECUTABLE} -DUSE_OPENGL --target-env=opengl4.5 ${VERT_GLSL} -o ${VERT_GL} DEPENDS ${VERT_GLSL} VERBATIM COMMENT "GL vert: ${NAME}")
     add_custom_command(OUTPUT ${FRAG_GL} COMMAND ${GLSLC_EXECUTABLE} -DUSE_OPENGL --target-env=opengl4.5 ${FRAG_GLSL} -o ${FRAG_GL} DEPENDS ${FRAG_GLSL} VERBATIM COMMENT "GL frag: ${NAME}")
-
     add_custom_target(${TARGET} DEPENDS ${VERT_VK} ${FRAG_VK} ${VERT_GL} ${FRAG_GL})
 endfunction()
 endif()
-
 # ---- 工程目录 ---------------------------------------------------------
 # 引擎永远构建；游戏依赖旧引擎与 assimp，可以用 -DMYCRAFT_BUILD_GAME=OFF 跳过，
 # 这就是"在没有图形/SDK 的机器上构建引擎"的入口。

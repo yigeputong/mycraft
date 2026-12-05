@@ -44,6 +44,10 @@
 #   -cppcoreguidelines-avoid-non-const-global-variables
 #       各后端与数据层各持一个模块级 `g_log`（Logger 本身线程安全、构造后只改级别）。
 #       改成显式传参会污染每一个内部函数的签名，收益不足以抵消。
+#   -cppcoreguidelines-pro-type-union-access
+#       glm 的 vec2/3/4 用匿名 union 实现 swizzle（.x/.y/.z/.w 与 .r/.g/.b/.a 共用存储），
+#       于是每一处 `v.x` 都被判成"访问 union 成员"。这是我们选用 glm 的既定代价，
+#       而成员访问本身不可能出错。
 #
 # 注意：上面这些注释必须写在 Checks 块外面。YAML 的折叠块（>-）里 "#" 不是注释，
 # 会被当成值的一部分，导致后面的 -xxx 全部失效——这一点踩过。
@@ -74,7 +78,8 @@ Checks: >-
   -cppcoreguidelines-avoid-c-arrays,
   -modernize-avoid-c-arrays,
   -cppcoreguidelines-pro-type-reinterpret-cast,
-  -cppcoreguidelines-avoid-non-const-global-variables
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-pro-type-union-access
 
 # bugprone 与 performance 视为错误：这两族命中的基本都是真 bug 或真实性能损失，
 # 其余族里混着大量风格偏好，报警即可，不进退出码。

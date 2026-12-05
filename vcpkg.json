@@ -12,6 +12,7 @@
   "dependencies": [
     "nlohmann-json",
     "libiconv",
+    "glm",
     {
       "name": "sdl3",
       "default-features": false
@@ -56,10 +57,9 @@
       ]
     },
     "game": {
-      "description": "旧引擎与游戏本体：模型导入 / 数学（R7 后只剩数学）",
+      "description": "旧引擎与游戏本体：模型导入（R7 后整个 feature 删除；glm 已提到内核依赖）",
       "dependencies": [
-        "assimp",
-        "glm"
+        "assimp"
       ]
     },
     "net": {
