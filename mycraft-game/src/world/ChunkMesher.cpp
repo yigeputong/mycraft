@@ -298,7 +298,7 @@ int LayerTable::layer(const std::string& tile) const {
     return static_cast<float>(sum) / (4.0F * 15.0F);
 }
 ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const LayerTable& layers, const SkyAt& sky,
-                          const BlockAt& at) {
+                          const SkyAt& block_light, const BlockAt& at) {
     ChunkMesh mesh;
 
     const int base_x = chunk.chunk_x * CHUNK_SIZE_X;
@@ -380,7 +380,8 @@ ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const Lay
                         vertex.uv = glm::vec2(kFaceUVs[corner][0], 1.0F - kFaceUVs[corner][1]);
                         vertex.layer = static_cast<float>(layer);
                         vertex.ao = corner_ao[static_cast<std::size_t>(corner)];
-                        vertex.light = glm::vec4(cornerSky(sky, world_x, ly, world_z, face, corner), 0.0F, 0.0F, 0.0F);
+                        vertex.light = glm::vec4(cornerSky(sky, world_x, ly, world_z, face, corner),
+                                                 cornerSky(block_light, world_x, ly, world_z, face, corner), 0.0F, 0.0F);
                         mesh.vertices.push_back(vertex);
                     }
 

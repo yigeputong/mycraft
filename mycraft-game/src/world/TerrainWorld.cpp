@@ -52,6 +52,7 @@ void TerrainWorld::ensureAround(int center_x, int center_z, int radius) {
             }
             Chunk generated = m_generator->GenerateChunk(chunk_x, chunk_z);
             rebuildSkyLight(generated);
+            rebuildBlockLight(generated);
             m_chunks.emplace(key, std::move(generated));
         }
     }
@@ -119,6 +120,69 @@ void TerrainWorld::rebuildSkyLight(Chunk& chunk) const {
     }
 }
 
+void TerrainWorld::rebuildBlockLight(Chunk& chunk) const {
+    if (m_data == nullptr) {
+        return;
+    }
+    for (LightRGB& cell : chunk.block) {
+        cell = LightRGB{};
+    }
+
+    std::queue<int> frontier;
+    for (int ly = 0; ly < CHUNK_SIZE_Y; ++ly) {
+        for (int lz = 0; lz < CHUNK_SIZE_Z; ++lz) {
+            for (int lx = 0; lx < CHUNK_SIZE_X; ++lx) {
+                const mc::BlockId id = chunk.blocks[ChunkIndex(lx, ly, lz)];
+                if (id == mc::AIR_ID) {
+                    continue;
+                }
+                const int emission = m_data->Get(id).render.luminance;
+                if (emission <= 0) {
+                    continue;
+                }
+                const int index = ChunkIndex(lx, ly, lz);
+                chunk.block[index].r = static_cast<std::uint8_t>(emission);
+                frontier.push(index);
+            }
+        }
+    }
+
+    while (!frontier.empty()) {
+        const int index = frontier.front();
+        frontier.pop();
+        const int level = chunk.block[index].r;
+        if (level <= 1) {
+            continue;
+        }
+        const int ly = index / (CHUNK_SIZE_X * CHUNK_SIZE_Z);
+        const int rest = index % (CHUNK_SIZE_X * CHUNK_SIZE_Z);
+        const int lz = rest / CHUNK_SIZE_X;
+        const int lx = rest % CHUNK_SIZE_X;
+
+        constexpr std::array<std::array<int, 3>, 6> kNeighbours{{
+            {{1, 0, 0}}, {{-1, 0, 0}}, {{0, 1, 0}}, {{0, -1, 0}}, {{0, 0, 1}}, {{0, 0, -1}},
+        }};
+        for (const std::array<int, 3>& offset : kNeighbours) {
+            const int nx = lx + offset[0];
+            const int ny = ly + offset[1];
+            const int nz = lz + offset[2];
+            if (nx < 0 || nx >= CHUNK_SIZE_X || ny < 0 || ny >= CHUNK_SIZE_Y || nz < 0 ||
+                nz >= CHUNK_SIZE_Z) {
+                continue;
+            }
+            const int next = ChunkIndex(nx, ny, nz);
+            const mc::BlockId neighbour = chunk.blocks[next];
+            if (neighbour != mc::AIR_ID && m_data->Get(neighbour).render.isOpaque) {
+                continue;
+            }
+            const int spread = level - 1;
+            if (spread > chunk.block[next].r) {
+                chunk.block[next].r = static_cast<std::uint8_t>(spread);
+                frontier.push(next);
+            }
+        }
+    }
+}
 int TerrainWorld::skyAt(int world_x, int world_y, int world_z) const {
     if (world_y < 0 || world_y >= CHUNK_SIZE_Y) {
         return 15;
@@ -133,6 +197,18 @@ int TerrainWorld::skyAt(int world_x, int world_y, int world_z) const {
     return it->second.sky[ChunkIndex(lx, world_y, lz)];
 }
 
+int TerrainWorld::blockLightAt(int world_x, int world_y, int world_z) const {
+    if (world_y < 0 || world_y >= CHUNK_SIZE_Y) {
+        return 0;
+    }
+    const auto it = m_chunks.find(chunkKey(worldToChunk(world_x, CHUNK_SIZE_X), worldToChunk(world_z, CHUNK_SIZE_Z)));
+    if (it == m_chunks.end()) {
+        return 0;
+    }
+    const int lx = world_x - it->second.chunk_x * CHUNK_SIZE_X;
+    const int lz = world_z - it->second.chunk_z * CHUNK_SIZE_Z;
+    return it->second.block[ChunkIndex(lx, world_y, lz)].r;
+}
 std::vector<std::uint64_t> TerrainWorld::trim(int center_x, int center_z, int keep_radius) {
     std::vector<std::uint64_t> removed;
     for (auto it = m_chunks.begin(); it != m_chunks.end();) {
@@ -209,6 +285,7 @@ bool TerrainWorld::setBlock(int world_x, int world_y, int world_z, mc::BlockId i
     ChunkSet(it->second, local_x, world_y, local_z, id);
     // 方块变了，天光要跟着变：填上会挡住下面的光，挖开会让光漏下去。
     rebuildSkyLight(it->second);
+    rebuildBlockLight(it->second);
 
     markDirty(chunk_x, chunk_z);
     // 边界面剔不剔除取决于邻居，所以边界改动要连邻居一起重建。

@@ -499,6 +499,8 @@ int App::run() const {
                     dug += terrain_world.setBlock(sx, top - dy, sz, mc::AIR_ID) ? 1 : 0;
                 }
                 // 不在这里动玩家位置：用 --tp 自己站到想拍的地方。
+                // 井底放个火把，用来验证方块光：橙色的光应该能顺着井壁爬上来。
+                static_cast<void>(terrain_world.setBlock(sx, top - 38, sz, data.Get("mycraft:torch").id));
                 g_log.info("竖井：({}, {}, {}) 深 40 格，实际改动 {} 格", sx, sz, top, dug);
             }
             if (m_options.dig_pool) {

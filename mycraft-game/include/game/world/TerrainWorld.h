@@ -164,6 +164,9 @@ public:
      */
     [[nodiscard]] int skyAt(int world_x, int world_y, int world_z) const;
 
+    /** 按世界坐标取方块光等级（0..15）。未加载区块返回 0。 */
+    [[nodiscard]] int blockLightAt(int world_x, int world_y, int world_z) const;
+
     /**
      * 重算一块区块的天光。
      *
@@ -173,6 +176,16 @@ public:
      * \param chunk 目标区块，就地修改 `sky` 数组。
      */
     void rebuildSkyLight(Chunk& chunk) const;
+
+    /**
+     * 重算一块区块的方块光。
+     *
+     * 从数据里 luminance > 0 的方块出发做 BFS，每跨一格减 1。结果写进 chunk.block
+     * 的 r 通道（三通道暂时只用一档）。
+     *
+     * \param chunk 目标区块。
+     */
+    void rebuildBlockLight(Chunk& chunk) const;
 
     [[nodiscard]] const std::unordered_map<std::uint64_t, Chunk>& chunks() const noexcept {
         return m_chunks;
