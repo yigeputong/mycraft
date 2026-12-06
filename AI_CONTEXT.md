@@ -24,9 +24,9 @@
 
 `mycraft-next`（`mycraft-game/src/app.cpp`）只链 `mc`，是新的客户端；旧的 `mycraft.exe` 仍跑旧引擎，等 R7-4 收尾时删。
 
-已完成：主菜单/世界选择/设置四页签（`game/ui/Ui.{h,cpp}`）、地形网格化（`world/ChunkMesher`，面剔除 + 精灵 + 水体）、图集与地形着色器、AO、天光（列扫描 + BFS + 跨区块传播）、方块光（`luminance` 种子 BFS + 暖色）、挖放方块（`world/Raycast`）、第一人称移动与流式加载、视距与流式半径解耦（设置里的 `render_distance` 只决定"画多远"，数据多留 `kStreamMargin = 2` 圈给网格化与走动）、玩家存档（`player.json` 存坐标/朝向/飞行/快捷栏/背包；世界选择页进入世界时读档，返回菜单与退出时写回；`--play` 不带 `--world` 的临时世界不读写档案，保证截图/自测出生点固定）、水面动画（`water.frag` 用 push constant 的 `time.x` 做 UV 正弦扰动 + 恒定漂移 + 高光微闪；时间由 `TerrainView::addPackets` 每帧传入，`--time` 可指定起始相位）。
+已完成：主菜单/世界选择/设置四页签（`game/ui/Ui.{h,cpp}`）、地形网格化（`world/ChunkMesher`，面剔除 + 精灵 + 水体）、图集与地形着色器、AO、天光（列扫描定 15 段，BFS 用世界坐标跨区块）、方块光（`luminance` 种子 BFS + 暖色）、挖放方块（`world/Raycast`）、第一人称移动与流式加载、视距与流式半径解耦（设置里的 `render_distance` 只决定"画多远"，数据多留 `kStreamMargin = 2` 圈给网格化与走动）、玩家存档（`player.json` 存坐标/朝向/飞行/快捷栏/背包；世界选择页进入世界时读档，返回菜单与退出时写回；`--play` 不带 `--world` 的临时世界不读写档案，保证截图/自测出生点固定）、水面动画（`water.frag` 用 push constant 的 `time.x` 做 UV 正弦扰动 + 恒定漂移 + 高光微闪；时间由 `TerrainView::addPackets` 每帧传入，`--time` 可指定起始相位）、增量光照（`setBlock` 不再整块重算，改成 MC 式加/减 BFS：拆掉方块时被光线覆盖的邻居降 0 并继续挖、挖开方块时拉取邻居光再扩散；天光按列维护 15 段起点、方块光只写 `r` 通道；`propagateChunkBorders` 在新区块生成时只补四条边，网格重建按 touched 区块推进）。
 
-调试开关：`--play --headless --vulkan --tp x y z --look yaw pitch --seed N --world ID --dig --place --shaft --pool --spin --time S --screenshot/--screenshot-frame --log-frames`。
+调试开关：`--play --headless --vulkan --tp x y z --look yaw pitch --seed N --world ID --dig --place --shaft --pool --spin --time S --verify-light --light-stress N --screenshot/--screenshot-frame --log-frames`。
 `--radius N` 是旧语义（可见与流式都设成 N，调试截图继续用它）；`--view N` 只覆盖可见半径，可见半径上限 8、流式上限 10（没有 LOD，再大就是几十万区块的全精度网格）。
 `--world ID` 按 `saves/ID/level.json` 打开世界并读 `player.json`；不带 `--world` 时 `--play` 是无档案的临时世界。
 
@@ -36,7 +36,7 @@
 2. ~~玩家存档（坐标/朝向/背包）未做~~（已做：`saves/<id>/player.json`，菜单进世界读档、返回菜单/退出写回；背包目前只序列化 `type+count`，因为游戏还没有物品玩法，读档时用 `RefreshItemStackComponents` 重灌组件表）。
 3. ~~水面是静态第 0 帧，未做动画~~（已做：仍取 `water_still.png` 的第 0 帧，动画靠 `water.frag` 里的 UV 扰动/漂移/高光，不换帧；时间经 push constant 传入，`--time` 可复现同一相位）。
 4. Vulkan 的 `captureFrame` 未实现。
-5. 光照用简化模型（无 section 分块、无增量增删），与 MC 对齐留到下一版。
+5. ~~光照用简化模型（无 section 分块、无增量增删）~~（已做：增量加/减 BFS，`setBlock` 只动受影响的光网；存储仍是区块整列数组、不是 MC 的 section 稀疏表，留到需要省内存时再拆；`--verify-light` 可把当前光照与"从方块数据全量重做"逐格对比，`--light-stress N` 随机挖放 N 次（每次还原）专压加/减两个方向，配合 `--verify-light` 逐次校验）。
 
 ## 规矩
 

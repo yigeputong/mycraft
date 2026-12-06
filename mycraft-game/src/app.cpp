@@ -423,6 +423,10 @@ struct Options {
     std::optional<int> view_distance;
     // 调试：不挂深度目标，用来区分"深度坏了"还是"几何坏了"。
     bool no_depth = false;
+    // 调试：把增量光照与"从方块数据全量重做"比一遍，输出不一致的格子数。
+    bool verify_light = false;
+    // 调试：随机挖/放 N 次并把方块改回原样，压测增量光照的加/减两个方向。
+    int light_stress = 0;
     // 调试：把玩家传送到指定世界坐标（找水域、验地形层次时用）。
     std::optional<glm::vec3> spawn_at;
     // 调试：扫一片范围找到第一个水方块，把玩家送到它上面一格。
@@ -468,6 +472,10 @@ struct Options {
             options.place_test = true;
         } else if (arg == "--no-depth") {
             options.no_depth = true;
+        } else if (arg == "--verify-light") {
+            options.verify_light = true;
+        } else if (arg == "--light-stress" && (i + 1) < argc) {
+            options.light_stress = std::stoi(argv[++i]);
         } else if (arg == "--radius" && (i + 1) < argc) {
             options.terrain_radius = std::stoi(argv[++i]);
         } else if (arg == "--view" && (i + 1) < argc) {
@@ -854,6 +862,89 @@ int App::run() const {
             player.velocity = glm::vec3(0.0F);
             g_log.info("传送：({:.1f}, {:.1f}, {:.1f})", player.position.x, player.position.y,
                        player.position.z);
+        }
+        // 调试：随机挖一格再填回去（或反过来），专压增量光照的加/减两个方向。
+        // 每次编辑最后都把方块还原，所以世界看起来和没跑过一样，-verify-light 才算得准。
+        if (m_options.light_stress > 0) {
+            const mc::BlockId stone = data.Get("mycraft:stone").id;
+            const mc::BlockId torch = data.Get("mycraft:torch").id;
+            std::uint32_t random_state = 0x9e3779b9U ^ static_cast<std::uint32_t>(m_options.seed);
+            const auto next_random = [&random_state]() {
+                random_state = random_state * 1664525U + 1013904223U;
+                return random_state;
+            };
+            int edits = 0;
+            for (int i = 0; i < m_options.light_stress; ++i) {
+                const int world_x = static_cast<int>(next_random() % 48U) - 24;
+                const int world_z = static_cast<int>(next_random() % 48U) - 24;
+                const int top = terrain_world.surfaceY(world_x, world_z);
+                if (top < 6) {
+                    continue;
+                }
+                const int world_y = top - 6 + static_cast<int>(next_random() % 13U);
+                if (world_y < 0) {
+                    continue;
+                }
+                const mc::BlockId original = terrain_world.blockAt(world_x, world_y, world_z);
+                // 四分之一概率放火把：方块光的加/减也一起压。
+                const mc::BlockId fill = (next_random() % 4U == 0U) ? torch : stone;
+                const auto log_edit = [&](const char* stage) {
+                    if (!m_options.verify_light) {
+                        return false;
+                    }
+                    std::vector<game::world::TerrainWorld::LightMismatch> mismatches;
+                    const std::size_t count = terrain_world.verifyLight(&mismatches);
+                    if (count == 0) {
+                        return false;
+                    }
+                    g_log.warn("stress  : 第 {} 次 {}：({}, {}, {}) 原 {} → {} 出现 {} 格不一致", i + 1,
+                               stage, world_x, world_y, world_z, original, fill, count);
+                    g_log.warn("stress  :   光照增量 {}", terrain_world.lastLightChange());
+                    for (const game::world::TerrainWorld::LightMismatch& mismatch : mismatches) {
+                        g_log.warn("stress  :   ({}, {}, {}) 增量天光 {} 参考 {} 增量方块光 {} 参考 {} 方块 {}",
+                                   mismatch.x, mismatch.y, mismatch.z, mismatch.snapshot_sky,
+                                   mismatch.reference_sky, mismatch.snapshot_block,
+                                   mismatch.reference_block,
+                                   terrain_world.blockAt(mismatch.x, mismatch.y, mismatch.z));
+                    }
+                    return true;
+                };
+                if (original == mc::AIR_ID) {
+                    (void)terrain_world.setBlock(world_x, world_y, world_z, fill);
+                    if (log_edit("放下")) {
+                        break;
+                    }
+                    (void)terrain_world.setBlock(world_x, world_y, world_z, mc::AIR_ID);
+                    if (log_edit("挖掉")) {
+                        break;
+                    }
+                } else {
+                    (void)terrain_world.setBlock(world_x, world_y, world_z, mc::AIR_ID);
+                    if (log_edit("挖掉")) {
+                        break;
+                    }
+                    (void)terrain_world.setBlock(world_x, world_y, world_z, original);
+                    if (log_edit("还原")) {
+                        break;
+                    }
+                }
+                ++edits;
+            }
+            g_log.info("stress  : 随机挖放 {} 次（方块已还原）", edits);
+        }
+        if (m_options.verify_light) {
+            std::vector<game::world::TerrainWorld::LightMismatch> mismatches;
+            const std::size_t count = terrain_world.verifyLight(&mismatches);
+            if (count == 0) {
+                g_log.info("verify  : 增量光照与全量重算一致");
+            } else {
+                g_log.warn("verify  : 增量光照与全量重算有 {} 格不一致", count);
+                for (const game::world::TerrainWorld::LightMismatch& mismatch : mismatches) {
+                    g_log.warn("verify  :   ({}, {}, {}) 增量天光 {} 参考 {} 增量方块光 {} 参考 {}", mismatch.x,
+                               mismatch.y, mismatch.z, mismatch.snapshot_sky, mismatch.reference_sky,
+                               mismatch.snapshot_block, mismatch.reference_block);
+                }
+            }
         }
         g_log.info("terrain  : 出生点 ({:.1f}, {:.1f}, {:.1f})，区块 {} 个", player.position.x,
                    player.position.y, player.position.z, terrain_world.chunks().size());
@@ -1318,6 +1409,22 @@ int App::run() const {
             world_active = false;
         }
 
+        // 循环里 --dig / --place 也走过 setBlock，退出前再比一次。
+        if (m_options.verify_light) {
+            std::vector<game::world::TerrainWorld::LightMismatch> mismatches;
+            const std::size_t count = terrain_world.verifyLight(&mismatches);
+            if (count == 0) {
+                g_log.info("verify  : 改动后的增量光照仍与全量重算一致");
+            } else {
+                g_log.warn("verify  : 改动后增量光照与全量重算有 {} 格不一致", count);
+                for (const game::world::TerrainWorld::LightMismatch& mismatch : mismatches) {
+                    g_log.warn("verify  :   ({}, {}, {}) 增量天光 {} 参考 {} 增量方块光 {} 参考 {}", mismatch.x,
+                               mismatch.y, mismatch.z, mismatch.snapshot_sky, mismatch.reference_sky,
+                               mismatch.snapshot_block, mismatch.reference_block);
+                }
+            }
+        }
+
         g_log.info("frames  : {}", frame_index);
         device->waitIdle();
         terrain.shutdown();
@@ -1339,3 +1446,4 @@ int main(int argc, char* argv[]) {
     const App app{options};
     return app.run();
 }
+

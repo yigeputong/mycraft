@@ -22,8 +22,11 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <memory>
+#include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "MyCraft/data.hpp"
@@ -189,8 +192,8 @@ public:
     /**
      * 重算一块区块的天光。
      *
-     * 先列扫描定下"上方 15、下方 0"，再从 15/0 的交界向内做一次衰减传播。生成区块
-     * 之后调用一次；挖放方块之后只重算受影响的那块。
+     * 先列扫描定下"上方 15、下方 0"，再从 15/0 的交界向内做一次衰减传播。新区块
+     * 生成之后调用一次——之后挖放方块都走增量路径，不再整块重算。
      *
      * \param chunk 目标区块，就地修改 `sky` 数组。
      */
@@ -200,19 +203,11 @@ public:
      * 重算一块区块的方块光。
      *
      * 从数据里 luminance > 0 的方块出发做 BFS，每跨一格减 1。结果写进 chunk.block
-     * 的 r 通道（三通道暂时只用一档）。
+     * 的 r 通道（三通道暂时只用一档）。新区块生成之后调用一次。
      *
      * \param chunk 目标区块。
      */
     void rebuildBlockLight(Chunk& chunk) const;
-
-    /**
-     * 在所有已加载区块之间重新传播天光。
-     *
-     * 单块内的 BFS 只走本块，区块交界处会留下一条明暗硬边。这里用世界坐标做一次
-     * 全局 BFS：每块的初始值来自 rebuildSkyLight，队列跨块继续扩散。
-     */
-    void propagateSkyAcrossChunks();
 
     [[nodiscard]] const std::unordered_map<std::uint64_t, Chunk>& chunks() const noexcept {
         return m_chunks;
@@ -224,8 +219,81 @@ public:
     /** \returns 是否准备好。 */
     [[nodiscard]] bool ready() const noexcept { return m_generator != nullptr; }
 
+    /**
+     * 调试用：把当前光照和"从方块数据全量重算"的结果比一遍。
+     *
+     * 重算按 MC 的语义做全局 BFS（跨区块），不动方块数据，比较完把光照恢复原样。
+     * \param mismatches 非空时收集不一致格子的坐标与两侧光照值（最多 32 个）。
+     * \returns 不一致的格子数（0 = 增量结果和重算一致）。
+     */
+    struct LightMismatch {
+        int x = 0;
+        int y = 0;
+        int z = 0;
+        // 快照 = 运行中的增量光照；参考 = 从方块数据全量重算的结果。
+        int snapshot_sky = 0;
+        int reference_sky = 0;
+        int snapshot_block = 0;
+        int reference_block = 0;
+    };
+    std::size_t verifyLight(std::vector<LightMismatch>* mismatches = nullptr);
+
+    /** 调试用：最近一次 setBlock 的光照增量统计（仅供 --light-stress 打印）。 */
+    [[nodiscard]] const std::string& lastLightChange() const noexcept { return m_last_light_change; }
+
 private:
+    /** 一次查找同时拿到区块指针、块内下标和区块键，BFS 里省掉重复查表。 */
+    struct CellRef {
+        Chunk* chunk = nullptr;
+        int index = 0;
+        std::uint64_t key = 0;
+    };
+
+    /** 传播队列里的一格；`level == 0` 是"拉取"标记，表示取最亮邻居减一。 */
+    struct LightCell {
+        int x = 0;
+        int y = 0;
+        int z = 0;
+        int level = 0;
+    };
+
+    [[nodiscard]] CellRef cellRef(int world_x, int world_y, int world_z);
+    [[nodiscard]] bool isLightBlocking(mc::BlockId id) const;
+    [[nodiscard]] int luminanceOf(mc::BlockId id) const;
+
+    /**
+     * 这一列最上面那个遮光方块之上的第一格；整列透光返回 0。
+     *
+     * 这一格及以上的单元格都直通天顶，天光恒为 15（MC 的 lowestSourceY）。
+     */
+    [[nodiscard]] int skyLowestSourceY(int world_x, int world_z) const;
+
+    void propagateSkyAdd(std::deque<LightCell>& add, std::unordered_set<std::uint64_t>& touched);
+    void propagateSkyRemove(std::deque<LightCell>& remove, std::deque<LightCell>& add,
+                            std::unordered_set<std::uint64_t>& touched);
+    void propagateBlockAdd(std::deque<LightCell>& add, std::unordered_set<std::uint64_t>& touched);
+    void propagateBlockRemove(std::deque<LightCell>& remove, std::deque<LightCell>& add,
+                              std::unordered_set<std::uint64_t>& touched);
+
+    /**
+     * 新区块生成后，把光从四周边界推进已加载的邻居，也把邻居的光接进来。
+     *
+     * 块内已经有本地 BFS 的结果，这里只处理跨块那一层，避免每次生成区块都全局重算。
+     */
+    void propagateChunkBorders(Chunk& chunk);
+
+    /**
+     * 挖/放方块后的增量光照更新。
+     *
+     * \param old_low 改动前这一列的天光光源起点（`skyLowestSourceY`）。
+     * \param new_low 改动后的光源起点。
+     */
+    void updateLightOnBlockChange(int world_x, int world_y, int world_z, mc::BlockId old_id,
+                                  mc::BlockId new_id, int old_low, int new_low);
+
     void markDirty(int chunk_x, int chunk_z);
+
+    std::string m_last_light_change;
 
     const mc::GameData* m_data = nullptr;
     std::unique_ptr<server::TerrainGenerator> m_generator;
