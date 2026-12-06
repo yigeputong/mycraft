@@ -30,6 +30,8 @@ cd build\clang\RelWithDebInfo
 必须全 `ok`。**注意：用例全绿只证明"没崩、管线建成了"，不能证明画面是对的**——
 方向反了、纹理采到黑，用例照样 ok。涉及坐标系的改动必须人眼确认。
 
+要在一台新机器上从零开始，先看 [9.1 从零装环境](#91-从零装环境)。
+
 ---
 
 ## 2. 模块与 target
@@ -297,6 +299,53 @@ mc::Expected<mc::TextureRef> load(const std::string& path) {
 ---
 
 ## 9. 构建系统
+
+### 9.1 从零装环境
+
+要装的东西不多，但少一个就配置不过去。
+
+| 工具 | 用途 | 备注 |
+|---|---|---|
+| CMake ≥ 3.22 | 配置与构建 | presets 用 `Ninja Multi-Config`，需要 3.22+ |
+| Ninja | 生成器后端 | Multi-Config 必须 |
+| clang-cl + lld-link | 编译器与链接器 | LLVM 发行版自带 |
+| clang-format / clang-tidy | 格式化与静态检查 | 同一份 LLVM 安装 |
+| MSVC 生成工具 | 提供 Windows SDK 头与库 | clang-cl 链接时要它；不需要用它的编译器 |
+| Vulkan SDK | 提供 `dxc.exe`、`spirv-cross.exe`、`glslc.exe` | 只编 headless 时不装也能配置 |
+| vcpkg | 所有第三方依赖 | 见 9.2 |
+| Git | 版本管理 | — |
+| sccache | 编译缓存（可选） | 缺了自动跳过 |
+
+**不用单独装的**：SDL3、SDL3_image、SDL3_net、volk、vulkan-headers、VMA、glm、
+nlohmann-json、glad、assimp —— 全部由 vcpkg 拉。
+
+两个环境变量：
+
+```powershell
+$env:VULKAN_SDK = "C:\Dev\VulkanSDK\1.4.363.1"   # mc_add_shaders 从这里找 dxc / spirv-cross
+$env:VCPKG_ROOT = "C:\Dev\vcpkg"
+```
+
+自检（十条都有输出即齐）：
+
+```powershell
+cmake --version | Select-Object -First 1; ninja --version; clang-cl --version | Select-Object -First 1
+clang-format --version
+(clang-tidy --version 2>&1 | Select-String 'version' | Select-Object -First 1).Line
+sccache --version | Select-Object -First 1
+dxc --version 2>&1 | Select-Object -First 1
+spirv-cross --version 2>&1 | Select-Object -First 1
+echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
+```
+
+（`clang-tidy --version` 的第一行是 `LLVM (http://llvm.org/):`，版本号在第二行，
+所以上面用 `Select-String` 挑出来。）
+
+注意 `CMakePresets.json` 里写的是 `"CMAKE_CXX_COMPILER": "clang-cl"`（不是绝对路径），
+所以 **`clang-cl` 必须能在 PATH 里按这个名字找到**。只装了 VS、没装 LLVM 的机器上
+配置会直接报找不到编译器。
+
+### 9.2 依赖与缓存
 
 - **编译缓存**：自动探测 `sccache`。关闭用 `-DMYCRAFT_USE_SCCACHE=OFF`，
   换工具用 `-DMYCRAFT_COMPILER_LAUNCHER=ccache`。命中率可以 `sccache --show-stats` 看。
