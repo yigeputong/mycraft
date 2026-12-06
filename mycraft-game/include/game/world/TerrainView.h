@@ -38,6 +38,22 @@ namespace game::world {
 class TerrainWorld;
 
 /**
+ * 视距裁剪：只提交中心区块附近的那一圈。
+ *
+ * 数据层（`TerrainWorld`）保留的区块比画出来的多——玩家走到可视边缘时脚下
+ * 还得有地面。两者分开之后，"备多远"和"画多远"各自独立。
+ *
+ * 距离按切比雪夫（方形）算：区块是方的，方形裁剪和流式加载的方形区域能够
+ * 对上，不会在角落留下不该看见的洞。
+ */
+struct ViewCull {
+    int center_chunk_x = 0;
+    int center_chunk_z = 0;
+    // 半径（区块）。负数表示不裁剪，提交全部已加载区块。
+    int radius_chunks = -1;
+};
+
+/**
  * 一片地形的渲染侧：图集、管线、每区块的网格，以及它们的深度目标。
  *
  * 生命周期：`initialize()` 之后才能用；`shutdown()` 或析构必须在设备销毁**之前**。
@@ -83,18 +99,22 @@ public:
     [[nodiscard]] mc::TextureHandle depthTarget(mc::IDevice& device, std::uint32_t width, std::uint32_t height);
 
     /**
-     * 往 pass 里追加所有区块的 packet。
+     * 往 pass 里追加区块的 packet；`cull` 之外的不提交。
      *
      * \param pass 目标 pass（必须是带深度的世界 pass）。
      * \param view_projection 视图投影矩阵，64 字节 push constant。
+     * \param cull 视距裁剪。网格仍然保持全量缓存，只有提交这一步按距离筛。
      */
-    void addPackets(mc::RenderPass& pass, const glm::mat4& view_projection) const;
+    void addPackets(mc::RenderPass& pass, const glm::mat4& view_projection, const ViewCull& cull) const;
 
     /** \returns 是否初始化成功。 */
     [[nodiscard]] bool ready() const noexcept { return m_ready; }
 
     /** \returns 已上传的区块数。 */
     [[nodiscard]] std::size_t chunkCount() const noexcept { return m_chunks.size(); }
+
+    /** \returns 上一次 `addPackets` 通过裁剪、实际提交的区块数。 */
+    [[nodiscard]] std::size_t visibleChunkCount() const noexcept { return m_visible_chunks; }
 
     /** \returns 已上传的顶点总数。 */
     [[nodiscard]] std::size_t vertexCount() const noexcept { return m_vertex_total; }
@@ -136,6 +156,9 @@ private:
     std::uint32_t m_depth_width = 0;
     std::uint32_t m_depth_height = 0;
     std::size_t m_vertex_total = 0;
+    // addPackets 是 const 的（只读网格、只往 pass 里追加），但统计可见区块数
+    // 需要写一次状态；mutable 比把整个方法改成非 const 更贴近实际语义。
+    mutable std::size_t m_visible_chunks = 0;
     bool m_ready = false;
 };
 

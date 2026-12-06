@@ -94,6 +94,17 @@ void applyTint(mc::Image& image, const std::string& tint) {
     return tile;
 }
 
+/** 这个区块键在不在 `cull` 的方形范围内；负半径表示不裁剪。 */
+[[nodiscard]] bool insideCull(const ViewCull& cull, std::uint64_t key) noexcept {
+    if (cull.radius_chunks < 0) {
+        return true;
+    }
+    const int dx = chunkKeyX(key) - cull.center_chunk_x;
+    const int dz = chunkKeyZ(key) - cull.center_chunk_z;
+    return dx >= -cull.radius_chunks && dx <= cull.radius_chunks && dz >= -cull.radius_chunks &&
+           dz <= cull.radius_chunks;
+}
+
 }  // namespace
 
 TerrainView::~TerrainView() { shutdown(); }
@@ -358,15 +369,29 @@ mc::TextureHandle TerrainView::depthTarget(mc::IDevice& device, std::uint32_t wi
     return m_depth.handle();
 }
 
-void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_projection) const {
+void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_projection,
+                             const ViewCull& cull) const {
     if (!m_ready || !m_atlas.valid() || !m_pipeline.valid()) {
         return;
+    }
+
+    // 网格是全量缓存的（数据层备得比看得远），这里只数一下真正要提交的。
+    m_visible_chunks = 0;
+    for (const auto& [key, chunk] : m_chunks) {
+        if (!insideCull(cull, key)) {
+            continue;
+        }
+        if (chunk.index_count != 0 || chunk.sprite_index_count != 0 || chunk.water_index_count != 0) {
+            ++m_visible_chunks;
+        }
     }
 
     // 两遍：先所有立方体、再所有精灵。分开是为了让同管线的东西挨在一起——
     // 场景层只会合并相邻且连续的 packet，交错着提交就一次都合并不成。
     for (const auto& [key, chunk] : m_chunks) {
-        static_cast<void>(key);
+        if (!insideCull(cull, key)) {
+            continue;
+        }
         if (chunk.index_count != 0) {
             mc::RenderPacket& packet = pass.append();
             packet.pipeline = m_pipeline.handle();
@@ -389,7 +414,9 @@ void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_project
     }
 
     for (const auto& [key, chunk] : m_chunks) {
-        static_cast<void>(key);
+        if (!insideCull(cull, key)) {
+            continue;
+        }
         if (chunk.sprite_index_count != 0 && m_sprite_pipeline.valid()) {
             mc::RenderPacket& sprite = pass.append();
             sprite.pipeline = m_sprite_pipeline.handle();
@@ -412,7 +439,9 @@ void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_project
     }
 
     for (const auto& [key, chunk] : m_chunks) {
-        static_cast<void>(key);
+        if (!insideCull(cull, key)) {
+            continue;
+        }
         if (chunk.water_index_count != 0 && m_water_pipeline.valid()) {
             mc::RenderPacket& water = pass.append();
             water.pipeline = m_water_pipeline.handle();
@@ -448,6 +477,7 @@ void TerrainView::shutdown() {
     m_depth_width = 0;
     m_depth_height = 0;
     m_vertex_total = 0;
+    m_visible_chunks = 0;
     m_device = nullptr;
     m_ready = false;
 }

@@ -15,6 +15,7 @@
 
 #include <MyCraft/main.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -68,6 +69,17 @@ struct Settings {
     int api = 0;  // 0 = default, 1 = OpenGL, 2 = Vulkan
     std::string language;  // 空表示用数据层挑的默认语言
 };
+
+// 流式半径比可见半径多留两圈：跨区块网格化要看邻居的方块，玩家走到可视
+// 边缘时脚下也必须还有地面（未加载区块按空气算，人会掉下去）。
+constexpr int kStreamMargin = 2;
+
+// 没有 LOD 时每个区块都是全精度数据（`game::Chunk` 约 384 KiB）和全精度网格，
+// 半径不能无限开：流式 10 圈算上 trim 多留的一圈是 23x23 块，约 200 MiB 数据。
+constexpr int kMaxStreamRadius = 10;
+
+// 可见半径的上限 = 流式半径上限 - 多留的两圈。
+constexpr int kMaxViewDistance = kMaxStreamRadius - kStreamMargin;
 
 [[nodiscard]] bool isAbsolutePath(std::string_view path) noexcept {
     // 只在 Windows 上跑，判 "X:" 与 UNC 前缀即可；POSIX 绝对路径顺带支持。
@@ -270,8 +282,11 @@ struct Options {
     bool place_test = false;
     // 调试：每帧额外转多少度（用来复现"转视角就消失"这类视锥/深度问题）。
     float spin_degrees = 0.0F;
-    // 调试：区块半径（默认 4）。设 0 只看脚下那一块，用来二分"单块对不对"。
-    int terrain_radius = 4;
+    // 调试：流式半径（数据备多远，区块）。设 0 只看脚下那一块。
+    // 历史语义是"可见与数据都用它"；现在可见半径默认跟设置走，--view 单独覆盖。
+    std::optional<int> terrain_radius;
+    // 调试：可见半径（画多远，区块）。只给这一项时数据半径仍按设置/--radius 备。
+    std::optional<int> view_distance;
     // 调试：不挂深度目标，用来区分"深度坏了"还是"几何坏了"。
     bool no_depth = false;
     // 调试：把玩家传送到指定世界坐标（找水域、验地形层次时用）。
@@ -317,6 +332,8 @@ struct Options {
             options.no_depth = true;
         } else if (arg == "--radius" && (i + 1) < argc) {
             options.terrain_radius = std::stoi(argv[++i]);
+        } else if (arg == "--view" && (i + 1) < argc) {
+            options.view_distance = std::stoi(argv[++i]);
         } else if (arg == "--look" && (i + 2) < argc) {
             options.look_yaw_deg = std::stof(argv[++i]);
             options.look_pitch_deg = std::stof(argv[++i]);
@@ -346,6 +363,31 @@ struct Options {
         }
     }
     return options;
+}
+
+/** 某一帧实际生效的两个半径（单位都是区块）。 */
+struct Radii {
+    int view = 0;    // 画多远
+    int stream = 0;  // 备多远
+};
+
+/**
+ * 把设置里的可见距离折成"画多远 / 备多远"。
+ *
+ * `--radius` 沿用旧语义（两者都设成它，调试截图不用改命令）；`--view` 只覆盖
+ * 可见半径；两者都没给时可见半径取设置里的 `render_distance`，数据半径再多留
+ * `kStreamMargin` 圈，玩家走到可视边缘时脚下仍有地。
+ */
+[[nodiscard]] Radii makeRadii(const Options& options, int render_distance) {
+    Radii radii;
+    if (options.terrain_radius.has_value()) {
+        radii.stream = std::max(0, *options.terrain_radius);
+        radii.view = std::clamp(options.view_distance.value_or(radii.stream), 0, radii.stream);
+        return radii;
+    }
+    radii.view = std::clamp(options.view_distance.value_or(render_distance), 0, kMaxViewDistance);
+    radii.stream = std::min(radii.view + kStreamMargin, kMaxStreamRadius);
+    return radii;
 }
 
 /**
@@ -459,7 +501,8 @@ int App::run() const {
         game::world::TerrainView terrain;
         game::world::TerrainWorld terrain_world;
         const std::uint32_t kTerrainSeed = m_options.seed;
-        const int kTerrainRadius = m_options.terrain_radius;
+        // 首帧按设置里的可见距离先把地形备好，进循环后每帧跟着滑块重算。
+        const Radii initial_radii = makeRadii(m_options, settings.render_distance);
 
         game::player::State player;
         // 挖/放用的方块调色板与能及距离。数字键 1..9 选择要放的方块。
@@ -476,7 +519,7 @@ int App::run() const {
         if (!terrain_world.initialize(data, kTerrainSeed)) {
             g_log.error("terrain  : 世界初始化失败，这一帧只有清屏色");
         } else {
-            terrain_world.ensureAround(0, 0, kTerrainRadius);
+            terrain_world.ensureAround(0, 0, initial_radii.stream);
             terrain.sync(*device, terrain_world);
             // 出生点：地图中心那一列的地表上方一格。
             const int spawn_x = 8;
@@ -770,6 +813,9 @@ int App::run() const {
 
         mc::Clock clock;
         std::uint32_t frame_index = 0;
+        // 半径变了才打一行日志：滑块拖动时每帧都会经过这里，不能每帧刷屏。
+        int last_view_radius = -1;
+        int last_stream_radius = -1;
         while (running) {
             // headless 没有窗口可以关，靠帧数自退；要截图时得跑够目标帧。
             const std::uint32_t headless_frames =
@@ -799,6 +845,12 @@ int App::run() const {
             // 卡顿一帧就把人埋进地里：dt 截断到 100ms，和物理步长无关，但足够稳。
             const float dt = static_cast<float>(std::min(delta, 0.1));
 
+            // 设置面板的视距滑块随时可能变：可见半径与流式半径每帧重算一次。
+            const Radii radii = makeRadii(m_options, state.render_distance);
+            // 玩家所在区块：流式补/丢与视距裁剪共用同一个，避免两处 floor 不一致。
+            int player_chunk_x = 0;
+            int player_chunk_z = 0;
+
             // ---- 玩家与流式加载 ----
             if (m_options.spin_degrees != 0.0F) {
                 player.yaw += glm::radians(m_options.spin_degrees) * dt * 60.0F;
@@ -817,13 +869,20 @@ int App::run() const {
                 player_input.look_dx = 0.0F;
                 player_input.look_dy = 0.0F;
 
-                const int player_chunk_x = game::world::worldToChunk(static_cast<int>(std::floor(player.position.x)),
-                                                                    game::CHUNK_SIZE_X);
-                const int player_chunk_z = game::world::worldToChunk(static_cast<int>(std::floor(player.position.z)),
-                                                                    game::CHUNK_SIZE_Z);
-                terrain_world.ensureAround(player_chunk_x, player_chunk_z, kTerrainRadius);
+                player_chunk_x = game::world::worldToChunk(static_cast<int>(std::floor(player.position.x)),
+                                                           game::CHUNK_SIZE_X);
+                player_chunk_z = game::world::worldToChunk(static_cast<int>(std::floor(player.position.z)),
+                                                           game::CHUNK_SIZE_Z);
+                terrain_world.ensureAround(player_chunk_x, player_chunk_z, radii.stream);
                 // 先补新的、再扔旧的：反过来的话，重建网格的那一帧相邻区块会读到空气。
-                terrain_world.trim(player_chunk_x, player_chunk_z, kTerrainRadius + 1);
+                terrain_world.trim(player_chunk_x, player_chunk_z, radii.stream + 1);
+                // 流式半径与可视半径分开之后，这两个数字不再相等，值得在启动日志里留痕。
+                if (radii.view != last_view_radius || radii.stream != last_stream_radius) {
+                    last_view_radius = radii.view;
+                    last_stream_radius = radii.stream;
+                    g_log.info("view    : 可见 {} 区块 / 流式 {} 区块（内存 {} 块；设置请求 {}）", radii.view,
+                               radii.stream, terrain_world.chunks().size(), state.render_distance);
+                }
 
                 // ---- 挖 / 放 ----
                 if (m_options.dig && m_options.headless && frame_index == 2U) {
@@ -906,7 +965,12 @@ int App::run() const {
             const glm::vec3 eye_pos = game::player::eye(player);
             const glm::vec3 look_dir = game::player::forward(player);
             const glm::mat4 view = glm::lookAt(eye_pos, eye_pos + look_dir, glm::vec3(0.0F, 1.0F, 0.0F));
-            terrain.addPackets(world, projection * view);
+            terrain.addPackets(world, projection * view,
+                               game::world::ViewCull{
+                                   .center_chunk_x = player_chunk_x,
+                                   .center_chunk_z = player_chunk_z,
+                                   .radius_chunks = radii.view,
+                               });
 
             mc::imgui::newFrame();
             if (frame_index == 0) {
@@ -971,10 +1035,11 @@ int App::run() const {
             // 心跳：确认窗口在连续出帧。默认关，--log-frames 打开。
             if (m_options.log_frames && (frame_index % 30U) == 0U) {
                 g_log.info("frame {:6}  {:.1f} fps  玩家 ({:.1f}, {:.1f}, {:.1f})  yaw {:.1f}  "
-                           "区块 {}  draws {}",
+                           "区块 {} 可见 {}  draws {}",
                            frame_index, 1.0F / std::max(dt, 1.0e-6F), player.position.x,
                            player.position.y, player.position.z, glm::degrees(player.yaw),
-                           terrain_world.chunks().size(), scene.lastDrawCount());
+                           terrain_world.chunks().size(), terrain.visibleChunkCount(),
+                           scene.lastDrawCount());
             }
         }
 

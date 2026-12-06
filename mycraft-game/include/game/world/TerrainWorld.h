@@ -46,6 +46,17 @@ namespace game::world {
            static_cast<std::uint32_t>(chunk_z);
 }
 
+/** 从 `chunkKey` 的键里取回区块 x。渲染侧按距离裁剪时要拿键反查坐标。 */
+[[nodiscard]] constexpr int chunkKeyX(std::uint64_t key) noexcept {
+    // 先落到无符号 32 位再转有符号：直接转 int 在负坐标上是实现定义行为。
+    return static_cast<int>(static_cast<std::int32_t>(static_cast<std::uint32_t>(key >> 32U)));
+}
+
+/** 从 `chunkKey` 的键里取回区块 z。 */
+[[nodiscard]] constexpr int chunkKeyZ(std::uint64_t key) noexcept {
+    return static_cast<int>(static_cast<std::int32_t>(static_cast<std::uint32_t>(key & 0xFFFFFFFFU)));
+}
+
 /** 世界坐标 → 区块坐标（向下取整）。 */
 [[nodiscard]] constexpr int worldToChunk(int world_coord, int chunk_size) noexcept {
     return (world_coord >= 0) ? (world_coord / chunk_size)
