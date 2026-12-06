@@ -499,8 +499,16 @@ int App::run() const {
                     dug += terrain_world.setBlock(sx, top - dy, sz, mc::AIR_ID) ? 1 : 0;
                 }
                 // 不在这里动玩家位置：用 --tp 自己站到想拍的地方。
-                // 井底放个火把，用来验证方块光：橙色的光应该能顺着井壁爬上来。
-                static_cast<void>(terrain_world.setBlock(sx, top - 38, sz, data.Get("mycraft:torch").id));
+                // 井底挖一间 9x5x9 的房间：1x1 的井里人贴着墙，什么都看不见。
+                // 房间 + 角落的火把，才能一眼看到"天光一柱 + 橙色光晕 + 中间过渡"。
+                for (int dz = -4; dz <= 4; ++dz) {
+                    for (int dx = -4; dx <= 4; ++dx) {
+                        for (int dy = 0; dy < 5; ++dy) {
+                            static_cast<void>(terrain_world.setBlock(sx + dx, top - 39 + dy, sz + dz, mc::AIR_ID));
+                        }
+                    }
+                }
+                static_cast<void>(terrain_world.setBlock(sx + 3, top - 39, sz + 3, data.Get("mycraft:torch").id));
                 g_log.info("竖井：({}, {}, {}) 深 40 格，实际改动 {} 格", sx, sz, top, dug);
             }
             if (m_options.dig_pool) {
