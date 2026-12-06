@@ -414,6 +414,8 @@ struct Options {
     bool place_test = false;
     // 调试：每帧额外转多少度（用来复现"转视角就消失"这类视锥/深度问题）。
     float spin_degrees = 0.0F;
+    // 调试：水面动画的起始秒数。同一个值重放得到同一相位，截图对比/复现用。
+    float animation_time = 0.0F;
     // 调试：流式半径（数据备多远，区块）。设 0 只看脚下那一块。
     // 历史语义是"可见与数据都用它"；现在可见半径默认跟设置走，--view 单独覆盖。
     std::optional<int> terrain_radius;
@@ -490,6 +492,8 @@ struct Options {
             options.spawn_at = glm::vec3(tp_x, tp_y, tp_z);
         } else if (arg == "--spin" && (i + 1) < argc) {
             options.spin_degrees = std::stof(argv[++i]);
+        } else if (arg == "--time" && (i + 1) < argc) {
+            options.animation_time = std::stof(argv[++i]);
         } else if (arg == "--assets" && (i + 1) < argc) {
             options.assets_root = argv[++i];
         } else if (arg == "--world" && (i + 1) < argc) {
@@ -1052,6 +1056,8 @@ int App::run() const {
 
         mc::Clock clock;
         std::uint32_t frame_index = 0;
+        // 水面动画的秒表：从 --time 起算，每帧累加 dt（dt 已被截断，够稳）。
+        float animation_time_seconds = m_options.animation_time;
         // 半径变了才打一行日志：滑块拖动时每帧都会经过这里，不能每帧刷屏。
         int last_view_radius = -1;
         int last_stream_radius = -1;
@@ -1105,6 +1111,7 @@ int App::run() const {
 
             // 卡顿一帧就把人埋进地里：dt 截断到 100ms，和物理步长无关，但足够稳。
             const float dt = static_cast<float>(std::min(delta, 0.1));
+            animation_time_seconds += dt;
 
             // 设置面板的视距滑块随时可能变：可见半径与流式半径每帧重算一次。
             const Radii radii = makeRadii(m_options, state.render_distance);
@@ -1226,7 +1233,7 @@ int App::run() const {
             const glm::vec3 eye_pos = game::player::eye(player);
             const glm::vec3 look_dir = game::player::forward(player);
             const glm::mat4 view = glm::lookAt(eye_pos, eye_pos + look_dir, glm::vec3(0.0F, 1.0F, 0.0F));
-            terrain.addPackets(world, projection * view,
+            terrain.addPackets(world, projection * view, animation_time_seconds,
                                game::world::ViewCull{
                                    .center_chunk_x = player_chunk_x,
                                    .center_chunk_z = player_chunk_z,

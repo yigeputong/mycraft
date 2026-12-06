@@ -33,6 +33,20 @@ constexpr mc::Logger log{"terrain"};
 /** 图集的方格边长；与旧 `TILE_SIZE` 一致。 */
 constexpr int kTileSize = 16;
 
+/**
+ * 三条管线共用的 push constant。
+ *
+ * 顶点只用 `view_projection`，水面片元用 `time.x` 做波纹。两段着色器共用一个
+ * ConstantBuffer，所以 C++ 侧的大小必须与 shader 里的布局一致：64 + 16 = 80。
+ * 时间项用 vec4 而不是标量，是为了让 std140（GL UBO）与 std430（VK）下的偏移
+ * 都落在同一条规则上，不依赖尾随字段的打包方式。
+ */
+struct PushConstants {
+    glm::mat4 view_projection{};
+    glm::vec4 time{0.0F};
+};
+static_assert(sizeof(PushConstants) == 80, "push constant 必须与着色器中的布局一致");
+
 /** 把 tint 名字折成 RGB 系数；与旧 `TextureArray.cpp` 的常量一致。 */
 [[nodiscard]] glm::vec3 tintFactor(const std::string& tint) {
     if (tint == "grass") {
@@ -178,7 +192,7 @@ bool TerrainView::initialize(mc::IDevice& device, const mc::GameData& data) {
     pipeline_desc.state.rasterizer.front_face = mc::FrontFace::Clockwise;
     pipeline_desc.color_format = mc::TextureFormat::RGBA8_UNorm;
     pipeline_desc.depth_format = mc::TextureFormat::D32_SFloat;
-    pipeline_desc.push_constant_size = static_cast<std::uint32_t>(sizeof(glm::mat4));
+    pipeline_desc.push_constant_size = static_cast<std::uint32_t>(sizeof(PushConstants));
     pipeline_desc.debug_name = "terrain";
 
     m_pipeline = device.createPipeline(pipeline_desc);
@@ -370,10 +384,15 @@ mc::TextureHandle TerrainView::depthTarget(mc::IDevice& device, std::uint32_t wi
 }
 
 void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_projection,
-                             const ViewCull& cull) const {
+                             float animation_time_seconds, const ViewCull& cull) const {
     if (!m_ready || !m_atlas.valid() || !m_pipeline.valid()) {
         return;
     }
+
+    // 三条管线共用同一份 push constant：矩阵给顶点，时间给水面片元。
+    PushConstants push;
+    push.view_projection = view_projection;
+    push.time.x = animation_time_seconds;
 
     // 网格是全量缓存的（数据层备得比看得远），这里只数一下真正要提交的。
     m_visible_chunks = 0;
@@ -401,8 +420,8 @@ void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_project
             packet.wide_indices = true;
             packet.texture_count = 1;
             packet.textures[0] = m_atlas.handle();
-            packet.push_size = static_cast<std::uint32_t>(sizeof(glm::mat4));
-            std::memcpy(packet.push_constants, &view_projection, sizeof(glm::mat4));
+            packet.push_size = static_cast<std::uint32_t>(sizeof(PushConstants));
+            std::memcpy(packet.push_constants, &push, sizeof(PushConstants));
             packet.has_bounds = true;
             packet.bounds_min[0] = chunk.bounds_min.x;
             packet.bounds_min[1] = chunk.bounds_min.y;
@@ -426,8 +445,8 @@ void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_project
             sprite.wide_indices = true;
             sprite.texture_count = 1;
             sprite.textures[0] = m_atlas.handle();
-            sprite.push_size = static_cast<std::uint32_t>(sizeof(glm::mat4));
-            std::memcpy(sprite.push_constants, &view_projection, sizeof(glm::mat4));
+            sprite.push_size = static_cast<std::uint32_t>(sizeof(PushConstants));
+            std::memcpy(sprite.push_constants, &push, sizeof(PushConstants));
             sprite.has_bounds = true;
             sprite.bounds_min[0] = chunk.bounds_min.x;
             sprite.bounds_min[1] = chunk.bounds_min.y;
@@ -451,8 +470,8 @@ void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_project
             water.wide_indices = true;
             water.texture_count = 1;
             water.textures[0] = m_atlas.handle();
-            water.push_size = static_cast<std::uint32_t>(sizeof(glm::mat4));
-            std::memcpy(water.push_constants, &view_projection, sizeof(glm::mat4));
+            water.push_size = static_cast<std::uint32_t>(sizeof(PushConstants));
+            std::memcpy(water.push_constants, &push, sizeof(PushConstants));
             water.has_bounds = true;
             water.bounds_min[0] = chunk.bounds_min.x;
             water.bounds_min[1] = chunk.bounds_min.y;

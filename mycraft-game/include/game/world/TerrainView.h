@@ -102,10 +102,13 @@ public:
      * 往 pass 里追加区块的 packet；`cull` 之外的不提交。
      *
      * \param pass 目标 pass（必须是带深度的世界 pass）。
-     * \param view_projection 视图投影矩阵，64 字节 push constant。
+     * \param view_projection 视图投影矩阵（80 字节 push constant 的前 64 字节）。
+     * \param animation_time_seconds 动画秒数，水面片元用它在 UV 上做波纹；
+     *        同一个值重放能得到同一相位，截图复现时用它。
      * \param cull 视距裁剪。网格仍然保持全量缓存，只有提交这一步按距离筛。
      */
-    void addPackets(mc::RenderPass& pass, const glm::mat4& view_projection, const ViewCull& cull) const;
+    void addPackets(mc::RenderPass& pass, const glm::mat4& view_projection, float animation_time_seconds,
+                    const ViewCull& cull) const;
 
     /** \returns 是否初始化成功。 */
     [[nodiscard]] bool ready() const noexcept { return m_ready; }
