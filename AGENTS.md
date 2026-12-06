@@ -15,7 +15,7 @@
 
 3. **逐步实施**：
    * 一次只解决一个明确的痛点或功能点，跑通并验证后再推进下一步。
-   * 用 `--headless` 自证（`mc-smoke` 十组用例 + `mycraft --selftest --expect 0xaab6108e7bf29c8c`），
+   * 用 `--headless` 自证（`mc-smoke` 十一组用例 + `mycraft --selftest --expect 0xaab6108e7bf29c8c`），
    不要靠“看起来对了”。
 
 ## 工具使用细则
@@ -34,6 +34,9 @@
 * 公开头只依赖标准库 + glm（`imgui.hpp`/`main.hpp` 是唯一例外，涉及第三方）。
 * 引擎不抛异常，错误一律 `Status` / `Expected<T>`。
 * 注释写“为什么”，不写“做了什么”。
+* **新增或拆分模块时必须同步写单元测试**：在 `mycraft/tests/` 下加 `mc-test-<module>`
+  （doctest + CTest，见 `docs/DEVELOPMENT.md` 的“单元测试”一节），不要塞进 `mc-smoke`；
+  改完跑 `ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure`。
 
 ## 输出格式约定
 
