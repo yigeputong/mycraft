@@ -77,6 +77,7 @@ else()
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/ChunkMesher.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/TerrainView.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/TerrainWorld.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/world/Raycast.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/player/Player.cpp
             # 地形生成器：只依赖 mc + 数据层，已经不再碰旧引擎的日志与渲染。
             ${CMAKE_CURRENT_SOURCE_DIR}/src/server/WorldGenerator.cpp

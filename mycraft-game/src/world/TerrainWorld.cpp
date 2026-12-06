@@ -102,4 +102,47 @@ int TerrainWorld::surfaceY(int world_x, int world_z) const {
     return -1;
 }
 
+void TerrainWorld::markDirty(int chunk_x, int chunk_z) {
+    const std::uint64_t key = chunkKey(chunk_x, chunk_z);
+    if (std::find(m_dirty.begin(), m_dirty.end(), key) == m_dirty.end()) {
+        m_dirty.push_back(key);
+    }
+}
+
+bool TerrainWorld::setBlock(int world_x, int world_y, int world_z, mc::BlockId id) {
+    if (world_y < 0 || world_y >= CHUNK_SIZE_Y) {
+        return false;
+    }
+    const int chunk_x = worldToChunk(world_x, CHUNK_SIZE_X);
+    const int chunk_z = worldToChunk(world_z, CHUNK_SIZE_Z);
+    const auto it = m_chunks.find(chunkKey(chunk_x, chunk_z));
+    if (it == m_chunks.end()) {
+        return false;
+    }
+
+    // worldToChunk 是向下取整，乘回块宽就得到该区块的原点，负坐标同样成立。
+    const int local_x = world_x - chunk_x * CHUNK_SIZE_X;
+    const int local_z = world_z - chunk_z * CHUNK_SIZE_Z;
+    if (ChunkGet(it->second, local_x, world_y, local_z) == id) {
+        return false;
+    }
+    ChunkSet(it->second, local_x, world_y, local_z, id);
+
+    markDirty(chunk_x, chunk_z);
+    // 边界面剔不剔除取决于邻居，所以边界改动要连邻居一起重建。
+    if (local_x == 0) {
+        markDirty(chunk_x - 1, chunk_z);
+    }
+    if (local_x == CHUNK_SIZE_X - 1) {
+        markDirty(chunk_x + 1, chunk_z);
+    }
+    if (local_z == 0) {
+        markDirty(chunk_x, chunk_z - 1);
+    }
+    if (local_z == CHUNK_SIZE_Z - 1) {
+        markDirty(chunk_x, chunk_z + 1);
+    }
+    return true;
+}
+
 }  // namespace game::world

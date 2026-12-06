@@ -130,6 +130,31 @@ public:
      */
     [[nodiscard]] int surfaceY(int world_x, int world_z) const;
 
+    /**
+     * 写入一个方块，并把受影响的区块标记为需要重建网格。
+     *
+     * 改动落在区块边界上时，相邻区块的网格也要重建——边界面是否剔除取决于邻居，
+     * 只重建自己那一块会留下一条"看得见的缝"。
+     *
+     * \param world_x 世界 x。
+     * \param world_y 世界 y（0..CHUNK_SIZE_Y-1）。
+     * \param world_z 世界 z。
+     * \param id 新方块；`mc::AIR_ID` 表示挖掉。
+     * \returns 是否真的改动了（区块未加载、y 越界或值没变都返回 false）。
+     */
+    bool setBlock(int world_x, int world_y, int world_z, mc::BlockId id);
+
+    /**
+     * 自上次 `clearDirty()` 以来被改动过的区块键。
+     *
+     * 渲染层按这个列表重建网格；列表可能包含未加载的区块键（边界相邻块刚被
+     * trim 掉），调用方自己判断在不在。
+     */
+    [[nodiscard]] const std::vector<std::uint64_t>& dirtyChunks() const noexcept { return m_dirty; }
+
+    /** 清空脏列表，渲染层重建完网格之后调。 */
+    void clearDirty() noexcept { m_dirty.clear(); }
+
     /** \returns 已加载的区块表（键见 `chunkKey`）。 */
     [[nodiscard]] const std::unordered_map<std::uint64_t, Chunk>& chunks() const noexcept {
         return m_chunks;
@@ -142,9 +167,12 @@ public:
     [[nodiscard]] bool ready() const noexcept { return m_generator != nullptr; }
 
 private:
+    void markDirty(int chunk_x, int chunk_z);
+
     const mc::GameData* m_data = nullptr;
     std::unique_ptr<server::TerrainGenerator> m_generator;
     std::unordered_map<std::uint64_t, Chunk> m_chunks;
+    std::vector<std::uint64_t> m_dirty;
 };
 
 }  // namespace game::world

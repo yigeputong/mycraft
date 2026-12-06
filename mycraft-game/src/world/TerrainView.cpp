@@ -188,6 +188,14 @@ void TerrainView::sync(mc::IDevice& device, const TerrainWorld& world) {
     const auto& chunks = world.chunks();
 
     // ---- 1. 丢掉世界里已经没了的区块 ----
+    // 被改动过的区块先一并丢掉（下面的第 3 步会把它们重新网格化）：改方块之后
+    // 旧网格里的面剔除结果已经不对了，留着只会看到"墙里有个洞但还画着墙"。
+    for (const std::uint64_t key : world.dirtyChunks()) {
+        if (const auto it = m_chunks.find(key); it != m_chunks.end()) {
+            m_vertex_total -= it->second.vertex_count;
+            m_chunks.erase(it);
+        }
+    }
     for (auto it = m_chunks.begin(); it != m_chunks.end();) {
         if (!chunks.contains(it->first)) {
             m_vertex_total -= it->second.vertex_count;

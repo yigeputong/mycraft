@@ -15,6 +15,7 @@
 
 #include <MyCraft/main.hpp>
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
@@ -42,6 +43,7 @@
 #include "game/player/Player.h"
 #include "game/server/WorldGenerator.h"
 #include "game/ui/Ui.h"
+#include "game/world/Raycast.h"
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
 
@@ -262,6 +264,10 @@ struct Options {
     bool walk = false;
     // 调试：每 120 帧打一行心跳（帧号、fps、玩家位置），用来确认窗口在连续出帧。
     bool log_frames = false;
+    // 调试：headless 下低头挖一格，用来验证射线与网格重建（没有鼠标就点不了）。
+    bool dig = false;
+    // 调试：headless 下再放一格回去，验证放置位置与"不能塞进自己身体"。
+    bool place_test = false;
     // 调试：每帧额外转多少度（用来复现"转视角就消失"这类视锥/深度问题）。
     float spin_degrees = 0.0F;
     // 调试：区块半径（默认 4）。设 0 只看脚下那一块，用来二分"单块对不对"。
@@ -288,6 +294,10 @@ struct Options {
             options.walk = true;
         } else if (arg == "--log-frames") {
             options.log_frames = true;
+        } else if (arg == "--dig") {
+            options.dig = true;
+        } else if (arg == "--place") {
+            options.place_test = true;
         } else if (arg == "--no-depth") {
             options.no_depth = true;
         } else if (arg == "--radius" && (i + 1) < argc) {
@@ -419,6 +429,17 @@ int App::run() const {
         const int kTerrainRadius = m_options.terrain_radius;
 
         game::player::State player;
+        // 挖/放用的方块调色板与能及距离。数字键 1..9 选择要放的方块。
+        const std::array<const char*, 9> kPaletteNames{"mycraft:stone",    "mycraft:dirt",  "mycraft:grass_block",
+                                                       "mycraft:sand",     "mycraft:oak_log", "mycraft:oak_planks",
+                                                       "mycraft:oak_leaves", "mycraft:glass", "mycraft:snow"};
+        std::vector<mc::BlockId> palette;
+        palette.reserve(kPaletteNames.size());
+        for (const char* name : kPaletteNames) {
+            palette.push_back(data.Get(name).id);
+        }
+        std::size_t palette_index = 0;
+        constexpr float kReachDistance = 6.0F;
         if (!terrain_world.initialize(data, kTerrainSeed)) {
             g_log.error("terrain  : 世界初始化失败，这一帧只有清屏色");
         } else {
@@ -551,9 +572,13 @@ int App::run() const {
         bool key_jump = false;
         bool key_crouch = false;
         bool key_sprint = false;
+        // 鼠标左右键在事件里置位，等这一帧算完眼位再真正去改世界。
+        bool request_break = false;
+        bool request_place = false;
 
         window.setEventHandler([&running, &player, &player_input, &key_forward, &key_back, &key_left, &key_right,
-                                &key_jump, &key_crouch, &key_sprint](const mc::Event& event) {
+                                &key_jump, &key_crouch, &key_sprint, &request_break, &request_place,
+                                &palette_index, &kPaletteNames, &window](const mc::Event& event) {
             if (event.type == mc::Event::Type::Quit || event.type == mc::Event::Type::WindowClosed) {
                 running = false;
                 return true;
@@ -588,6 +613,21 @@ int App::run() const {
                             player.velocity = glm::vec3(0.0F);
                         }
                         return true;
+                    case mc::Key::Num1:
+                    case mc::Key::Num2:
+                    case mc::Key::Num3:
+                    case mc::Key::Num4:
+                    case mc::Key::Num5:
+                    case mc::Key::Num6:
+                    case mc::Key::Num7:
+                    case mc::Key::Num8:
+                    case mc::Key::Num9:
+                        if (down) {
+                            palette_index = static_cast<std::size_t>(event.key) -
+                                            static_cast<std::size_t>(mc::Key::Num1);
+                            g_log.info("选中方块：{}", kPaletteNames[palette_index]);
+                        }
+                        return true;
                     case mc::Key::Escape:
                         if (down) {
                             running = false;
@@ -600,6 +640,17 @@ int App::run() const {
             if (event.type == mc::Event::Type::MouseMoved) {
                 player_input.look_dx += event.mouse_dx;
                 player_input.look_dy += event.mouse_dy;
+            }
+            // 鼠标按键只在"锁着鼠标"时算游戏输入——否则点 UI 面板会把脚下的方块挖了。
+            if ((event.type == mc::Event::Type::MouseButtonPressed) && window.relativeMouse()) {
+                if (event.button == mc::MouseButton::Left) {
+                    request_break = true;
+                    return true;
+                }
+                if (event.button == mc::MouseButton::Right) {
+                    request_place = true;
+                    return true;
+                }
             }
             return false;
         });
@@ -660,7 +711,54 @@ int App::run() const {
                 terrain_world.ensureAround(player_chunk_x, player_chunk_z, kTerrainRadius);
                 // 先补新的、再扔旧的：反过来的话，重建网格的那一帧相邻区块会读到空气。
                 terrain_world.trim(player_chunk_x, player_chunk_z, kTerrainRadius + 1);
+
+                // ---- 挖 / 放 ----
+                if (m_options.dig && m_options.headless && frame_index == 2U) {
+                    // 低头 83°，一定打脚下方块。
+                    player.pitch = -1.45F;
+                    request_break = true;
+                }
+                if (m_options.place_test && m_options.headless && frame_index == 3U) {
+                    // 挖完那一格正好是玩家脚下的空间，直接放回去会被"不能塞进自己"挡住；
+                    // 先把玩家抬高一格，再照脚下放，才能验到放置链路本身。
+                    player.position.y += 1.0F;
+                    player.velocity.y = 0.0F;
+                    player.pitch = -1.45F;
+                    request_place = true;
+                }
+                if (request_break || request_place) {
+                    const glm::vec3 origin = game::player::eye(player);
+                    const glm::vec3 direction = game::player::forward(player);
+                    const game::world::RayHit hit =
+                        game::world::raycastBlocks(terrain_world, origin, direction, kReachDistance);
+                    if (!hit.hit) {
+                        g_log.info("射线未命中（eye {:.2f},{:.2f},{:.2f} dir {:.2f},{:.2f},{:.2f}）", origin.x,
+                                   origin.y, origin.z, direction.x, direction.y, direction.z);
+                    }
+                    if (hit.hit) {
+                        if (request_break) {
+                            g_log.info("挖掉 ({}, {}, {})", hit.block.x, hit.block.y, hit.block.z);
+                            terrain_world.setBlock(hit.block.x, hit.block.y, hit.block.z, mc::AIR_ID);
+                        } else {
+                            const glm::ivec3 target = hit.block + hit.normal;
+                            const mc::BlockId id = palette[static_cast<std::size_t>(palette_index)];
+                            // 不能把方块放进自己身体里。
+                            const bool blocked = game::player::overlapsBlock(player, target);
+                            if (!blocked && terrain_world.blockAt(target.x, target.y, target.z) == mc::AIR_ID) {
+                                g_log.info("放置 ({}, {}, {})，方块 {}", target.x, target.y, target.z,
+                                           kPaletteNames[palette_index]);
+                                terrain_world.setBlock(target.x, target.y, target.z, id);
+                            } else {
+                                g_log.info("放置失败：{}", blocked ? "会和玩家重叠" : "目标格不是空气");
+                            }
+                        }
+                    }
+                    request_break = false;
+                    request_place = false;
+                }
+
                 terrain.sync(*device, terrain_world);
+                terrain_world.clearDirty();
             }
 
             // 同步给 HUD 的玩家信息

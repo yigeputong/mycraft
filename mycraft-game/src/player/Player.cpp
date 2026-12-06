@@ -160,4 +160,22 @@ void update(State& state, const Input& input, float dt, const world::TerrainWorl
     }
 }
 
+bool overlapsBlock(const State& state, const glm::ivec3& block) {
+    constexpr float half_width = kPlayerWidth * 0.5F;
+    const glm::vec3 feet = state.position;
+
+    // 方块占 [block, block+1)，玩家方盒占 [feet-half, feet+half] × [feet.y, feet.y+height]。
+    const float box_min_x = static_cast<float>(block.x);
+    const float box_max_x = box_min_x + 1.0F;
+    const float box_min_y = static_cast<float>(block.y);
+    const float box_max_y = box_min_y + 1.0F;
+    const float box_min_z = static_cast<float>(block.z);
+    const float box_max_z = box_min_z + 1.0F;
+
+    const bool overlap_x = (feet.x + half_width) > box_min_x && (feet.x - half_width) < box_max_x;
+    const bool overlap_y = (feet.y + kPlayerHeight) > box_min_y && feet.y < box_max_y;
+    const bool overlap_z = (feet.z + half_width) > box_min_z && (feet.z - half_width) < box_max_z;
+    return overlap_x && overlap_y && overlap_z;
+}
+
 }  // namespace game::player
