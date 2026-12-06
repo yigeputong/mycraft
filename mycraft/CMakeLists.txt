@@ -393,3 +393,12 @@ if(NOT ANDROID AND MYCRAFT_BUILD_TESTS)
     # 清单来自 mc_add_shaders 的返回值，这样加一个着色器不用再改这里。
     set_property(TARGET mc-smoke APPEND PROPERTY LINK_DEPENDS ${mc-smoke_SHADER_OUTPUTS})
 endif()
+
+# ============================================================
+# 单元测试：每个模块一个可执行文件（mc-test-<module>），注册到 CTest。
+# 这些都是纯 CPU、无窗口的测试，所以 headless 配置（MC_ENABLE_* 全关）也能跑；
+# 依赖 mce-asset / mce-rhi 的模块按目标是否存在自动裁剪。
+# ============================================================
+if(NOT ANDROID AND MYCRAFT_BUILD_TESTS AND MYCRAFT_BUILD_UNIT_TESTS)
+    add_subdirectory(tests)
+endif()

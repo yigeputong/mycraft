@@ -1237,6 +1237,7 @@ int main(int argc, char* argv[]) {
         // ---- 5. 帧循环 -------------------------------------------------------
         bool running = true;
         bool screenshot_taken = false;
+        bool pixels_checked = false;
         window.setEventHandler([&running](const mc::Event& event) {
             if (event.type == mc::Event::Type::Quit || event.type == mc::Event::Type::WindowClosed) {
                 running = false;
@@ -1372,6 +1373,46 @@ int main(int argc, char* argv[]) {
             }
 
             commands.end();
+
+            // 像素回读：只证明"命令提交了"不算数，要证明清屏和间接绘制的几何真的落到了
+            // 帧缓冲里。清屏色等于本帧的世界 pass 底色（hueToColor），世界几何盖住它的比例
+            // 和留白比例都必须可观，否则说明某一侧根本没画上。
+            if (!captures && !pixels_checked && frame_index == 2) {
+                float expected_color[4];
+                hueToColor(hue, expected_color);
+
+                std::vector<std::byte> pixels;
+                std::uint32_t shot_width = 0;
+                std::uint32_t shot_height = 0;
+                if (device->captureFrame(pixels, shot_width, shot_height) && shot_width > 0 &&
+                    shot_height > 0) {
+                    const auto* bytes = reinterpret_cast<const unsigned char*>(pixels.data());
+                    std::size_t painted = 0;
+                    std::size_t background = 0;
+                    const std::size_t count = shot_width * shot_height;
+                    for (std::size_t i = 0; i < count; ++i) {
+                        const bool near_clear =
+                            std::abs(static_cast<int>(bytes[i * 4 + 0]) - static_cast<int>(expected_color[0] * 255.0F + 0.5F)) <= 8 &&
+                            std::abs(static_cast<int>(bytes[i * 4 + 1]) - static_cast<int>(expected_color[1] * 255.0F + 0.5F)) <= 8 &&
+                            std::abs(static_cast<int>(bytes[i * 4 + 2]) - static_cast<int>(expected_color[2] * 255.0F + 0.5F)) <= 8;
+                        if (near_clear) {
+                            ++background;
+                        } else {
+                            ++painted;
+                        }
+                    }
+                    const bool ok = painted * 100 > count * 5 && background * 100 > count * 5;
+                    std::println("pixels : {} ({}x{}, 绘制 {} / 底色 {})", ok ? "ok" : "BLANK",
+                                 shot_width, shot_height, painted, background);
+                    if (!ok) {
+                        screenshot_failed = true;
+                    }
+                } else {
+                    std::println("pixels : BLANK (capture failed)");
+                    screenshot_failed = true;
+                }
+                pixels_checked = true;
+            }
 
             // 截图必须在 endFrame() 之前：交换缓冲之后后台缓冲的内容不再有定义。
             // 抓不到就把退出码标成失败，CI 能靠"有没有这张图"发现后端退化。

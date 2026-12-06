@@ -29,9 +29,34 @@ cd build\clang\RelWithDebInfo
 .\mc-smoke.exe --net                 # 传输层回环（默认不跑，避免防火墙弹窗）
 ```
 
-十个用例（`math` / `ui` / `atlas` / `water` / `quad` / `inst` / `indirect` / `rtt` / `cube` / `cull` / `compute`）
-必须全 `ok`。**注意：用例全绿只证明"没崩、管线建成了"，不能证明画面是对的**——
+十一个用例（`math` / `ui` / `atlas` / `water` / `quad` / `inst` / `indirect` / `rtt` / `cube` / `cull` / `compute`）
+必须全 `ok`；GL/VK 的 `--headless` 与裸跑还会在第 2 帧回读帧缓冲，打印
+`pixels : ok (绘制 N / 底色 M)`（清屏色与间接绘制的几何各需占 5% 以上可视面积）。
+**注意：用例全绿只证明"没崩、管线建成了"，不能证明画面是对的**——
 方向反了、纹理采到黑，用例照样 ok。涉及坐标系的改动必须人眼确认。
+
+## 单元测试（CTest）
+
+纯 CPU 的模块测试按模块拆成独立可执行文件，用 CTest 统一跑：
+
+```powershell
+cmake --build build\clang --config RelWithDebInfo --target mc-test-core  # 或全部构建
+ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure
+ctest --test-dir build\clang -C RelWithDebInfo -R ecs                    # 只跑一个模块
+```
+
+| 可执行文件 | 覆盖 |
+|---|---|
+| `mc-test-core` | Error / Expected / Logger 级别与 FileSink / init-shutdown |
+| `mc-test-ecs` | 实体生命周期、槽位复用与 generation、调度器顺序 |
+| `mc-test-platform` | 路径函数、Clock 单调、文件读写与目录操作 |
+| `mc-test-data` | 方块表解析：缺字段拒绝、最小合法表 |
+| `mc-test-asset` | PNG 解码字节序、损坏文件错误路径（需图形后端） |
+| `mc-test-scene` | 场景层合并/剔除/scissor/排序（mock 命令缓冲，无需 GPU） |
+
+新增模块：在 `mycraft/tests/` 放 `<module>_tests.cpp`，在 `mycraft/tests/CMakeLists.txt`
+里 `mc_add_unit_test(<module> <依赖>)`；测试资产放 `mycraft/tests/assets/`，通过
+`MC_TEST_ASSETS_DIR` 宏访问。
 
 要在一台新机器上从零开始，先看 [9.1 从零装环境](#91-从零装环境)。
 
