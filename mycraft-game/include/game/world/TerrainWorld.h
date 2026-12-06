@@ -156,6 +156,24 @@ public:
     void clearDirty() noexcept { m_dirty.clear(); }
 
     /** \returns 已加载的区块表（键见 `chunkKey`）。 */
+    /**
+     * 按世界坐标取天光等级（0..15）。
+     *
+     * 区块未加载时返回 15：未加载的地方在视野外，但网格化时相邻区块的边界会读到
+     * 这里，返回 0 会在接缝处拉出一条黑影。
+     */
+    [[nodiscard]] int skyAt(int world_x, int world_y, int world_z) const;
+
+    /**
+     * 重算一块区块的天光。
+     *
+     * 先列扫描定下"上方 15、下方 0"，再从 15/0 的交界向内做一次衰减传播。生成区块
+     * 之后调用一次；挖放方块之后只重算受影响的那块。
+     *
+     * \param chunk 目标区块，就地修改 `sky` 数组。
+     */
+    void rebuildSkyLight(Chunk& chunk) const;
+
     [[nodiscard]] const std::unordered_map<std::uint64_t, Chunk>& chunks() const noexcept {
         return m_chunks;
     }

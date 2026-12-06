@@ -240,7 +240,8 @@ void TerrainView::sync(mc::IDevice& device, const TerrainWorld& world) {
         if (m_chunks.contains(key)) {
             continue;
         }
-        ChunkMesh mesh = buildChunkMesh(chunk, world.data(), *m_layers, at);
+        const auto sky = [&world](int wx, int wy, int wz) { return world.skyAt(wx, wy, wz); };
+    ChunkMesh mesh = buildChunkMesh(chunk, world.data(), *m_layers, sky, at);
         if (mesh.vertices.empty() && mesh.sprite_vertices.empty()) {
             // 空区块（整块空气）也要记一笔，否则每帧都会重新网格化它。
             m_chunks.emplace(key, ChunkGpu{});

@@ -8,6 +8,7 @@ struct PSInput {
     [[vk::location(1)]] float layer : TEXCOORD1;
     [[vk::location(2)]] float ao : TEXCOORD2;
     [[vk::location(3)]] float3 normal : NORMAL;
+    [[vk::location(4)]] float sky : TEXCOORD3;
 };
 
 #ifdef USE_OPENGL
@@ -34,6 +35,8 @@ float4 main(PSInput input) : SV_Target {
 
     // 顶点遮蔽：角落被挡住时压暗，但不压到全黑（0.55 的下限）。
     const float occlusion = lerp(0.55F, 1.0F, saturate(input.ao));
-    const float3 rgb = albedo.rgb * shade * occlusion;
+    // 天光：0 是洞里，1 是头顶直通天顶。留 0.15 的下限，否则洞里只剩剪影。
+    const float sky = max(saturate(input.sky), 0.15F);
+    const float3 rgb = albedo.rgb * shade * occlusion * sky;
     return float4(rgb, 1.0F);
 }

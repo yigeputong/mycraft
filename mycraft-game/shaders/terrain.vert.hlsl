@@ -31,6 +31,7 @@ struct VSOutput {
     [[vk::location(1)]] float layer : TEXCOORD1;
     [[vk::location(2)]] float ao : TEXCOORD2;
     [[vk::location(3)]] float3 normal : NORMAL;
+    [[vk::location(4)]] float sky : TEXCOORD3;
 };
 
 VSOutput main(VSInput input) {
@@ -40,5 +41,6 @@ VSOutput main(VSInput input) {
     output.layer = input.layer;
     output.ao = input.ao;
     output.normal = input.normal;
+    output.sky = input.light.x;
     return output;
 }

@@ -91,6 +91,9 @@ struct ChunkMesh {
  */
 using BlockAt = std::function<mc::BlockId(int world_x, int world_y, int world_z)>;
 
+/** 天光查询：返回 0..15。 */
+using SkyAt = std::function<int(int world_x, int world_y, int world_z)>;
+
 /**
  * 生成一块区块的网格。
  *
@@ -101,6 +104,7 @@ using BlockAt = std::function<mc::BlockId(int world_x, int world_y, int world_z)
  * \returns 网格；空的表示这块没有可见面。
  */
 [[nodiscard]] ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const LayerTable& layers,
+                                const SkyAt& sky,
                                        const BlockAt& at);
 
 }  // namespace game::world

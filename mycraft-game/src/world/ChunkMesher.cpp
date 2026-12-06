@@ -262,7 +262,43 @@ int LayerTable::layer(const std::string& tile) const {
     const int level = 3 - ((side_1 ? 1 : 0) + (side_2 ? 1 : 0) + corner_blocked);
     return static_cast<float>(level) / 3.0F;
 }
-ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const LayerTable& layers, const BlockAt& at) {
+/**
+ * 一个顶点取到的天光（0..1）。
+ *
+ * 取面外那层的 2×2 四点平均：只取正对的那一格会让光照一格一个台阶，平均之后
+ * 明暗过渡落在顶点上，插值出来是连续的。
+ *
+ * \param sky 天光查询。
+ * \param world_x 方块世界坐标 X。
+ * \param world_y 方块世界坐标 Y。
+ * \param world_z 方块世界坐标 Z。
+ * \param face 面号（0..5）。
+ * \param corner 角号（0..3）。
+ * \returns 0..1。
+ */
+[[nodiscard]] float cornerSky(const SkyAt& sky, int world_x, int world_y, int world_z, int face, int corner) {
+    const int axis = (kFaceNormals[face][0] != 0) ? 0 : ((kFaceNormals[face][1] != 0) ? 1 : 2);
+    const int axis_p = (axis + 1) % 3;
+    const int axis_q = (axis + 2) % 3;
+
+    std::array<int, 3> base{{0, 0, 0}};
+    base[static_cast<std::size_t>(axis)] = kFaceNormals[face][axis];
+    const int dir_p = (kFaceOffsets[face][corner][static_cast<std::size_t>(axis_p)] > 0.0F) ? 1 : -1;
+    const int dir_q = (kFaceOffsets[face][corner][static_cast<std::size_t>(axis_q)] > 0.0F) ? 1 : -1;
+
+    int sum = 0;
+    for (int step_p = 0; step_p <= 1; ++step_p) {
+        for (int step_q = 0; step_q <= 1; ++step_q) {
+            std::array<int, 3> cell = base;
+            cell[static_cast<std::size_t>(axis_p)] += step_p * dir_p;
+            cell[static_cast<std::size_t>(axis_q)] += step_q * dir_q;
+            sum += sky(world_x + cell[0], world_y + cell[1], world_z + cell[2]);
+        }
+    }
+    return static_cast<float>(sum) / (4.0F * 15.0F);
+}
+ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const LayerTable& layers, const SkyAt& sky,
+                          const BlockAt& at) {
     ChunkMesh mesh;
 
     const int base_x = chunk.chunk_x * CHUNK_SIZE_X;
@@ -344,7 +380,7 @@ ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const Lay
                         vertex.uv = glm::vec2(kFaceUVs[corner][0], 1.0F - kFaceUVs[corner][1]);
                         vertex.layer = static_cast<float>(layer);
                         vertex.ao = corner_ao[static_cast<std::size_t>(corner)];
-                        vertex.light = glm::vec4(1.0F, 0.0F, 0.0F, 0.0F);
+                        vertex.light = glm::vec4(cornerSky(sky, world_x, ly, world_z, face, corner), 0.0F, 0.0F, 0.0F);
                         mesh.vertices.push_back(vertex);
                     }
 

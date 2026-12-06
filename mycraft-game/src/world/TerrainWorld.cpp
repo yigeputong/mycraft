@@ -12,7 +12,9 @@
 #include "game/world/TerrainWorld.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
+#include <queue>
 
 #include <MyCraft/core.hpp>
 
@@ -48,9 +50,87 @@ void TerrainWorld::ensureAround(int center_x, int center_z, int radius) {
             if (m_chunks.contains(key)) {
                 continue;
             }
-            m_chunks.emplace(key, m_generator->GenerateChunk(chunk_x, chunk_z));
+            Chunk generated = m_generator->GenerateChunk(chunk_x, chunk_z);
+            rebuildSkyLight(generated);
+            m_chunks.emplace(key, std::move(generated));
         }
     }
+}
+
+void TerrainWorld::rebuildSkyLight(Chunk& chunk) const {
+    if (m_data == nullptr) {
+        return;
+    }
+    chunk.sky.fill(0);
+
+    const auto opaque_at = [&](int lx, int ly, int lz) {
+        const mc::BlockId id = chunk.blocks[ChunkIndex(lx, ly, lz)];
+        return id != mc::AIR_ID && m_data->Get(id).render.isOpaque;
+    };
+
+    // 第一遍：列扫描。从顶往下，遇到第一个不透明方块之前全是 15（直通天顶），
+    // 之后留 0 等第二遍扩散。
+    std::queue<int> frontier;
+    for (int lz = 0; lz < CHUNK_SIZE_Z; ++lz) {
+        for (int lx = 0; lx < CHUNK_SIZE_X; ++lx) {
+            for (int ly = CHUNK_SIZE_Y - 1; ly >= 0; --ly) {
+                if (opaque_at(lx, ly, lz)) {
+                    break;
+                }
+                const int index = ChunkIndex(lx, ly, lz);
+                chunk.sky[index] = 15;
+                frontier.push(index);
+            }
+        }
+    }
+
+    // 第二遍：从这些 15 出发向内衰减。竖直方向满 15 是"直射"，横向每走一步减 1，
+    // 所以洞口会有一段渐暗的过渡，而不是一刀切成黑。
+    while (!frontier.empty()) {
+        const int index = frontier.front();
+        frontier.pop();
+        const int level = chunk.sky[index];
+        if (level <= 1) {
+            continue;
+        }
+        const int ly = index / (CHUNK_SIZE_X * CHUNK_SIZE_Z);
+        const int rest = index % (CHUNK_SIZE_X * CHUNK_SIZE_Z);
+        const int lz = rest / CHUNK_SIZE_X;
+        const int lx = rest % CHUNK_SIZE_X;
+
+        constexpr std::array<std::array<int, 3>, 6> kNeighbours{{
+            {{1, 0, 0}}, {{-1, 0, 0}}, {{0, 1, 0}}, {{0, -1, 0}}, {{0, 0, 1}}, {{0, 0, -1}},
+        }};
+        for (const std::array<int, 3>& offset : kNeighbours) {
+            const int nx = lx + offset[0];
+            const int ny = ly + offset[1];
+            const int nz = lz + offset[2];
+            if (nx < 0 || nx >= CHUNK_SIZE_X || ny < 0 || ny >= CHUNK_SIZE_Y || nz < 0 ||
+                nz >= CHUNK_SIZE_Z) {
+                continue;
+            }
+            const int next = ChunkIndex(nx, ny, nz);
+            const int spread = level - 1;
+            if (spread > chunk.sky[next]) {
+                chunk.sky[next] = static_cast<std::uint8_t>(spread);
+                frontier.push(next);
+            }
+        }
+    }
+}
+
+int TerrainWorld::skyAt(int world_x, int world_y, int world_z) const {
+    if (world_y < 0 || world_y >= CHUNK_SIZE_Y) {
+        return 15;
+    }
+    const auto it = m_chunks.find(chunkKey(worldToChunk(world_x, CHUNK_SIZE_X), worldToChunk(world_z, CHUNK_SIZE_Z)));
+    if (it == m_chunks.end()) {
+        // 未加载的区块当作"头顶无遮挡"，否则网格化时接缝处会拉出黑边。
+        return 15;
+    }
+    const int lx = world_x - it->second.chunk_x * CHUNK_SIZE_X;
+    const int lz = world_z - it->second.chunk_z * CHUNK_SIZE_Z;
+    return it->second.sky[ChunkIndex(lx, world_y, lz)];
 }
 
 std::vector<std::uint64_t> TerrainWorld::trim(int center_x, int center_z, int keep_radius) {
