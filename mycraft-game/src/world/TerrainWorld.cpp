@@ -207,6 +207,8 @@ bool TerrainWorld::setBlock(int world_x, int world_y, int world_z, mc::BlockId i
         return false;
     }
     ChunkSet(it->second, local_x, world_y, local_z, id);
+    // 方块变了，天光要跟着变：填上会挡住下面的光，挖开会让光漏下去。
+    rebuildSkyLight(it->second);
 
     markDirty(chunk_x, chunk_z);
     // 边界面剔不剔除取决于邻居，所以边界改动要连邻居一起重建。
