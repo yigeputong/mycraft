@@ -280,6 +280,8 @@ struct Options {
     bool find_water = false;
     // 调试：在出生点旁边挖一个坑注满水，用来验证水面渲染（这一带没有天然水域）。
     bool dig_pool = false;
+    // 调试：挖一口 1x40x1 的竖井，用来观察天光随深度衰减。
+    bool dig_shaft = false;
     // 世界种子。同一个种子下，新旧两个客户端生成的地形完全一致——它们编译的是
     // 同一份 `game::server::TerrainGenerator`。
     std::uint32_t seed = 114514U;
@@ -311,6 +313,8 @@ struct Options {
             options.no_depth = true;
         } else if (arg == "--radius" && (i + 1) < argc) {
             options.terrain_radius = std::stoi(argv[++i]);
+        } else if (arg == "--shaft") {
+            options.dig_shaft = true;
         } else if (arg == "--pool") {
             options.dig_pool = true;
         } else if (arg == "--seed" && (i + 1) < argc) {
@@ -469,6 +473,19 @@ int App::run() const {
             player.position = glm::vec3(static_cast<float>(spawn_x) + 0.5F,
                                         static_cast<float>(terrain_world.surfaceY(spawn_x, spawn_z) + 1),
                                         static_cast<float>(spawn_z) + 0.5F);
+            if (m_options.dig_shaft) {
+                // 从地面往下挖 40 格：够深，天光从 15 一路衰减到 5 以下，肉眼能看出
+                // 明暗梯度；井口那一圈仍然是亮的，可以对照。
+                const int sx = 20;
+                const int sz = 24;
+                const int top = terrain_world.surfaceY(sx, sz);
+                for (int dy = 0; dy < 40; ++dy) {
+                    static_cast<void>(terrain_world.setBlock(sx, top - dy, sz, mc::AIR_ID));
+                }
+                player.position = glm::vec3(static_cast<float>(sx) + 0.5F, static_cast<float>(top - 39), static_cast<float>(sz) + 0.5F);
+                player.velocity = glm::vec3(0.0F);
+                g_log.info("竖井：({}, {}, {}) 深 40 格", sx, sz, top);
+            }
             if (m_options.dig_pool) {
                 // 挖 8x4x8 的坑再注满水：这一带地表整体高于海平面，天然找不到水域。
                 const mc::BlockId water_id = data.Get("mycraft:water").id;
