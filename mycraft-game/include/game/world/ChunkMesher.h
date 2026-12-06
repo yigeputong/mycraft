@@ -66,12 +66,19 @@ private:
     std::unordered_map<std::string, int> m_lookup;
 };
 
-/** 一块区块的网格数据。 */
+/**
+ * 一块区块的网格数据。
+ *
+ * 分成两套：立方体面走不透明管线（背面剔除），十字精灵走另一条管线（不剔除、
+ * 片元里做 alpha 裁剪）。分开的原因是剔除规则不同，混在一条管线里总有一半是错的。
+ */
 struct ChunkMesh {
-    std::vector<TerrainVertex> vertices; /**< 顶点。 */
-    std::vector<std::uint32_t> indices;  /**< 32 位索引。 */
-    glm::vec3 bounds_min{0.0F};          /**< 世界空间包围盒下界。 */
-    glm::vec3 bounds_max{0.0F};          /**< 世界空间包围盒上界。 */
+    std::vector<TerrainVertex> vertices;        /**< 立方体面的顶点。 */
+    std::vector<std::uint32_t> indices;         /**< 立方体面的 32 位索引。 */
+    std::vector<TerrainVertex> sprite_vertices; /**< 十字精灵的顶点。 */
+    std::vector<std::uint32_t> sprite_indices;  /**< 十字精灵的 32 位索引。 */
+    glm::vec3 bounds_min{0.0F};                 /**< 世界空间包围盒下界。 */
+    glm::vec3 bounds_max{0.0F};                 /**< 世界空间包围盒上界。 */
 };
 
 /**

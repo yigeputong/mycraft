@@ -176,6 +176,15 @@ bool TerrainView::initialize(mc::IDevice& device, const mc::GameData& data) {
         return false;
     }
 
+    // 十字精灵：同样深度的管线，但两面都要看得见，所以不剔除。
+    pipeline_desc.state.rasterizer.cull_mode = mc::CullMode::None;
+    pipeline_desc.debug_name = "terrain-sprite";
+    m_sprite_pipeline = device.createPipeline(pipeline_desc);
+    if (!m_sprite_pipeline.valid()) {
+        log.error("地形精灵管线创建失败");
+        return false;
+    }
+
     m_ready = true;
     log.info("地形渲染就绪：图集 {} 层", m_layers->names().size());
     return true;
@@ -212,7 +221,7 @@ void TerrainView::sync(mc::IDevice& device, const TerrainWorld& world) {
             continue;
         }
         ChunkMesh mesh = buildChunkMesh(chunk, world.data(), *m_layers, at);
-        if (mesh.vertices.empty() || mesh.indices.empty()) {
+        if (mesh.vertices.empty() && mesh.sprite_vertices.empty()) {
             // 空区块（整块空气）也要记一笔，否则每帧都会重新网格化它。
             m_chunks.emplace(key, ChunkGpu{});
             continue;
@@ -243,6 +252,32 @@ void TerrainView::sync(mc::IDevice& device, const TerrainWorld& world) {
         gpu.bounds_min = mesh.bounds_min;
         gpu.bounds_max = mesh.bounds_max;
         m_vertex_total += mesh.vertices.size();
+
+        // 十字精灵是可选的一套：只有块里长着草/花/火把时才建。
+        if (!mesh.sprite_vertices.empty() && !mesh.sprite_indices.empty()) {
+            const std::vector<std::byte> sprite_vertex_bytes = toVertexBytes(mesh.sprite_vertices);
+            gpu.sprite_vertex_buffer = device.createBuffer(mc::BufferDesc{
+                .size = static_cast<std::uint64_t>(sprite_vertex_bytes.size()),
+                .usage = mc::BufferUsage::Vertex,
+                .debug_name = "terrain-sprite-vertices",
+            });
+            const std::vector<std::byte> sprite_index_bytes = toIndexBytes(mesh.sprite_indices);
+            gpu.sprite_index_buffer = device.createBuffer(mc::BufferDesc{
+                .size = static_cast<std::uint64_t>(sprite_index_bytes.size()),
+                .usage = mc::BufferUsage::Index,
+                .debug_name = "terrain-sprite-indices",
+            });
+            if (!gpu.sprite_vertex_buffer.valid() || !gpu.sprite_index_buffer.valid()) {
+                log.error("区块精灵缓冲创建失败");
+                return;
+            }
+            device.updateBuffer(gpu.sprite_vertex_buffer.handle(), 0, sprite_vertex_bytes);
+            device.updateBuffer(gpu.sprite_index_buffer.handle(), 0, sprite_index_bytes);
+            gpu.sprite_index_count = static_cast<std::uint32_t>(mesh.sprite_indices.size());
+            gpu.sprite_vertex_count = static_cast<std::uint32_t>(mesh.sprite_vertices.size());
+            m_vertex_total += mesh.sprite_vertices.size();
+        }
+
         m_chunks.emplace(key, std::move(gpu));
     }
 }
@@ -281,34 +316,59 @@ void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_project
         return;
     }
 
+    // 两遍：先所有立方体、再所有精灵。分开是为了让同管线的东西挨在一起——
+    // 场景层只会合并相邻且连续的 packet，交错着提交就一次都合并不成。
     for (const auto& [key, chunk] : m_chunks) {
         static_cast<void>(key);
-        if (chunk.index_count == 0) {
-            continue;
+        if (chunk.index_count != 0) {
+            mc::RenderPacket& packet = pass.append();
+            packet.pipeline = m_pipeline.handle();
+            packet.vertex_buffer = chunk.vertex_buffer.handle();
+            packet.index_buffer = chunk.index_buffer.handle();
+            packet.index_count = chunk.index_count;
+            packet.wide_indices = true;
+            packet.texture_count = 1;
+            packet.textures[0] = m_atlas.handle();
+            packet.push_size = static_cast<std::uint32_t>(sizeof(glm::mat4));
+            std::memcpy(packet.push_constants, &view_projection, sizeof(glm::mat4));
+            packet.has_bounds = true;
+            packet.bounds_min[0] = chunk.bounds_min.x;
+            packet.bounds_min[1] = chunk.bounds_min.y;
+            packet.bounds_min[2] = chunk.bounds_min.z;
+            packet.bounds_max[0] = chunk.bounds_max.x;
+            packet.bounds_max[1] = chunk.bounds_max.y;
+            packet.bounds_max[2] = chunk.bounds_max.z;
         }
-        mc::RenderPacket& packet = pass.append();
-        packet.pipeline = m_pipeline.handle();
-        packet.vertex_buffer = chunk.vertex_buffer.handle();
-        packet.index_buffer = chunk.index_buffer.handle();
-        packet.index_count = chunk.index_count;
-        packet.wide_indices = true;
-        packet.texture_count = 1;
-        packet.textures[0] = m_atlas.handle();
-        packet.push_size = static_cast<std::uint32_t>(sizeof(glm::mat4));
-        std::memcpy(packet.push_constants, &view_projection, sizeof(glm::mat4));
-        packet.has_bounds = true;
-        packet.bounds_min[0] = chunk.bounds_min.x;
-        packet.bounds_min[1] = chunk.bounds_min.y;
-        packet.bounds_min[2] = chunk.bounds_min.z;
-        packet.bounds_max[0] = chunk.bounds_max.x;
-        packet.bounds_max[1] = chunk.bounds_max.y;
-        packet.bounds_max[2] = chunk.bounds_max.z;
+    }
+
+    for (const auto& [key, chunk] : m_chunks) {
+        static_cast<void>(key);
+        if (chunk.sprite_index_count != 0 && m_sprite_pipeline.valid()) {
+            mc::RenderPacket& sprite = pass.append();
+            sprite.pipeline = m_sprite_pipeline.handle();
+            sprite.vertex_buffer = chunk.sprite_vertex_buffer.handle();
+            sprite.index_buffer = chunk.sprite_index_buffer.handle();
+            sprite.index_count = chunk.sprite_index_count;
+            sprite.wide_indices = true;
+            sprite.texture_count = 1;
+            sprite.textures[0] = m_atlas.handle();
+            sprite.push_size = static_cast<std::uint32_t>(sizeof(glm::mat4));
+            std::memcpy(sprite.push_constants, &view_projection, sizeof(glm::mat4));
+            sprite.has_bounds = true;
+            sprite.bounds_min[0] = chunk.bounds_min.x;
+            sprite.bounds_min[1] = chunk.bounds_min.y;
+            sprite.bounds_min[2] = chunk.bounds_min.z;
+            sprite.bounds_max[0] = chunk.bounds_max.x;
+            sprite.bounds_max[1] = chunk.bounds_max.y;
+            sprite.bounds_max[2] = chunk.bounds_max.z;
+        }
     }
 }
 
 void TerrainView::shutdown() {
     m_chunks.clear();
     m_pipeline.reset();
+    m_sprite_pipeline.reset();
     m_vertex_shader.reset();
     m_fragment_shader.reset();
     m_depth.reset();

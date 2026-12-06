@@ -21,6 +21,12 @@ struct PSInput {
 float4 main(PSInput input) : SV_Target {
     const float4 albedo = texture0.Sample(sampler0, float3(input.uv, input.layer));
 
+    // 十字草/花/火把靠 alpha 裁出形状。整张图集都走这一条，不透明方块的 alpha
+    // 恒为 1，多出来的比较对它们没有影响。
+    if (albedo.a < 0.5F) {
+        discard;
+    }
+
     // 一盏固定的方向光：从上方偏前照下来。法线在顶点里已经是世界空间的。
     const float3 to_light = normalize(float3(0.35F, 0.90F, 0.25F));
     const float lambert = saturate(dot(normalize(input.normal), to_light));

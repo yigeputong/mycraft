@@ -109,6 +109,11 @@ private:
         mc::BufferRef index_buffer{};
         std::uint32_t index_count = 0;
         std::uint32_t vertex_count = 0;
+        // 十字精灵单独一套：不透明管线会按背面剔除，精灵两个面都要看得见。
+        mc::BufferRef sprite_vertex_buffer{};
+        mc::BufferRef sprite_index_buffer{};
+        std::uint32_t sprite_index_count = 0;
+        std::uint32_t sprite_vertex_count = 0;
         glm::vec3 bounds_min{0.0F};
         glm::vec3 bounds_max{0.0F};
     };
@@ -116,6 +121,7 @@ private:
     mc::IDevice* m_device = nullptr;
     mc::TextureRef m_atlas{};
     mc::PipelineRef m_pipeline{};
+    mc::PipelineRef m_sprite_pipeline{};
     mc::ShaderRef m_vertex_shader{};
     mc::ShaderRef m_fragment_shader{};
     mc::TextureRef m_depth{};

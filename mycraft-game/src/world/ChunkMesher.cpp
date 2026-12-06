@@ -53,6 +53,56 @@ constexpr std::array<std::array<float, 2>, 4> kFaceUVs = {{
     return render.ForSide().tile;
 }
 
+/**
+ * 往网格里追加一个十字精灵（两片互相垂直的四边形）。
+ *
+ * 位置的取法与立方体不同：精灵占满整格，只往内缩 `kSpriteInset`，缩这一点是为了
+ * 不和相邻方块共面打架（同平面处深度值相同，谁先画谁赢，会出现闪烁）。
+ *
+ * 法线固定朝上：精灵没有厚度，按真实朝向打光会一面亮一面黑，MC 也是这么处理的。
+ *
+ * \param mesh 目标网格。
+ * \param world_x 方块世界坐标 X。
+ * \param world_y 方块世界坐标 Y。块内局部层号。
+ * \param world_z 方块世界坐标 Z。
+ * \param layer 图集层号。
+ */
+void appendSprite(ChunkMesh& mesh, int world_x, int world_y, int world_z, int layer) {
+    constexpr float kSpriteInset = 0.001F;
+
+    const float x0 = static_cast<float>(world_x) + kSpriteInset;
+    const float x1 = static_cast<float>(world_x + 1) - kSpriteInset;
+    const float y0 = static_cast<float>(world_y);
+    const float y1 = static_cast<float>(world_y + 1);
+    const float z0 = static_cast<float>(world_z) + kSpriteInset;
+    const float z1 = static_cast<float>(world_z + 1) - kSpriteInset;
+
+    // 两片四边形沿两条对角线交叉：左下→右上、右下→左上。
+    const std::array<std::array<glm::vec3, 4>, 2> quads{{
+        {{{x0, y0, z0}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z0}}},
+        {{{x1, y0, z0}, {x0, y0, z1}, {x0, y1, z1}, {x1, y1, z0}}},
+    }};
+    // 与立方体面同一套 UV 方向：图集第 0 行是视觉顶行，所以 v 从 1 走到 0。
+    const std::array<glm::vec2, 4> uvs{{{0.0F, 1.0F}, {1.0F, 1.0F}, {1.0F, 0.0F}, {0.0F, 0.0F}}};
+
+    for (const std::array<glm::vec3, 4>& quad : quads) {
+        const auto base_vertex = static_cast<std::uint32_t>(mesh.sprite_vertices.size());
+        for (std::size_t corner = 0; corner < quad.size(); ++corner) {
+            TerrainVertex vertex;
+            vertex.position = quad[corner];
+            vertex.normal = glm::vec3(0.0F, 1.0F, 0.0F);
+            vertex.uv = uvs[corner];
+            vertex.layer = static_cast<float>(layer);
+            vertex.ao = 1.0F;
+            vertex.light = glm::vec4(1.0F, 0.0F, 0.0F, 0.0F);
+            mesh.sprite_vertices.push_back(vertex);
+        }
+        mesh.sprite_indices.insert(mesh.sprite_indices.end(),
+                                   {base_vertex + 0U, base_vertex + 1U, base_vertex + 2U, base_vertex + 2U,
+                                    base_vertex + 3U, base_vertex + 0U});
+    }
+}
+
 }  // namespace
 
 LayerTable::LayerTable(const mc::GameData& data) {
@@ -95,14 +145,19 @@ ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const Lay
                 }
 
                 const mc::BlockDefinition& def = data.Get(id);
-                // 十字草/花/火把是无厚度的精灵，这一版先跳过——按立方体画出来
-                // 就是草皮上散落的黑方块。旧实现有 AppendSprite/AppendTorch 两套
-                // 专用四边形，等 R7-4 把渲染链补齐时再接。
-                if (def.render.isCross) {
-                    continue;
-                }
                 const int world_x = base_x + lx;
                 const int world_z = base_z + lz;
+
+                // 十字草/花/火把：无厚度的精灵，走 sprite 那一套顶点。
+                if (def.render.isCross) {
+                    const std::string& tile = def.render.ForSide().tile;
+                    int sprite_layer = tile.empty() ? 0 : layers.layer(tile);
+                    if (sprite_layer < 0) {
+                        sprite_layer = 0;
+                    }
+                    appendSprite(mesh, world_x, ly, world_z, sprite_layer);
+                    continue;
+                }
 
                 // 哪几面看得见：邻居不透明就挡住。
                 std::array<bool, 6> visible{};
