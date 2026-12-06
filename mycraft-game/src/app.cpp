@@ -278,6 +278,8 @@ struct Options {
     std::optional<glm::vec3> spawn_at;
     // 调试：扫一片范围找到第一个水方块，把玩家送到它上面一格。
     bool find_water = false;
+    // 调试：在出生点旁边挖一个坑注满水，用来验证水面渲染（这一带没有天然水域）。
+    bool dig_pool = false;
     // 世界种子。同一个种子下，新旧两个客户端生成的地形完全一致——它们编译的是
     // 同一份 `game::server::TerrainGenerator`。
     std::uint32_t seed = 114514U;
@@ -309,6 +311,8 @@ struct Options {
             options.no_depth = true;
         } else if (arg == "--radius" && (i + 1) < argc) {
             options.terrain_radius = std::stoi(argv[++i]);
+        } else if (arg == "--pool") {
+            options.dig_pool = true;
         } else if (arg == "--seed" && (i + 1) < argc) {
             options.seed = static_cast<std::uint32_t>(std::stoul(argv[++i]));
         } else if (arg == "--find-water") {
@@ -465,6 +469,21 @@ int App::run() const {
             player.position = glm::vec3(static_cast<float>(spawn_x) + 0.5F,
                                         static_cast<float>(terrain_world.surfaceY(spawn_x, spawn_z) + 1),
                                         static_cast<float>(spawn_z) + 0.5F);
+            if (m_options.dig_pool) {
+                // 挖 8x4x8 的坑再注满水：这一带地表整体高于海平面，天然找不到水域。
+                const mc::BlockId water_id = data.Get("mycraft:water").id;
+                const int px = 16;
+                const int pz = 16;
+                const int py = terrain_world.surfaceY(px + 4, pz + 4);
+                for (int dz = 0; dz < 8; ++dz) {
+                    for (int dx = 0; dx < 8; ++dx) {
+                        for (int dy = 1; dy <= 4; ++dy) {
+                            static_cast<void>(terrain_world.setBlock(px + dx, py - dy + 1, pz + dz, water_id));
+                        }
+                    }
+                }
+                g_log.info("水池：({}, {}, {}) 起 8x4x8，水面 y={}", px, pz, py, py + 1);
+            }
             if (m_options.find_water) {
                 // 扫 ±96 格找第一个水方块。水面是 y 的一个薄层，先找列再抬头看，
                 // 比逐格问快得多。
