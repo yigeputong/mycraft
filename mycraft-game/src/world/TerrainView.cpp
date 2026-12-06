@@ -464,6 +464,12 @@ void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_project
     }
 }
 
+void TerrainView::clearChunks() {
+    m_chunks.clear();
+    m_vertex_total = 0;
+    m_visible_chunks = 0;
+}
+
 void TerrainView::shutdown() {
     m_chunks.clear();
     m_pipeline.reset();

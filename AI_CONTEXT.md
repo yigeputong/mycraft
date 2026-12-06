@@ -24,15 +24,16 @@
 
 `mycraft-next`（`mycraft-game/src/app.cpp`）只链 `mc`，是新的客户端；旧的 `mycraft.exe` 仍跑旧引擎，等 R7-4 收尾时删。
 
-已完成：主菜单/世界选择/设置四页签（`game/ui/Ui.{h,cpp}`）、地形网格化（`world/ChunkMesher`，面剔除 + 精灵 + 水体）、图集与地形着色器、AO、天光（列扫描 + BFS + 跨区块传播）、方块光（`luminance` 种子 BFS + 暖色）、挖放方块（`world/Raycast`）、第一人称移动与流式加载、视距与流式半径解耦（设置里的 `render_distance` 只决定"画多远"，数据多留 `kStreamMargin = 2` 圈给网格化与走动）。
+已完成：主菜单/世界选择/设置四页签（`game/ui/Ui.{h,cpp}`）、地形网格化（`world/ChunkMesher`，面剔除 + 精灵 + 水体）、图集与地形着色器、AO、天光（列扫描 + BFS + 跨区块传播）、方块光（`luminance` 种子 BFS + 暖色）、挖放方块（`world/Raycast`）、第一人称移动与流式加载、视距与流式半径解耦（设置里的 `render_distance` 只决定"画多远"，数据多留 `kStreamMargin = 2` 圈给网格化与走动）、玩家存档（`player.json` 存坐标/朝向/飞行/快捷栏/背包；世界选择页进入世界时读档，返回菜单与退出时写回；`--play` 不带 `--world` 的临时世界不读写档案，保证截图/自测出生点固定）。
 
-调试开关：`--play --headless --vulkan --tp x y z --look yaw pitch --seed N --dig --place --shaft --pool --spin --screenshot/--screenshot-frame --log-frames`。
+调试开关：`--play --headless --vulkan --tp x y z --look yaw pitch --seed N --world ID --dig --place --shaft --pool --spin --screenshot/--screenshot-frame --log-frames`。
 `--radius N` 是旧语义（可见与流式都设成 N，调试截图继续用它）；`--view N` 只覆盖可见半径，可见半径上限 8、流式上限 10（没有 LOD，再大就是几十万区块的全精度网格）。
+`--world ID` 按 `saves/ID/level.json` 打开世界并读 `player.json`；不带 `--world` 时 `--play` 是无档案的临时世界。
 
 ## 已知问题 / 下一步
 
 1. ~~视距与流式半径未解耦~~（已解耦：`--view`/`--radius` 分开，设置滑块实时生效；渲染仍是整圈全精度提交，视锥与距离靠 `ViewCull`）。
-2. 玩家存档（坐标/朝向/背包）未做，`settings.json` 已做。
+2. ~~玩家存档（坐标/朝向/背包）未做~~（已做：`saves/<id>/player.json`，菜单进世界读档、返回菜单/退出写回；背包目前只序列化 `type+count`，因为游戏还没有物品玩法，读档时用 `RefreshItemStackComponents` 重灌组件表）。
 3. 水面是静态第 0 帧，未做动画。
 4. Vulkan 的 `captureFrame` 未实现。
 5. 光照用简化模型（无 section 分块、无增量增删），与 MC 对齐留到下一版。

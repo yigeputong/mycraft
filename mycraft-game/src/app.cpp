@@ -267,6 +267,138 @@ void saveSettings(const Settings& settings) {
     return removed;
 }
 
+// ---- 世界档案 ----
+// level.json 与旧客户端共用（version 3，只记名字/种子/出生点）；player.json 是
+// 新客户端加的，旧客户端不认识也不会写它。两者都在 saves/<world_id>/ 下。
+
+struct WorldMeta {
+    std::string id;
+    std::string directory;
+    std::uint32_t seed = 114514U;
+    glm::vec3 spawn{8.5F, 128.0F, 8.5F};
+};
+
+[[nodiscard]] std::string worldDirectory(std::string_view world_id) {
+    return mc::pathJoin(resolveWritable(kSavesDirectory), world_id);
+}
+
+[[nodiscard]] std::optional<WorldMeta> loadWorldMeta(std::string_view world_id) {
+    if (world_id.empty()) {
+        return std::nullopt;
+    }
+    WorldMeta meta{.id = std::string(world_id), .directory = worldDirectory(world_id)};
+    auto text = mc::readFileText(mc::pathJoin(meta.directory, "level.json"));
+    if (!text) {
+        return std::nullopt;
+    }
+    try {
+        const auto json = nlohmann::json::parse(*text);
+        meta.seed = json.value("seed", meta.seed);
+        meta.spawn.x = json.value("spawnX", meta.spawn.x);
+        meta.spawn.y = json.value("spawnY", meta.spawn.y);
+        meta.spawn.z = json.value("spawnZ", meta.spawn.z);
+    } catch (const std::exception& e) {
+        g_log.warn("world {}: level.json parse failed: {}", world_id, e.what());
+        return std::nullopt;
+    }
+    return meta;
+}
+
+// 刷新"最近游玩"时间。写失败只警告：丢一个时间戳比丢整份存档轻。
+void touchWorld(std::string_view directory) {
+    auto text = mc::readFileText(mc::pathJoin(directory, "level.json"));
+    if (!text) {
+        return;
+    }
+    try {
+        auto json = nlohmann::json::parse(*text);
+        json["lastPlayed"] = static_cast<std::int64_t>(std::time(nullptr));
+        if (mc::Status status = mc::writeFileAtomic(mc::pathJoin(directory, "level.json"), json.dump(2));
+            !status) {
+            g_log.warn("level.json write failed: {}", status.error().message);
+        }
+    } catch (const std::exception& e) {
+        g_log.warn("level.json update failed: {}", e.what());
+    }
+}
+
+constexpr int kPlayerSaveVersion = 1;
+
+// 玩家档案：位置/朝向/飞行/快捷栏/背包。背包只存 type+count，读档时按当前数据层
+// 重灌组件表——和网络、旧 WorldSave 的约定一致，加新组件不会破坏旧档。
+struct SavedPlayer {
+    game::player::State player;
+    std::uint8_t hotbar = 0;
+    std::array<mc::ItemStack, game::ui::kInventorySize> inventory{};
+};
+
+[[nodiscard]] std::optional<SavedPlayer> loadPlayer(std::string_view directory, const mc::GameData& data) {
+    auto text = mc::readFileText(mc::pathJoin(directory, "player.json"));
+    if (!text) {
+        return std::nullopt;
+    }
+    try {
+        const auto json = nlohmann::json::parse(*text);
+        SavedPlayer saved;
+        if (const auto position = json.find("position");
+            position != json.end() && position->is_array() && position->size() == 3) {
+            saved.player.position = glm::vec3((*position)[0].get<float>(), (*position)[1].get<float>(),
+                                              (*position)[2].get<float>());
+        }
+        saved.player.yaw = json.value("yaw", saved.player.yaw);
+        saved.player.pitch = json.value("pitch", saved.player.pitch);
+        saved.player.flying = json.value("flying", saved.player.flying);
+        saved.hotbar = static_cast<std::uint8_t>(json.value("hotbar", 0));
+        if (const auto inventory = json.find("inventory");
+            inventory != json.end() && inventory->is_array()) {
+            const std::size_t slots = std::min(inventory->size(), saved.inventory.size());
+            for (std::size_t i = 0; i < slots; ++i) {
+                const auto& slot = (*inventory)[i];
+                if (!slot.is_object()) {
+                    continue;
+                }
+                mc::ItemStack stack;
+                stack.type = static_cast<mc::ItemId>(slot.value("type", 0));
+                stack.count = slot.value("count", 0);
+                mc::RefreshItemStackComponents(data, stack);
+                saved.inventory[i] = stack;
+            }
+        }
+        return saved;
+    } catch (const std::exception& e) {
+        g_log.warn("player.json parse failed: {}", e.what());
+        return std::nullopt;
+    }
+}
+
+void savePlayer(std::string_view directory, const game::player::State& player,
+                const game::ui::State& ui_state) {
+    nlohmann::json json;
+    json["version"] = kPlayerSaveVersion;
+    json["position"] = nlohmann::json::array({player.position.x, player.position.y, player.position.z});
+    json["yaw"] = player.yaw;
+    json["pitch"] = player.pitch;
+    json["flying"] = player.flying;
+    json["hotbar"] = ui_state.hotbar_index;
+
+    nlohmann::json inventory = nlohmann::json::array();
+    for (const mc::ItemStack& stack : ui_state.inventory) {
+        nlohmann::json slot = nlohmann::json::object();
+        if (!stack.isEmpty()) {
+            // 只写 type+count：组件表是数据层快照，不落盘。
+            slot["type"] = static_cast<int>(stack.type);
+            slot["count"] = stack.count;
+        }
+        inventory.push_back(std::move(slot));
+    }
+    json["inventory"] = std::move(inventory);
+
+    if (mc::Status status = mc::writeFileAtomic(mc::pathJoin(directory, "player.json"), json.dump(2));
+        !status) {
+        g_log.error("player save failed: {}", status.error().message);
+    }
+}
+
 struct Options {
     bool use_vulkan = false;
     bool headless = false;
@@ -308,6 +440,10 @@ struct Options {
     // 调试：渲染到第 screenshot_frame 帧时把窗口内容存成 PNG 然后退出。
     std::string screenshot;
     std::uint32_t screenshot_frame = 3;
+    // 调试：打开 saves/<id> 这个已存在的世界（读 level.json 的种子与 player.json
+    // 的玩家档案）。不带 --play 时只把它选进菜单；带 --play 时直接从存档位置进入，
+    // 用来验证"读档之后坐标、朝向、快捷栏与背包是否原样恢复"。
+    std::optional<std::string> world_id;
 };
 
 [[nodiscard]] Options parseOptions(int argc, char* argv[]) {
@@ -356,6 +492,8 @@ struct Options {
             options.spin_degrees = std::stof(argv[++i]);
         } else if (arg == "--assets" && (i + 1) < argc) {
             options.assets_root = argv[++i];
+        } else if (arg == "--world" && (i + 1) < argc) {
+            options.world_id = argv[++i];
         } else if (arg == "--screenshot" && (i + 1) < argc) {
             options.screenshot = argv[++i];
         } else if (arg == "--screenshot-frame" && (i + 1) < argc) {
@@ -496,139 +634,9 @@ int App::run() const {
         }
         g_log.info("data    : {} blocks, {} items", data.Count(), data.ItemCount());
 
-        // ---- 地形与玩家 ----
-        // 半径 4 = 9x9 区块；玩家走路时按脚下区块中心动态补/丢。
-        game::world::TerrainView terrain;
-        game::world::TerrainWorld terrain_world;
-        const std::uint32_t kTerrainSeed = m_options.seed;
-        // 首帧按设置里的可见距离先把地形备好，进循环后每帧跟着滑块重算。
-        const Radii initial_radii = makeRadii(m_options, settings.render_distance);
-
-        game::player::State player;
-        // 挖/放用的方块调色板与能及距离。数字键 1..9 选择要放的方块。
-        const std::array<const char*, 9> kPaletteNames{"mycraft:stone",    "mycraft:dirt",  "mycraft:grass_block",
-                                                       "mycraft:sand",     "mycraft:oak_log", "mycraft:oak_planks",
-                                                       "mycraft:oak_leaves", "mycraft:glass", "mycraft:snow"};
-        std::vector<mc::BlockId> palette;
-        palette.reserve(kPaletteNames.size());
-        for (const char* name : kPaletteNames) {
-            palette.push_back(data.Get(name).id);
-        }
-        std::size_t palette_index = 0;
-        constexpr float kReachDistance = 6.0F;
-        if (!terrain_world.initialize(data, kTerrainSeed)) {
-            g_log.error("terrain  : 世界初始化失败，这一帧只有清屏色");
-        } else {
-            terrain_world.ensureAround(0, 0, initial_radii.stream);
-            terrain.sync(*device, terrain_world);
-            // 出生点：地图中心那一列的地表上方一格。
-            const int spawn_x = 8;
-            const int spawn_z = 8;
-            player.position = glm::vec3(static_cast<float>(spawn_x) + 0.5F,
-                                        static_cast<float>(terrain_world.surfaceY(spawn_x, spawn_z) + 1),
-                                        static_cast<float>(spawn_z) + 0.5F);
-            if (m_options.has_look) {
-                player.yaw = glm::radians(m_options.look_yaw_deg);
-                player.pitch = glm::radians(m_options.look_pitch_deg);
-            }
-            if (m_options.dig_shaft) {
-                // 从地面往下挖 40 格：够深，天光从 15 一路衰减到 5 以下，肉眼能看出
-                // 明暗梯度；井口那一圈仍然是亮的，可以对照。
-                const int sx = 20;
-                const int sz = 24;
-                const int top = terrain_world.surfaceY(sx, sz);
-                int dug = 0;
-                for (int dy = 0; dy < 40; ++dy) {
-                    dug += terrain_world.setBlock(sx, top - dy, sz, mc::AIR_ID) ? 1 : 0;
-                }
-                // 不在这里动玩家位置：用 --tp 自己站到想拍的地方。
-                // 井底挖一间 9x5x9 的房间：1x1 的井里人贴着墙，什么都看不见。
-                // 房间 + 角落的火把，才能一眼看到"天光一柱 + 橙色光晕 + 中间过渡"。
-                for (int dz = -4; dz <= 4; ++dz) {
-                    for (int dx = -4; dx <= 4; ++dx) {
-                        for (int dy = 0; dy < 5; ++dy) {
-                            static_cast<void>(terrain_world.setBlock(sx + dx, top - 39 + dy, sz + dz, mc::AIR_ID));
-                        }
-                    }
-                }
-                // 房间顶盖封死：井挖在斜坡上时，9x5x9 的房间会把坡体切穿，
-                // 天光直接从侧面灌进来，就看不出方块光了。
-                for (int dz = -4; dz <= 4; ++dz) {
-                    for (int dx = -4; dx <= 4; ++dx) {
-                        static_cast<void>(terrain_world.setBlock(sx + dx, top - 34, sz + dz, data.Get("mycraft:stone").id));
-                    }
-                }
-                static_cast<void>(terrain_world.setBlock(sx + 3, top - 39, sz + 3, data.Get("mycraft:torch").id));
-                g_log.info("竖井：({}, {}, {}) 深 40 格，实际改动 {} 格", sx, sz, top, dug);
-            }
-            if (m_options.dig_pool) {
-                // 挖 8x4x8 的坑再注满水：这一带地表整体高于海平面，天然找不到水域。
-                const mc::BlockId water_id = data.Get("mycraft:water").id;
-                const int px = 16;
-                const int pz = 16;
-                const int py = terrain_world.surfaceY(px + 4, pz + 4);
-                for (int dz = 0; dz < 8; ++dz) {
-                    for (int dx = 0; dx < 8; ++dx) {
-                        for (int dy = 1; dy <= 4; ++dy) {
-                            static_cast<void>(terrain_world.setBlock(px + dx, py - dy + 1, pz + dz, water_id));
-                        }
-                    }
-                }
-                g_log.info("水池：({}, {}, {}) 起 8x4x8，水面 y={}", px, pz, py, py + 1);
-            }
-            if (m_options.find_water) {
-                // 扫 ±96 格找第一个水方块。水面是 y 的一个薄层，先找列再抬头看，
-                // 比逐格问快得多。
-                const mc::BlockId water_id = data.Get("mycraft:water").id;
-                bool found = false;
-                for (int wz = -192; wz <= 192 && !found; wz += 2) {
-                    for (int wx = -192; wx <= 192 && !found; wx += 2) {
-                        for (int wy = 30; wy <= 90; ++wy) {
-                            if (terrain_world.blockAt(wx, wy, wz) != water_id) {
-                                continue;
-                            }
-                            player.position = glm::vec3(static_cast<float>(wx) + 0.5F,
-                                                        static_cast<float>(wy) + 3.0F,
-                                                        static_cast<float>(wz) + 0.5F);
-                            player.velocity = glm::vec3(0.0F);
-                            g_log.info("找水：({}, {}, {})", wx, wy, wz);
-                            found = true;
-                            break;
-                        }
-                    }
-                }
-                if (!found) {
-                    g_log.warn("找水：±192 格内没有水");
-                }
-            }
-            if (m_options.spawn_at.has_value()) {
-                player.position = *m_options.spawn_at;
-                player.velocity = glm::vec3(0.0F);
-                g_log.info("传送：({:.1f}, {:.1f}, {:.1f})", player.position.x, player.position.y,
-                           player.position.z);
-            }
-            g_log.info("terrain  : 出生点 ({:.1f}, {:.1f}, {:.1f})，区块 {} 个", player.position.x,
-                       player.position.y, player.position.z, terrain_world.chunks().size());
-        }
-        if (!terrain.initialize(*device, data)) {
-            g_log.error("terrain  : 渲染初始化失败");
-        }
-
-        // 设置里存过语言就沿用；没存过就用数据层挑的默认（通常是系统语言）。
-        if (!settings.language.empty() && !data.SetLanguage(settings.language)) {
-            g_log.warn("settings: unknown language '{}', using '{}'", settings.language, data.Language());
-        }
-
-        // ---- ImGui ----
-        // 用资产里的轮廓字体，别用 ImGui 自带的 13px 点阵字体——后者放大成标题会发虚。
-    (void)mc::imgui::init(window, mc::imgui::Config{
-                                     .font_size = 16.0F,
-                                     .font_path = mc::assetPath("fonts/unifont-18.0.01.otf"),
-                                 });
-        mc::ImGuiRenderer ui;
-        (void)ui.initialize(*device, backend);
-
         // ---- UI 状态 ----
+        // 放在地形之前：进入世界时要把存档里的快捷栏/背包灌进 state，而世界初始化
+        // 需要知道"这个存档属于哪个世界"。
         game::ui::State state;
         state.registry = &data;
         state.state = m_options.play ? game::ui::GameState::Playing : game::ui::GameState::MainMenu;
@@ -646,6 +654,222 @@ int App::run() const {
         state.device_info.api_version = std::to_string(info.api_major) + "." + std::to_string(info.api_minor);
         state.device_info.driver_version = info.driver;
         state.device_info.shading_language = info.shading_language;
+
+        // ---- 地形与玩家 ----
+        game::world::TerrainView terrain;
+        game::world::TerrainWorld terrain_world;
+        std::uint32_t world_seed = m_options.seed;
+
+        // 当前打开的世界。空 = 临时世界（--play 不带 --world）：不读也不写档案，
+        // 截图与自测因此永远从同一个出生点开始，不受玩家实际存档影响。
+        std::string current_world_id;
+        std::string current_world_dir;
+        // 玩家已经进过这个世界：退到菜单或退出时要把 player.json 落盘。
+        bool world_active = false;
+        // 菜单里点"进入世界"之后，在帧边界真正换（理由见循环开头）。
+        std::string pending_world_id;
+
+        // 首帧按设置里的可见距离先把地形备好，进循环后每帧跟着滑块重算。
+        const Radii initial_radii = makeRadii(m_options, settings.render_distance);
+
+        game::player::State player;
+        // 挖/放用的方块调色板与能及距离。数字键 1..9 选择要放的方块。
+        const std::array<const char*, 9> kPaletteNames{"mycraft:stone",    "mycraft:dirt",  "mycraft:grass_block",
+                                                       "mycraft:sand",     "mycraft:oak_log", "mycraft:oak_planks",
+                                                       "mycraft:oak_leaves", "mycraft:glass", "mycraft:snow"};
+        std::vector<mc::BlockId> palette;
+        palette.reserve(kPaletteNames.size());
+        for (const char* name : kPaletteNames) {
+            palette.push_back(data.Get(name).id);
+        }
+        std::size_t palette_index = 0;
+        constexpr float kReachDistance = 6.0F;
+
+        // 进入一个已存在的世界：读元数据与玩家档案，重置区块数据，备好出生区块。
+        // 只动区块数据与 GPU 网格，不重建管线/图集；调用前必须没有帧在录制——
+        // 启动时天然满足，循环里的调用点在 beginFrame 之前。
+        const auto enter_world = [&](std::string_view id, const Radii& radii) -> bool {
+            const auto meta = loadWorldMeta(id);
+            if (!meta.has_value()) {
+                g_log.warn("world   : {} 没有可用的 level.json", id);
+                return false;
+            }
+            // 区块键只由坐标决定：先清数据、再清 GPU 网格，两个世界才不会拼在一起。
+            terrain.clearChunks();
+            terrain_world.reset();
+            if (!terrain_world.initialize(data, meta->seed)) {
+                g_log.error("world   : {} 地形初始化失败", id);
+                return false;
+            }
+            current_world_id = meta->id;
+            current_world_dir = meta->directory;
+            world_seed = meta->seed;
+            world_active = false;
+
+            if (const auto saved = loadPlayer(current_world_dir, data)) {
+                player = saved->player;
+                state.hotbar_index = saved->hotbar;
+                state.inventory = saved->inventory;
+            } else {
+                // 第一次进这个世界（或旧客户端建的目录）：脚底高度以地形为准，
+                // level.json 里的 spawnY 只是记录用的参考值。背包/快捷栏也清空，
+                // 免得把上一个世界的背包带进来再写进这个世界的 player.json。
+                player = game::player::State{};
+                state.inventory.fill(mc::ItemStack{});
+                state.hotbar_index = 0;
+                const int spawn_x = static_cast<int>(std::floor(meta->spawn.x));
+                const int spawn_z = static_cast<int>(std::floor(meta->spawn.z));
+                terrain_world.ensureAround(game::world::worldToChunk(spawn_x, game::CHUNK_SIZE_X),
+                                           game::world::worldToChunk(spawn_z, game::CHUNK_SIZE_Z), 0);
+                player.position = glm::vec3(static_cast<float>(spawn_x) + 0.5F,
+                                            static_cast<float>(terrain_world.surfaceY(spawn_x, spawn_z) + 1),
+                                            static_cast<float>(spawn_z) + 0.5F);
+            }
+
+            const int chunk_x = game::world::worldToChunk(static_cast<int>(std::floor(player.position.x)),
+                                                          game::CHUNK_SIZE_X);
+            const int chunk_z = game::world::worldToChunk(static_cast<int>(std::floor(player.position.z)),
+                                                          game::CHUNK_SIZE_Z);
+            terrain_world.ensureAround(chunk_x, chunk_z, radii.stream);
+            terrain.sync(*device, terrain_world);
+
+            state.world_seed = world_seed;
+            state.selected_world_id = current_world_id;
+            world_active = !current_world_dir.empty();
+            g_log.info("world   : {}（种子 {}；玩家 {:.1f}, {:.1f}, {:.1f}）", current_world_id, world_seed,
+                       player.position.x, player.position.y, player.position.z);
+            return true;
+        };
+
+        if (m_options.world_id.has_value()) {
+            if (!enter_world(*m_options.world_id, initial_radii)) {
+                g_log.warn("--world {}: 打开失败，按临时世界启动", *m_options.world_id);
+            }
+        }
+        if (!terrain_world.ready()) {
+            // 临时世界：不读也不写档案，出生点固定在地图中心那一列的地表上方一格。
+            if (!terrain_world.initialize(data, world_seed)) {
+                g_log.error("terrain  : 世界初始化失败，这一帧只有清屏色");
+            } else {
+                const int spawn_x = 8;
+                const int spawn_z = 8;
+                terrain_world.ensureAround(game::world::worldToChunk(spawn_x, game::CHUNK_SIZE_X),
+                                           game::world::worldToChunk(spawn_z, game::CHUNK_SIZE_Z), 0);
+                player.position = glm::vec3(static_cast<float>(spawn_x) + 0.5F,
+                                            static_cast<float>(terrain_world.surfaceY(spawn_x, spawn_z) + 1),
+                                            static_cast<float>(spawn_z) + 0.5F);
+                const int chunk_x = game::world::worldToChunk(spawn_x, game::CHUNK_SIZE_X);
+                const int chunk_z = game::world::worldToChunk(spawn_z, game::CHUNK_SIZE_Z);
+                terrain_world.ensureAround(chunk_x, chunk_z, initial_radii.stream);
+                terrain.sync(*device, terrain_world);
+                state.world_seed = world_seed;
+            }
+        }
+        // 只是把世界"选进菜单"（没带 --play）不算玩过，退出时不要凭空写档案。
+        if (state.state != game::ui::GameState::Playing) {
+            world_active = false;
+        }
+
+        // 调试开关在"读档/临时世界"之后统一生效，行为与以前一致。
+        if (m_options.has_look) {
+            player.yaw = glm::radians(m_options.look_yaw_deg);
+            player.pitch = glm::radians(m_options.look_pitch_deg);
+        }
+        if (m_options.dig_shaft) {
+            // 从地面往下挖 40 格：够深，天光从 15 一路衰减到 5 以下，肉眼能看出
+            // 明暗梯度；井口那一圈仍然是亮的，可以对照。
+            const int sx = 20;
+            const int sz = 24;
+            const int top = terrain_world.surfaceY(sx, sz);
+            int dug = 0;
+            for (int dy = 0; dy < 40; ++dy) {
+                dug += terrain_world.setBlock(sx, top - dy, sz, mc::AIR_ID) ? 1 : 0;
+            }
+            // 不在这里动玩家位置：用 --tp 自己站到想拍的地方。
+            // 井底挖一间 9x5x9 的房间：1x1 的井里人贴着墙，什么都看不见。
+            // 房间 + 角落的火把，才能一眼看到"天光一柱 + 橙色光晕 + 中间过渡"。
+            for (int dz = -4; dz <= 4; ++dz) {
+                for (int dx = -4; dx <= 4; ++dx) {
+                    for (int dy = 0; dy < 5; ++dy) {
+                        static_cast<void>(terrain_world.setBlock(sx + dx, top - 39 + dy, sz + dz, mc::AIR_ID));
+                    }
+                }
+            }
+            // 房间顶盖封死：井挖在斜坡上时，9x5x9 的房间会把坡体切穿，
+            // 天光直接从侧面灌进来，就看不出方块光了。
+            for (int dz = -4; dz <= 4; ++dz) {
+                for (int dx = -4; dx <= 4; ++dx) {
+                    static_cast<void>(terrain_world.setBlock(sx + dx, top - 34, sz + dz, data.Get("mycraft:stone").id));
+                }
+            }
+            static_cast<void>(terrain_world.setBlock(sx + 3, top - 39, sz + 3, data.Get("mycraft:torch").id));
+            g_log.info("竖井：({}, {}, {}) 深 40 格，实际改动 {} 格", sx, sz, top, dug);
+        }
+        if (m_options.dig_pool) {
+            // 挖 8x4x8 的坑再注满水：这一带地表整体高于海平面，天然找不到水域。
+            const mc::BlockId water_id = data.Get("mycraft:water").id;
+            const int px = 16;
+            const int pz = 16;
+            const int py = terrain_world.surfaceY(px + 4, pz + 4);
+            for (int dz = 0; dz < 8; ++dz) {
+                for (int dx = 0; dx < 8; ++dx) {
+                    for (int dy = 1; dy <= 4; ++dy) {
+                        static_cast<void>(terrain_world.setBlock(px + dx, py - dy + 1, pz + dz, water_id));
+                    }
+                }
+            }
+            g_log.info("水池：({}, {}, {}) 起 8x4x8，水面 y={}", px, pz, py, py + 1);
+        }
+        if (m_options.find_water) {
+            // 扫 ±96 格找第一个水方块。水面是 y 的一个薄层，先找列再抬头看，
+            // 比逐格问快得多。
+            const mc::BlockId water_id = data.Get("mycraft:water").id;
+            bool found = false;
+            for (int wz = -192; wz <= 192 && !found; wz += 2) {
+                for (int wx = -192; wx <= 192 && !found; wx += 2) {
+                    for (int wy = 30; wy <= 90; ++wy) {
+                        if (terrain_world.blockAt(wx, wy, wz) != water_id) {
+                            continue;
+                        }
+                        player.position = glm::vec3(static_cast<float>(wx) + 0.5F,
+                                                    static_cast<float>(wy) + 3.0F,
+                                                    static_cast<float>(wz) + 0.5F);
+                        player.velocity = glm::vec3(0.0F);
+                        g_log.info("找水：({}, {}, {})", wx, wy, wz);
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if (!found) {
+                g_log.warn("找水：±192 格内没有水");
+            }
+        }
+        if (m_options.spawn_at.has_value()) {
+            player.position = *m_options.spawn_at;
+            player.velocity = glm::vec3(0.0F);
+            g_log.info("传送：({:.1f}, {:.1f}, {:.1f})", player.position.x, player.position.y,
+                       player.position.z);
+        }
+        g_log.info("terrain  : 出生点 ({:.1f}, {:.1f}, {:.1f})，区块 {} 个", player.position.x,
+                   player.position.y, player.position.z, terrain_world.chunks().size());
+        if (!terrain.initialize(*device, data)) {
+            g_log.error("terrain  : 渲染初始化失败");
+        }
+
+        // 设置里存过语言就沿用；没存过就用数据层挑的默认（通常是系统语言）。
+        if (!settings.language.empty() && !data.SetLanguage(settings.language)) {
+            g_log.warn("settings: unknown language '{}', using '{}'", settings.language, data.Language());
+        }
+
+        // ---- ImGui ----
+        // 用资产里的轮廓字体，别用 ImGui 自带的 13px 点阵字体——后者放大成标题会发虚。
+    (void)mc::imgui::init(window, mc::imgui::Config{
+                                     .font_size = 16.0F,
+                                     .font_path = mc::assetPath("fonts/unifont-18.0.01.otf"),
+                                 });
+        mc::ImGuiRenderer ui;
+        (void)ui.initialize(*device, backend);
 
         // 进游戏内就把光标锁进窗口：第一人称视角靠相对位移，光标不锁的话
         // 会贴着屏幕边缘、而且一点击就点到别的窗口上。退回菜单时再放开。
@@ -682,11 +906,15 @@ int App::run() const {
             return createWorld(name, seed);
         };
         actions.delete_world = [](std::string_view id) -> bool { return deleteWorld(id); };
-        actions.play_world = [&state](std::string_view id) -> bool {
-            // R7-3 才把地形接上；现在明确告诉玩家"还没接"，而不是假装进得去。
-            state.selected_world_id = std::string(id);
-            state.status_text = "terrain is not wired yet (R7-3)";
-            return false;
+        actions.play_world = [&state, &pending_world_id](std::string_view id) -> bool {
+            // 真正切换要清区块、重建网格，只能在帧边界做（见循环开头）；
+            // 这里只校验并登记，按钮立刻响应，enter_game() 随后把状态切到 Playing。
+            if (!loadWorldMeta(id).has_value()) {
+                state.status_text = "world not found: " + std::string(id);
+                return false;
+            }
+            pending_world_id = std::string(id);
+            return true;
         };
         actions.connect = [&state](std::string_view host, std::uint16_t port) -> bool {
             state.status_text = "multiplayer is not wired yet (R7-4): " + std::string(host) + ":" +
@@ -694,7 +922,18 @@ int App::run() const {
             return false;
         };
         actions.enter_game = [&state]() { state.state = game::ui::GameState::Playing; };
-        actions.back_to_menu = [&state]() {
+        actions.back_to_menu = [&state, &world_active, &current_world_dir, &player]() {
+            // 先落盘再回菜单：返回菜单后 UI 里的玩家状态会被清掉，晚了就没得存。
+            if (world_active && !current_world_dir.empty()) {
+                savePlayer(current_world_dir, player, state);
+                touchWorld(current_world_dir);
+                world_active = false;
+            }
+            state.ray_hit = decltype(state.ray_hit){};
+            state.has_local_player = false;
+            state.inventory.fill(mc::ItemStack{});
+            state.hotbar_index = 0;
+            state.return_to_menu_pending = false;
             state.state = game::ui::GameState::MainMenu;
             state.menu_open = false;
         };
@@ -824,6 +1063,28 @@ int App::run() const {
                 break;
             }
             mc::pollEvents();
+            // 游戏内"保存并退出"按钮只置了标志（Ui 不直接回调），在这里统一收口：
+            // 先写盘再切状态，避免菜单页把玩家数据清掉之后才去存。
+            if (state.return_to_menu_pending) {
+                state.return_to_menu_pending = false;
+                actions.back_to_menu();
+            }
+            // 菜单里点了"进入世界"：在帧边界一次换完。清区块 + 重建网格要等上一帧
+            // 提交完（waitIdle），否则被释放的顶点缓冲可能还挂在 in-flight 命令里。
+            if (!pending_world_id.empty()) {
+                if (world_active && !current_world_dir.empty()) {
+                    savePlayer(current_world_dir, player, state);
+                    touchWorld(current_world_dir);
+                }
+                const std::string next = pending_world_id;
+                pending_world_id.clear();
+                device->waitIdle();
+                if (!enter_world(next, makeRadii(m_options, state.render_distance))) {
+                    // 打开失败就退回菜单，别让玩家停在"点了没反应"。
+                    state.state = game::ui::GameState::MainMenu;
+                    state.status_text = "failed to open world: " + next;
+                }
+            }
             if (!device->beginFrame()) {
                 // 交换链刚重建，这一帧没有可用的绘制目标。
                 continue;
@@ -1041,6 +1302,13 @@ int App::run() const {
                            terrain_world.chunks().size(), terrain.visibleChunkCount(),
                            scene.lastDrawCount());
             }
+        }
+
+        // 退出前把最后一次位置/背包写回：窗口关闭、ESC、headless 自退都走这里。
+        if (world_active && !current_world_dir.empty()) {
+            savePlayer(current_world_dir, player, state);
+            touchWorld(current_world_dir);
+            world_active = false;
         }
 
         g_log.info("frames  : {}", frame_index);

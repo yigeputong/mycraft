@@ -119,6 +119,14 @@ public:
     /** \returns 已上传的顶点总数。 */
     [[nodiscard]] std::size_t vertexCount() const noexcept { return m_vertex_total; }
 
+    /**
+     * 丢弃全部已上传的网格，保留管线与图集。
+     *
+     * 换世界时用：区块键只由坐标决定，新世界的网格必须整批重建，不能按旧键复用。
+     * 调用时不能有帧正在录制——释放的是上一帧命令可能仍在引用的顶点缓冲。
+     */
+    void clearChunks();
+
     /** 释放全部 GPU 资源。可重复调用。 */
     void shutdown();
 

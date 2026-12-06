@@ -40,6 +40,14 @@ bool TerrainWorld::initialize(const mc::GameData& data, std::uint32_t seed) {
     return true;
 }
 
+void TerrainWorld::reset() {
+    // 换世界：区块键只由坐标决定，旧数据不清掉就会和新种子混在一起。
+    m_chunks.clear();
+    m_dirty.clear();
+    m_generator.reset();
+    m_data = nullptr;
+}
+
 void TerrainWorld::ensureAround(int center_x, int center_z, int radius) {
     if (m_generator == nullptr) {
         return;

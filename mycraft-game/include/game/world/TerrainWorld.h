@@ -91,6 +91,14 @@ public:
     bool initialize(const mc::GameData& data, std::uint32_t seed);
 
     /**
+     * 丢弃全部区块并清空生成器。
+     *
+     * 换世界时必须调用：区块键只由区块坐标决定，不换生成器的话新种子会往旧键里
+     * 塞新地形；渲染侧也还按旧键缓存着旧网格。调用之后要重新 `initialize()`。
+     */
+    void reset();
+
+    /**
      * 保证以 (center_x, center_z) 为中心、半径 radius 的方形区块区域存在。
      *
      * 只补缺的，已存在的区块不会被重新生成。半径之外的不动——丢区块是
