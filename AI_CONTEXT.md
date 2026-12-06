@@ -2,7 +2,7 @@
 
 ## 项目坐标
 
-- 仓库：`C:\Dev\projects\mycraft`，分支 `dev`，最新提交 `a61e331`。
+- 仓库：`C:\Dev\projects\mycraft`，分支 `dev`；最新提交用 `git log -1 --oneline` 看（本文件不钉死 hash，免得每次提交都要改一次）。
 - 引擎目录 `mycraft/`（命名空间 `mc`），游戏目录 `mycraft-game/`。
 - 构建：`cmake --build build\clang --config RelWithDebInfo --target mycraft-next`；预设 `windows-clang` 与 `windows-clang-headless`（后者不需要 Vulkan SDK / GPU）。
 - 工具链：CMake 4.4.4、Ninja、clang-cl 23.1.7 + clang-tidy/format、Vulkan SDK 1.4.363.1（`dxc.exe`/`spirv-cross.exe`）、sccache、vcpkg（`C:\Dev\vcpkg`）。
