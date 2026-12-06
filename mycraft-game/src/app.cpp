@@ -613,6 +613,8 @@ int App::run() const {
             // 用物理像素渲染：否则 1280x720 的帧缓冲会被系统整体放大到 1920x1080，
             // 画面和字体都发虚，UI 也拿不到真实的像素密度。
             .high_pixel_density = true,
+            // headless 只为渲染/截图跑帧循环，不该往用户桌面上弹一个一闪而过的窗口。
+            .hidden = m_options.headless,
             .graphics_api = m_options.use_vulkan ? mc::WindowDesc::GraphicsApi::Auto
                                                  : mc::WindowDesc::GraphicsApi::OpenGL,
         }};
