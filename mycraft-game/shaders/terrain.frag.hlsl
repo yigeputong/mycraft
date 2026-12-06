@@ -32,6 +32,8 @@ float4 main(PSInput input) : SV_Target {
     const float lambert = saturate(dot(normalize(input.normal), to_light));
     const float shade = 0.65F + (0.45F * lambert);
 
-    const float3 rgb = albedo.rgb * shade * input.ao;
+    // 顶点遮蔽：角落被挡住时压暗，但不压到全黑（0.55 的下限）。
+    const float occlusion = lerp(0.55F, 1.0F, saturate(input.ao));
+    const float3 rgb = albedo.rgb * shade * occlusion;
     return float4(rgb, 1.0F);
 }

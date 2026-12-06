@@ -191,6 +191,77 @@ int LayerTable::layer(const std::string& tile) const {
     return it == m_lookup.end() ? -1 : it->second;
 }
 
+/**
+ * 这个方块会不会挡住环境光。
+ *
+ * 透明的（玻璃不算，它 isOpaque 是 false）与空气都不挡。
+ *
+ * \param at 取方块的回调。
+ * \param data 方块数据。
+ * \param wx 世界坐标 X。
+ * \param wy 世界坐标 Y。
+ * \param wz 世界坐标 Z。
+ * \returns 挡住返回 true。
+ */
+[[nodiscard]] bool blocksSky(const BlockAt& at, const mc::GameData& data, int wx, int wy, int wz) {
+    if (wy < 0 || wy >= CHUNK_SIZE_Y) {
+        return false;
+    }
+    const mc::BlockId id = at(wx, wy, wz);
+    if (id == mc::AIR_ID) {
+        return false;
+    }
+    return data.Get(id).render.isOpaque;
+}
+
+/**
+ * 算一个顶点的环境光遮蔽。
+ *
+ * MC 的经典做法：取该顶点所在的那个角，朝面的法线外侧看三个邻居——两个沿切向的
+ * 边邻居和一个对角线邻居。两边都被挡时角上完全没光（0），否则按挡了几个给 1/3 到 1。
+ *
+ * \param at 取方块的回调。
+ * \param data 方块数据。
+ * \param world_x 方块世界坐标 X。
+ * \param world_y 方块世界坐标 Y。
+ * \param world_z 方块世界坐标 Z。
+ * \param face 面号（0..5，见 kFaceNormals）。
+ * \param corner 角号（0..3，见 kFaceOffsets）。
+ * \returns 0..1 的遮蔽系数，1 表示全亮。
+ */
+[[nodiscard]] float cornerOcclusion(const BlockAt& at, const mc::GameData& data, int world_x, int world_y,
+                                    int world_z, int face, int corner) {
+    const int axis = (kFaceNormals[face][0] != 0) ? 0 : ((kFaceNormals[face][1] != 0) ? 1 : 2);
+    const int axis_p = (axis + 1) % 3;
+    const int axis_q = (axis + 2) % 3;
+
+    // 面外侧那一格是起点，再沿两个切向各走一格，得到边邻居与对角邻居。
+    std::array<int, 3> base{{0, 0, 0}};
+    base[static_cast<std::size_t>(axis)] = kFaceNormals[face][axis];
+
+    const int dir_p = (kFaceOffsets[face][corner][static_cast<std::size_t>(axis_p)] > 0.0F) ? 1 : -1;
+    const int dir_q = (kFaceOffsets[face][corner][static_cast<std::size_t>(axis_q)] > 0.0F) ? 1 : -1;
+
+    std::array<int, 3> side_p = base;
+    side_p[static_cast<std::size_t>(axis_p)] += dir_p;
+    std::array<int, 3> side_q = base;
+    side_q[static_cast<std::size_t>(axis_q)] += dir_q;
+    std::array<int, 3> diag = side_p;
+    diag[static_cast<std::size_t>(axis_q)] += dir_q;
+
+    const auto occluded = [&](const std::array<int, 3>& offset) {
+        return blocksSky(at, data, world_x + offset[0], world_y + offset[1], world_z + offset[2]);
+    };
+
+    const bool side_1 = occluded(side_p);
+    const bool side_2 = occluded(side_q);
+    const int corner_blocked = occluded(diag) ? 1 : 0;
+    if (side_1 && side_2) {
+        return 0.0F;
+    }
+    const int level = 3 - ((side_1 ? 1 : 0) + (side_2 ? 1 : 0) + corner_blocked);
+    return static_cast<float>(level) / 3.0F;
+}
 ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const LayerTable& layers, const BlockAt& at) {
     ChunkMesh mesh;
 
@@ -259,7 +330,11 @@ ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const Lay
                                            static_cast<float>(kFaceNormals[face][1]),
                                            static_cast<float>(kFaceNormals[face][2]));
 
+                    std::array<float, 4> corner_ao{};
                     for (int corner = 0; corner < 4; ++corner) {
+                        corner_ao[static_cast<std::size_t>(corner)] =
+                            cornerOcclusion(at, data, world_x, ly, world_z, face, corner);
+
                         TerrainVertex vertex;
                         vertex.position = glm::vec3(static_cast<float>(world_x) + kFaceOffsets[face][corner][0] + 0.5F,
                                                     static_cast<float>(ly) + kFaceOffsets[face][corner][1] + 0.5F,
@@ -268,14 +343,22 @@ ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const Lay
                         // 图集第 0 行是视觉顶行，所以 v 要翻。
                         vertex.uv = glm::vec2(kFaceUVs[corner][0], 1.0F - kFaceUVs[corner][1]);
                         vertex.layer = static_cast<float>(layer);
-                        vertex.ao = 1.0F;
+                        vertex.ao = corner_ao[static_cast<std::size_t>(corner)];
                         vertex.light = glm::vec4(1.0F, 0.0F, 0.0F, 0.0F);
                         mesh.vertices.push_back(vertex);
                     }
 
-                    mesh.indices.insert(mesh.indices.end(),
-                                        {base_vertex + 0U, base_vertex + 1U, base_vertex + 2U, base_vertex + 2U,
-                                         base_vertex + 3U, base_vertex + 0U});
+                    // 四个角的遮蔽值不一样时，沿哪条对角线切开会形成不同的明暗走向。
+                    // 选"两个大值同侧"的那条，避免出现明显的三角面片感。
+                    if (corner_ao[0] + corner_ao[2] > corner_ao[1] + corner_ao[3]) {
+                        mesh.indices.insert(mesh.indices.end(),
+                                            {base_vertex + 1U, base_vertex + 2U, base_vertex + 3U,
+                                             base_vertex + 3U, base_vertex + 0U, base_vertex + 1U});
+                    } else {
+                        mesh.indices.insert(mesh.indices.end(),
+                                            {base_vertex + 0U, base_vertex + 1U, base_vertex + 2U,
+                                             base_vertex + 2U, base_vertex + 3U, base_vertex + 0U});
+                    }
                 }
             }
         }
