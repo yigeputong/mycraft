@@ -21,8 +21,11 @@ cmake --build build\clang-headless --config RelWithDebInfo --target mce-data
 
 ```powershell
 cd build\clang\RelWithDebInfo
-.\mc-smoke.exe --headless            # OpenGL，跑完自动退出
+.\mc-smoke.exe                       # OpenGL，跑 120 帧后自动退出
+.\mc-smoke.exe --headless            # 跑 6 帧、窗口隐藏，CI 用
 .\mc-smoke.exe --vulkan --headless   # 同一份业务代码，换后端
+.\mc-smoke.exe --screenshot shot.png  # 抓一帧写 PNG 后自动退出
+.\mc-smoke.exe --frames 0            # 一直跑，Esc/关窗退出（手动看画面用）
 .\mc-smoke.exe --net                 # 传输层回环（默认不跑，避免防火墙弹窗）
 ```
 

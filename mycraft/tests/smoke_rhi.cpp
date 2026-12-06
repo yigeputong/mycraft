@@ -26,12 +26,12 @@
 //    9. 计算着色器写 SSBO，读回校验
 //
 //  运行：
-//    .\mc-smoke.exe                        OpenGL，交互运行（Esc/关窗退出）
+//    .\mc-smoke.exe                        跑 120 帧后自动退出（不再需要手动关窗）
 //    .\mc-smoke.exe --vulkan               Vulkan
 //    .\mc-smoke.exe --headless             跑 6 帧后自动退出（窗口隐藏，CI 用）
 //    .\mc-smoke.exe --screenshot shot.png  抓一帧写 PNG 后自动退出（窗口隐藏）
 //    .\mc-smoke.exe --screenshot shot.png --screenshot-frame 7
-//    .\mc-smoke.exe --frames 120           跑 120 帧后自动退出
+//    .\mc-smoke.exe --frames 0             一直跑，Esc/关窗退出（手动看画面用）
 //
 //  这段代码刻意把"顺序约束"写在注释里，因为它们是业务层看不见的隐式行为。
 // =============================================================================
@@ -712,7 +712,8 @@ struct SmokeOptions {
     bool headless = false;  // 跑 6 帧自动退出
     std::string screenshot;  // 非空 = 抓一帧写 PNG
     std::uint32_t screenshot_frame = 5;
-    std::uint32_t frames = 0;  // 非 0 = 跑够这么多帧自动退出
+    std::uint32_t frames = 0;  // 0 = 不限；其余 = 跑够这么多帧自动退出
+    bool frames_explicit = false;  // 命令行是否显式给了 --frames
 };
 
 bool parseOptions(int argc, char* argv[], SmokeOptions& out) {
@@ -742,11 +743,24 @@ bool parseOptions(int argc, char* argv[], SmokeOptions& out) {
                 return false;
             }
             out.frames = static_cast<std::uint32_t>(std::stoul(argv[++i]));
+            out.frames_explicit = true;
         } else {
             std::println(stderr, "未知参数：{}（支持 --vulkan --net --headless --screenshot <path> "
                                  "--screenshot-frame <n> --frames <n>）",
                          arg);
             return false;
+        }
+    }
+
+    // 没显式给帧数时按模式补默认值，保证任何一次运行都会自己结束：
+    //   --headless / 截图模式本来就带帧数上限，这里只补"裸跑"的默认值。
+    if (!out.frames_explicit) {
+        if (out.headless) {
+            out.frames = 6;
+        } else if (!out.screenshot.empty()) {
+            out.frames = out.screenshot_frame + 2;
+        } else {
+            out.frames = 120;
         }
     }
     return true;
@@ -1236,11 +1250,8 @@ int main(int argc, char* argv[]) {
         float hue = 0.0F;
         std::size_t frame_index = 0;
         while (running) {
-            // 三种自动退出：headless 固定 6 帧（compute 要等第 3 帧派发、读回），
-            // --frames N 说了算，--screenshot 抓完那一帧也走。都不给才靠人关窗口。
-            if (options.headless && frame_index >= 6) {
-                running = false;
-            }
+            // 帧数上限在 parseOptions 里统一决定：裸跑 120 帧、--headless 6 帧、
+            // 截图模式抓到那一帧后再多跑两帧、--frames 0 表示不限。
             if (options.frames != 0 && frame_index >= options.frames) {
                 running = false;
             }
@@ -1380,7 +1391,7 @@ int main(int argc, char* argv[]) {
 
             device->endFrame();
 
-            // 截图模式抓完就走；--frames 和 --headless 有各自的帧数上限。
+            // 显式 --frames 0（不限帧）时，截图抓完也收尾，免得开着的窗口没人关。
             if (screenshot_taken && options.frames == 0) {
                 running = false;
             }
