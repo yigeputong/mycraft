@@ -491,12 +491,12 @@ int App::run() const {
                 const int sx = 20;
                 const int sz = 24;
                 const int top = terrain_world.surfaceY(sx, sz);
+                int dug = 0;
                 for (int dy = 0; dy < 40; ++dy) {
-                    static_cast<void>(terrain_world.setBlock(sx, top - dy, sz, mc::AIR_ID));
+                    dug += terrain_world.setBlock(sx, top - dy, sz, mc::AIR_ID) ? 1 : 0;
                 }
-                player.position = glm::vec3(static_cast<float>(sx) + 0.5F, static_cast<float>(top - 39), static_cast<float>(sz) + 0.5F);
-                player.velocity = glm::vec3(0.0F);
-                g_log.info("竖井：({}, {}, {}) 深 40 格", sx, sz, top);
+                // 不在这里动玩家位置：用 --tp 自己站到想拍的地方。
+                g_log.info("竖井：({}, {}, {}) 深 40 格，实际改动 {} 格", sx, sz, top, dug);
             }
             if (m_options.dig_pool) {
                 // 挖 8x4x8 的坑再注满水：这一带地表整体高于海平面，天然找不到水域。
