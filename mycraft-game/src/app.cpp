@@ -331,7 +331,10 @@ struct Options {
             options.find_water = true;
         } else if (arg == "--tp" && (i + 3) < argc) {
             // --tp x y z
-            options.spawn_at = glm::vec3(std::stof(argv[++i]), std::stof(argv[++i]), std::stof(argv[++i]));
+            const float tp_x = std::stof(argv[++i]);
+            const float tp_y = std::stof(argv[++i]);
+            const float tp_z = std::stof(argv[++i]);
+            options.spawn_at = glm::vec3(tp_x, tp_y, tp_z);
         } else if (arg == "--spin" && (i + 1) < argc) {
             options.spin_degrees = std::stof(argv[++i]);
         } else if (arg == "--assets" && (i + 1) < argc) {
