@@ -26,9 +26,12 @@
 //    9. 计算着色器写 SSBO，读回校验
 //
 //  运行：
-//    .\mc-smoke.exe                        OpenGL
+//    .\mc-smoke.exe                        OpenGL，交互运行（Esc/关窗退出）
 //    .\mc-smoke.exe --vulkan               Vulkan
-//    .\mc-smoke.exe --headless             跑 6 帧后自动退出（CI 用）
+//    .\mc-smoke.exe --headless             跑 6 帧后自动退出（窗口隐藏，CI 用）
+//    .\mc-smoke.exe --screenshot shot.png  抓一帧写 PNG 后自动退出（窗口隐藏）
+//    .\mc-smoke.exe --screenshot shot.png --screenshot-frame 7
+//    .\mc-smoke.exe --frames 120           跑 120 帧后自动退出
 //
 //  这段代码刻意把"顺序约束"写在注释里，因为它们是业务层看不见的隐式行为。
 // =============================================================================
@@ -45,6 +48,11 @@
 #include <MyCraft/rhi.hpp>
 #include <MyCraft/scene.hpp>
 #include <MyCraft/window.hpp>
+
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_pixels.h>
+#include <SDL3/SDL_surface.h>
+#include <SDL3_image/SDL_image.h>
 
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
@@ -695,6 +703,90 @@ bool checkMath() {
     return near_eq(view[3][2], -6.0F, 1e-5F) && near_eq(view[0][0], 1.0F, 1e-5F);
 }
 
+// -----------------------------------------------------------------------------
+//  命令行参数
+// -----------------------------------------------------------------------------
+struct SmokeOptions {
+    bool use_vulkan = false;
+    bool net_test = false;
+    bool headless = false;  // 跑 6 帧自动退出
+    std::string screenshot;  // 非空 = 抓一帧写 PNG
+    std::uint32_t screenshot_frame = 5;
+    std::uint32_t frames = 0;  // 非 0 = 跑够这么多帧自动退出
+};
+
+bool parseOptions(int argc, char* argv[], SmokeOptions& out) {
+    for (int i = 1; i < argc; ++i) {
+        const char* arg = argv[i];
+        if (std::strcmp(arg, "--vulkan") == 0) {
+            out.use_vulkan = true;
+        } else if (std::strcmp(arg, "--net") == 0) {
+            out.net_test = true;
+        } else if (std::strcmp(arg, "--headless") == 0) {
+            out.headless = true;
+        } else if (std::strcmp(arg, "--screenshot") == 0) {
+            if (i + 1 >= argc) {
+                std::println(stderr, "--screenshot 需要文件路径");
+                return false;
+            }
+            out.screenshot = argv[++i];
+        } else if (std::strcmp(arg, "--screenshot-frame") == 0) {
+            if (i + 1 >= argc) {
+                std::println(stderr, "--screenshot-frame 需要帧号");
+                return false;
+            }
+            out.screenshot_frame = static_cast<std::uint32_t>(std::stoul(argv[++i]));
+        } else if (std::strcmp(arg, "--frames") == 0) {
+            if (i + 1 >= argc) {
+                std::println(stderr, "--frames 需要帧数");
+                return false;
+            }
+            out.frames = static_cast<std::uint32_t>(std::stoul(argv[++i]));
+        } else {
+            std::println(stderr, "未知参数：{}（支持 --vulkan --net --headless --screenshot <path> "
+                                 "--screenshot-frame <n> --frames <n>）",
+                         arg);
+            return false;
+        }
+    }
+    return true;
+}
+
+// -----------------------------------------------------------------------------
+//  截图落盘
+// -----------------------------------------------------------------------------
+//  captureFrame 返回的行序是 OpenGL 原生的"从下往上"（两个后端一致），这里翻成
+//  PNG 需要的"从上往下"。如果哪天截图上下颠倒，第一个要查的就是这个循环。
+// -----------------------------------------------------------------------------
+bool savePng(const std::string& path, const std::vector<std::byte>& rgba, std::uint32_t width,
+             std::uint32_t height) {
+    SDL_Surface* surface =
+        SDL_CreateSurface(static_cast<int>(width), static_cast<int>(height), SDL_PIXELFORMAT_ABGR8888);
+    if (surface == nullptr) {
+        std::println(stderr, "SDL_CreateSurface failed: {}", SDL_GetError());
+        return false;
+    }
+    if (!SDL_LockSurface(surface)) {
+        std::println(stderr, "SDL_LockSurface failed: {}", SDL_GetError());
+        SDL_DestroySurface(surface);
+        return false;
+    }
+    const auto* source = rgba.data();
+    auto* destination = static_cast<std::byte*>(surface->pixels);
+    const std::size_t source_row = static_cast<std::size_t>(width) * 4U;
+    for (std::uint32_t row = 0; row < height; ++row) {
+        std::memcpy(destination + static_cast<std::size_t>(surface->pitch) * (height - 1U - row),
+                    source + source_row * row, source_row);
+    }
+    SDL_UnlockSurface(surface);
+    const bool saved = IMG_SavePNG(surface, path.c_str());
+    SDL_DestroySurface(surface);
+    if (!saved) {
+        std::println(stderr, "IMG_SavePNG failed: {}", SDL_GetError());
+    }
+    return saved;
+}
+
 }  // namespace
 
 #ifdef MC_ENABLE_NET
@@ -770,23 +862,16 @@ bool runNetLoopback() {
 
 int main(int argc, char* argv[]) {
     // 参数按"任意顺序、任意组合"解析：`--headless --vulkan` 与 `--vulkan --headless` 等价。
-    bool use_vulkan = false;
-    bool headless = false;
-    bool net_test = false;
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--vulkan") == 0) {
-            use_vulkan = true;
-        } else if (std::strcmp(argv[i], "--net") == 0) {
-            net_test = true;
-        } else if (std::strcmp(argv[i], "--headless") == 0) {
-            headless = true;
-        }
+    SmokeOptions options;
+    if (!parseOptions(argc, argv, options)) {
+        return 2;
     }
-    const mc::Backend backend = use_vulkan ? mc::Backend::Vulkan : mc::Backend::OpenGL;
+    const bool captures = !options.screenshot.empty();
+    const mc::Backend backend = options.use_vulkan ? mc::Backend::Vulkan : mc::Backend::OpenGL;
 
 #ifdef MC_ENABLE_NET
     // 网络用例不需要窗口，所以放在 init 之前；只有显式 --net 才跑，避免开发时弹防火墙。
-    if (net_test) {
+    if (options.net_test) {
         const bool net_ok = runNetLoopback();
         if (!net_ok) {
             return 1;
@@ -814,6 +899,9 @@ int main(int argc, char* argv[]) {
     }
 
     // ---- 2. 窗口 + 设备 ------------------------------------------------------
+    // 截图失败要反映到退出码，所以标志放在窗口作用域外面。
+    bool screenshot_failed = false;
+
     // 作用域包住 window 与 device：析构顺序必须是
     //   资源先销毁（它们要在设备还活着的时候还句柄）
     //   设备再销毁（它持有 GL 上下文，上下文挂在窗口上）
@@ -821,10 +909,12 @@ int main(int argc, char* argv[]) {
     //   mc::shutdown() 更后（它要 SDL_Quit，而 SDL_Quit 之后不能再碰窗口）
     {
         mc::Window window{mc::WindowDesc{
-            .title = use_vulkan ? "mc rhi smoke (vulkan)" : "mc rhi smoke (opengl)",
+            .title = options.use_vulkan ? "mc rhi smoke (vulkan)" : "mc rhi smoke (opengl)",
             .width = 960,
             .height = 540,
-            .graphics_api = use_vulkan ? mc::WindowDesc::GraphicsApi::Auto : mc::WindowDesc::GraphicsApi::OpenGL,
+            // 截图/headless 都不需要人看窗口：藏起来既避免闪一下，也符合 CI 的无头语义。
+            .hidden = options.headless || captures,
+            .graphics_api = options.use_vulkan ? mc::WindowDesc::GraphicsApi::Auto : mc::WindowDesc::GraphicsApi::OpenGL,
         }};
         if (!window.valid()) {
             std::println(stderr, "window creation failed");
@@ -1132,6 +1222,7 @@ int main(int argc, char* argv[]) {
 
         // ---- 5. 帧循环 -------------------------------------------------------
         bool running = true;
+        bool screenshot_taken = false;
         window.setEventHandler([&running](const mc::Event& event) {
             if (event.type == mc::Event::Type::Quit || event.type == mc::Event::Type::WindowClosed) {
                 running = false;
@@ -1145,8 +1236,12 @@ int main(int argc, char* argv[]) {
         float hue = 0.0F;
         std::size_t frame_index = 0;
         while (running) {
-            // headless 模式不靠人关窗口：跑够帧数（compute 要等第 3 帧派发、读回）就退出。
-            if (headless && frame_index >= 6) {
+            // 三种自动退出：headless 固定 6 帧（compute 要等第 3 帧派发、读回），
+            // --frames N 说了算，--screenshot 抓完那一帧也走。都不给才靠人关窗口。
+            if (options.headless && frame_index >= 6) {
+                running = false;
+            }
+            if (options.frames != 0 && frame_index >= options.frames) {
                 running = false;
             }
             mc::pollEvents();  // 事件在回调里处理，这里不需要返回值
@@ -1266,7 +1361,29 @@ int main(int argc, char* argv[]) {
             }
 
             commands.end();
+
+            // 截图必须在 endFrame() 之前：交换缓冲之后后台缓冲的内容不再有定义。
+            // 抓不到就把退出码标成失败，CI 能靠"有没有这张图"发现后端退化。
+            if (captures && !screenshot_taken && frame_index >= options.screenshot_frame) {
+                std::vector<std::byte> pixels;
+                std::uint32_t shot_width = 0;
+                std::uint32_t shot_height = 0;
+                if (device->captureFrame(pixels, shot_width, shot_height) &&
+                    savePng(options.screenshot, pixels, shot_width, shot_height)) {
+                    std::println("shot   : ok ({}x{} -> {})", shot_width, shot_height, options.screenshot);
+                } else {
+                    std::println(stderr, "shot   : FAILED");
+                    screenshot_failed = true;
+                }
+                screenshot_taken = true;
+            }
+
             device->endFrame();
+
+            // 截图模式抓完就走；--frames 和 --headless 有各自的帧数上限。
+            if (screenshot_taken && options.frames == 0) {
+                running = false;
+            }
 
             if (compute_stage == 1) {
                 std::vector<std::uint32_t> result(kComputeCount, 0);
@@ -1294,5 +1411,5 @@ int main(int argc, char* argv[]) {
     }
 
     mc::shutdown();
-    return 0;
+    return screenshot_failed ? 1 : 0;
 }
