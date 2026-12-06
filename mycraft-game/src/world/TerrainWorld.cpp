@@ -44,6 +44,7 @@ void TerrainWorld::ensureAround(int center_x, int center_z, int radius) {
     if (m_generator == nullptr) {
         return;
     }
+    bool added = false;
     for (int chunk_z = center_z - radius; chunk_z <= center_z + radius; ++chunk_z) {
         for (int chunk_x = center_x - radius; chunk_x <= center_x + radius; ++chunk_x) {
             const std::uint64_t key = chunkKey(chunk_x, chunk_z);
@@ -54,6 +55,7 @@ void TerrainWorld::ensureAround(int center_x, int center_z, int radius) {
             rebuildSkyLight(generated);
             rebuildBlockLight(generated);
             m_chunks.emplace(key, std::move(generated));
+            added = true;
         }
     }
 }
@@ -179,6 +181,59 @@ void TerrainWorld::rebuildBlockLight(Chunk& chunk) const {
             if (spread > chunk.block[next].r) {
                 chunk.block[next].r = static_cast<std::uint8_t>(spread);
                 frontier.push(next);
+            }
+        }
+    }
+}
+void TerrainWorld::propagateSkyAcrossChunks() {
+    struct Cell {
+        int x = 0;
+        int y = 0;
+        int z = 0;
+    };
+    std::queue<Cell> frontier;
+    for (auto& [key, chunk] : m_chunks) {
+        static_cast<void>(key);
+        for (int ly = 0; ly < CHUNK_SIZE_Y; ++ly) {
+            for (int lz = 0; lz < CHUNK_SIZE_Z; ++lz) {
+                for (int lx = 0; lx < CHUNK_SIZE_X; ++lx) {
+                    if (chunk.sky[ChunkIndex(lx, ly, lz)] > 1) {
+                        frontier.push(Cell{chunk.chunk_x * CHUNK_SIZE_X + lx, ly,
+                                           chunk.chunk_z * CHUNK_SIZE_Z + lz});
+                    }
+                }
+            }
+        }
+    }
+
+    constexpr std::array<std::array<int, 3>, 6> kNeighbours{{
+        {{1, 0, 0}}, {{-1, 0, 0}}, {{0, 1, 0}}, {{0, -1, 0}}, {{0, 0, 1}}, {{0, 0, -1}},
+    }};
+    while (!frontier.empty()) {
+        const Cell cell = frontier.front();
+        frontier.pop();
+        const int level = skyAt(cell.x, cell.y, cell.z);
+        if (level <= 1) {
+            continue;
+        }
+        for (const std::array<int, 3>& offset : kNeighbours) {
+            const int nx = cell.x + offset[0];
+            const int ny = cell.y + offset[1];
+            const int nz = cell.z + offset[2];
+            if (ny < 0 || ny >= CHUNK_SIZE_Y) {
+                continue;
+            }
+            auto it = m_chunks.find(chunkKey(worldToChunk(nx, CHUNK_SIZE_X), worldToChunk(nz, CHUNK_SIZE_Z)));
+            if (it == m_chunks.end()) {
+                continue;
+            }
+            const int lx = nx - it->second.chunk_x * CHUNK_SIZE_X;
+            const int lz = nz - it->second.chunk_z * CHUNK_SIZE_Z;
+            const int index = ChunkIndex(lx, ny, lz);
+            const int spread = level - 1;
+            if (spread > it->second.sky[index]) {
+                it->second.sky[index] = static_cast<std::uint8_t>(spread);
+                frontier.push(Cell{nx, ny, nz});
             }
         }
     }

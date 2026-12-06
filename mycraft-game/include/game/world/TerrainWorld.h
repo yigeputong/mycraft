@@ -187,6 +187,14 @@ public:
      */
     void rebuildBlockLight(Chunk& chunk) const;
 
+    /**
+     * 在所有已加载区块之间重新传播天光。
+     *
+     * 单块内的 BFS 只走本块，区块交界处会留下一条明暗硬边。这里用世界坐标做一次
+     * 全局 BFS：每块的初始值来自 rebuildSkyLight，队列跨块继续扩散。
+     */
+    void propagateSkyAcrossChunks();
+
     [[nodiscard]] const std::unordered_map<std::uint64_t, Chunk>& chunks() const noexcept {
         return m_chunks;
     }
