@@ -508,6 +508,13 @@ int App::run() const {
                         }
                     }
                 }
+                // 房间顶盖封死：井挖在斜坡上时，9x5x9 的房间会把坡体切穿，
+                // 天光直接从侧面灌进来，就看不出方块光了。
+                for (int dz = -4; dz <= 4; ++dz) {
+                    for (int dx = -4; dx <= 4; ++dx) {
+                        static_cast<void>(terrain_world.setBlock(sx + dx, top - 34, sz + dz, data.Get("mycraft:stone").id));
+                    }
+                }
                 static_cast<void>(terrain_world.setBlock(sx + 3, top - 39, sz + 3, data.Get("mycraft:torch").id));
                 g_log.info("竖井：({}, {}, {}) 深 40 格，实际改动 {} 格", sx, sz, top, dug);
             }
