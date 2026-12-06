@@ -278,6 +278,9 @@ struct Options {
     std::optional<glm::vec3> spawn_at;
     // 调试：扫一片范围找到第一个水方块，把玩家送到它上面一格。
     bool find_water = false;
+    // 世界种子。同一个种子下，新旧两个客户端生成的地形完全一致——它们编译的是
+    // 同一份 `game::server::TerrainGenerator`。
+    std::uint32_t seed = 114514U;
     std::string assets_root = "assets";
     // 调试：渲染到第 screenshot_frame 帧时把窗口内容存成 PNG 然后退出。
     std::string screenshot;
@@ -306,6 +309,8 @@ struct Options {
             options.no_depth = true;
         } else if (arg == "--radius" && (i + 1) < argc) {
             options.terrain_radius = std::stoi(argv[++i]);
+        } else if (arg == "--seed" && (i + 1) < argc) {
+            options.seed = static_cast<std::uint32_t>(std::stoul(argv[++i]));
         } else if (arg == "--find-water") {
             options.find_water = true;
         } else if (arg == "--tp" && (i + 3) < argc) {
@@ -434,7 +439,7 @@ int App::run() const {
         // 半径 4 = 9x9 区块；玩家走路时按脚下区块中心动态补/丢。
         game::world::TerrainView terrain;
         game::world::TerrainWorld terrain_world;
-        constexpr std::uint32_t kTerrainSeed = 114514U;
+        const std::uint32_t kTerrainSeed = m_options.seed;
         const int kTerrainRadius = m_options.terrain_radius;
 
         game::player::State player;
@@ -465,8 +470,8 @@ int App::run() const {
                 // 比逐格问快得多。
                 const mc::BlockId water_id = data.Get("mycraft:water").id;
                 bool found = false;
-                for (int wz = -96; wz <= 96 && !found; ++wz) {
-                    for (int wx = -96; wx <= 96 && !found; ++wx) {
+                for (int wz = -192; wz <= 192 && !found; wz += 2) {
+                    for (int wx = -192; wx <= 192 && !found; wx += 2) {
                         for (int wy = 30; wy <= 90; ++wy) {
                             if (terrain_world.blockAt(wx, wy, wz) != water_id) {
                                 continue;
@@ -482,7 +487,7 @@ int App::run() const {
                     }
                 }
                 if (!found) {
-                    g_log.warn("找水：±96 格内没有水");
+                    g_log.warn("找水：±192 格内没有水");
                 }
             }
             if (m_options.spawn_at.has_value()) {
