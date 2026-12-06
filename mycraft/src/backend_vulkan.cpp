@@ -670,6 +670,8 @@ private:
     VkSampler m_white_sampler = VK_NULL_HANDLE;
 
     bool m_frame_open = false;
+    // captureFrame() 为了同步读回，会提前把本帧提交并等待；endFrame() 看到它只做 present。
+    bool m_frame_submitted = false;
 };
 
 // -----------------------------------------------------------------------------
@@ -1724,7 +1726,8 @@ void VkDeviceImpl::createSwapchain() {
     info.imageColorSpace = chosen.colorSpace;
     info.imageExtent = m_extent;
     info.imageArrayLayers = 1;
-    info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    // TRANSFER_SRC 是 captureFrame() 读回截图的必要条件：没有它，交换链图像不能当拷贝源。
+    info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.preTransform = capabilities.currentTransform;
     info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
@@ -2986,34 +2989,119 @@ bool VkDeviceImpl::beginFrame() {
     // 次级命令缓冲一帧内有效：上一帧提交过的已经执行完，句柄不再受理。
     m_secondary_commands.clear();
     m_frame_open = true;
+    // 上一帧的提前提交标记属于上一帧，新帧必须从"未提交"开始。
+    m_frame_submitted = false;
     return true;
 }
 
 bool VkDeviceImpl::captureFrame(std::vector<std::byte>& out, std::uint32_t& width,
                                 std::uint32_t& height) {
-    // 还没做：需要在 present 之前把交换链图像拷到 host-visible 缓冲，
-    // 还要处理图像布局与行序。调试需求先在 OpenGL 后端上满足。
-    (void)out;
     width = 0;
     height = 0;
-    vkLog().warn("captureFrame 尚未在 Vulkan 后端实现（先用 --backend opengl 截图）");
-    return false;
-}
-void VkDeviceImpl::endFrame() {
-    if (!m_frame_open) {
-        return;
+    if (!m_frame_open || m_swapchain == VK_NULL_HANDLE || m_image_index >= m_swap_images.size()) {
+        vkLog().warn("captureFrame: 没有进行中的可抓取帧（只能在 beginFrame() 之后调用）");
+        return false;
+    }
+    // 同一帧抓两次没有意义：第一次抓取已经提交了这一帧，重复提交会撞上已置位的围栏。
+    if (m_frame_submitted) {
+        vkLog().warn("captureFrame: 本帧已经抓取过，跳过");
+        return false;
     }
 
     const std::uint32_t frame = m_frame_index;
+    const VkImage image = m_swap_images[m_image_index];
+    const VkDeviceSize size =
+        static_cast<VkDeviceSize>(m_extent.width) * static_cast<VkDeviceSize>(m_extent.height) * 4U;
 
-    // 用户可能已经调用过 end()，这里再调一次是幂等的（end() 内部有 m_recording 判断）。
-    m_frame_objects[frame]->end();
+    // ---- 1. CPU 可直接读的抓取缓冲 ----
+    VkBufferCreateInfo buffer_info{};
+    buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer_info.size = size;
+    buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 
-    // 主缓冲在前，submit() 追加的次级缓冲按提交顺序跟在后面，一次性进队。
+    VmaAllocationCreateInfo allocation{};
+    allocation.usage = VMA_MEMORY_USAGE_CPU_ONLY;
+    allocation.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    // 和 readBuffer 一样明确要求 HOST_COHERENT：读回前不需要再 invalidate。
+    allocation.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
+    VkBuffer staging = VK_NULL_HANDLE;
+    VmaAllocation staging_allocation = nullptr;
+    VmaAllocationInfo allocation_info{};
+    if (vmaCreateBuffer(m_allocator, &buffer_info, &allocation, &staging, &staging_allocation,
+                        &allocation_info) != VK_SUCCESS ||
+        allocation_info.pMappedData == nullptr) {
+        vkLog().error("captureFrame: 创建 staging 缓冲失败（{} 字节）", size);
+        if (staging != VK_NULL_HANDLE) {
+            vmaDestroyBuffer(m_allocator, staging, staging_allocation);
+        }
+        return false;
+    }
+
+    // ---- 2. 抓取命令：PRESENT_SRC → TRANSFER_SRC → 拷贝 → PRESENT_SRC ----
+    // 单独一条一次性缓冲，排在主缓冲之后提交；这样调用方是否已经 end() 都不影响。
+    VkCommandBuffer copy_commands = beginSingleTime();
+    if (copy_commands == VK_NULL_HANDLE) {
+        vkLog().error("captureFrame: beginSingleTime 失败");
+        vmaDestroyBuffer(m_allocator, staging, staging_allocation);
+        return false;
+    }
+
+    VkImageMemoryBarrier to_transfer{};
+    to_transfer.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    to_transfer.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    to_transfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    to_transfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    to_transfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    to_transfer.image = image;
+    to_transfer.subresourceRange = {
+        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+        .baseMipLevel = 0,
+        .levelCount = 1,
+        .baseArrayLayer = 0,
+        .layerCount = 1,
+    };
+    to_transfer.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    to_transfer.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(copy_commands, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &to_transfer);
+
+    VkBufferImageCopy region{};
+    region.bufferOffset = 0;
+    region.bufferRowLength = 0;
+    region.bufferImageHeight = 0;
+    region.imageSubresource = {
+        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+        .mipLevel = 0,
+        .baseArrayLayer = 0,
+        .layerCount = 1,
+    };
+    region.imageOffset = {.x = 0, .y = 0, .z = 0};
+    region.imageExtent = {.width = m_extent.width, .height = m_extent.height, .depth = 1};
+    vkCmdCopyImageToBuffer(copy_commands, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging, 1, &region);
+
+    // 拷贝完把图像交还呈现引擎；不加这一步，present 会拿到 TRANSFER_SRC 的布局。
+    VkImageMemoryBarrier to_present = to_transfer;
+    to_present.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    to_present.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    to_present.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    to_present.dstAccessMask = 0;
+    vkCmdPipelineBarrier(copy_commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0,
+                         nullptr, 0, nullptr, 1, &to_present);
+
+    if (!check(vkEndCommandBuffer(copy_commands), "vkEndCommandBuffer(captureFrame)")) {
+        vkFreeCommandBuffers(m_device, m_command_pool, 1, &copy_commands);
+        vmaDestroyBuffer(m_allocator, staging, staging_allocation);
+        return false;
+    }
+
+    // ---- 3. 本帧命令 + 抓取命令一次提交，然后用围栏等 GPU 落盘 ----
+    m_frame_objects[frame]->end();  // 幂等：调用方已经 end() 过时这里是空操作
     std::vector<VkCommandBuffer> buffers;
-    buffers.reserve(1 + m_secondary_commands.size());
+    buffers.reserve(2U + m_secondary_commands.size());
     buffers.push_back(m_command_buffers[frame]);
     buffers.insert(buffers.end(), m_secondary_commands.begin(), m_secondary_commands.end());
+    buffers.push_back(copy_commands);
 
     VkSubmitInfo submit{};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -3028,17 +3116,100 @@ void VkDeviceImpl::endFrame() {
     submit.signalSemaphoreCount = 1;
     submit.pSignalSemaphores = signal_semaphores;
 
-    const bool submitted = check(vkQueueSubmit(m_queue, 1, &submit, m_in_flight[frame]), "vkQueueSubmit");
+    if (!check(vkQueueSubmit(m_queue, 1, &submit, m_in_flight[frame]), "vkQueueSubmit(captureFrame)")) {
+        vkFreeCommandBuffers(m_device, m_command_pool, 1, &copy_commands);
+        vmaDestroyBuffer(m_allocator, staging, staging_allocation);
+        return false;
+    }
+    // 从这一刻起这一帧已经提交：endFrame() 只负责 present，不能再重复提交。
+    m_frame_submitted = true;
     m_secondary_commands.clear();
-    if (!submitted) {
-        m_frame_open = false;
+
+    if (vkWaitForFences(m_device, 1, &m_in_flight[frame], VK_TRUE, UINT64_MAX) != VK_SUCCESS) {
+        vkLog().error("captureFrame: 等待 GPU 完成失败");
+        vkFreeCommandBuffers(m_device, m_command_pool, 1, &copy_commands);
+        vmaDestroyBuffer(m_allocator, staging, staging_allocation);
+        return false;
+    }
+    vkFreeCommandBuffers(m_device, m_command_pool, 1, &copy_commands);
+
+    // ---- 4. 行序与通道：Vulkan 自顶向下、交换链多为 BGRA；接口约定自底向上 RGBA ----
+    width = m_extent.width;
+    height = m_extent.height;
+    out.resize(static_cast<std::size_t>(size));
+
+    const bool swap_red_blue =
+        m_color_format == VK_FORMAT_B8G8R8A8_UNORM || m_color_format == VK_FORMAT_B8G8R8A8_SRGB;
+    const auto* source = static_cast<const std::uint8_t*>(allocation_info.pMappedData);
+    auto* target = reinterpret_cast<std::uint8_t*>(out.data());
+    const std::size_t row_bytes = static_cast<std::size_t>(width) * 4U;
+    for (std::uint32_t row = 0; row < height; ++row) {
+        const std::uint8_t* source_row = source + row_bytes * row;
+        std::uint8_t* target_row = target + row_bytes * (height - 1U - row);
+        if (!swap_red_blue) {
+            std::memcpy(target_row, source_row, row_bytes);
+            continue;
+        }
+        for (std::uint32_t x = 0; x < width; ++x) {
+            const std::uint8_t* pixel = source_row + static_cast<std::size_t>(x) * 4U;
+            std::uint8_t* output = target_row + static_cast<std::size_t>(x) * 4U;
+            output[0] = pixel[2];
+            output[1] = pixel[1];
+            output[2] = pixel[0];
+            output[3] = pixel[3];
+        }
+    }
+
+    vmaDestroyBuffer(m_allocator, staging, staging_allocation);
+    vkLog().debug("captureFrame: {}x{} 已读回", width, height);
+    return true;
+}
+void VkDeviceImpl::endFrame() {
+    if (!m_frame_open) {
         return;
+    }
+
+    const std::uint32_t frame = m_frame_index;
+
+    // 用户可能已经调用过 end()，这里再调一次是幂等的（end() 内部有 m_recording 判断）。
+    m_frame_objects[frame]->end();
+
+    // captureFrame() 为了同步读回，已经把本帧连同抓取命令一起提交并等待过了；
+    // 这里只剩 present。再提交一次会重复执行帧命令，还会让渲染完成信号量被消费两次。
+    const VkSemaphore present_semaphore = m_render_finished[frame];
+    if (!m_frame_submitted) {
+        // 主缓冲在前，submit() 追加的次级缓冲按提交顺序跟在后面，一次性进队。
+        std::vector<VkCommandBuffer> buffers;
+        buffers.reserve(1 + m_secondary_commands.size());
+        buffers.push_back(m_command_buffers[frame]);
+        buffers.insert(buffers.end(), m_secondary_commands.begin(), m_secondary_commands.end());
+
+        VkSubmitInfo submit{};
+        submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        const VkSemaphore wait_semaphores[1] = {m_image_available[frame]};
+        const VkPipelineStageFlags wait_stages[1] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
+        submit.waitSemaphoreCount = 1;
+        submit.pWaitSemaphores = wait_semaphores;
+        submit.pWaitDstStageMask = wait_stages;
+        submit.commandBufferCount = static_cast<std::uint32_t>(buffers.size());
+        submit.pCommandBuffers = buffers.data();
+        const VkSemaphore signal_semaphores[1] = {present_semaphore};
+        submit.signalSemaphoreCount = 1;
+        submit.pSignalSemaphores = signal_semaphores;
+
+        if (!check(vkQueueSubmit(m_queue, 1, &submit, m_in_flight[frame]), "vkQueueSubmit")) {
+            m_secondary_commands.clear();
+            m_frame_open = false;
+            m_frame_submitted = false;
+            return;
+        }
+        m_secondary_commands.clear();
     }
 
     VkPresentInfoKHR present{};
     present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
     present.waitSemaphoreCount = 1;
-    present.pWaitSemaphores = signal_semaphores;
+    present.pWaitSemaphores = &present_semaphore;
     present.swapchainCount = 1;
     present.pSwapchains = &m_swapchain;
     present.pImageIndices = &m_image_index;
@@ -3050,6 +3221,7 @@ void VkDeviceImpl::endFrame() {
 
     m_frame_index = (m_frame_index + 1) % m_frames_in_flight;
     m_frame_open = false;
+    m_frame_submitted = false;
 }
 
 ICommandBuffer& VkDeviceImpl::frameCommandBuffer() {

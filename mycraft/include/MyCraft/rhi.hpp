@@ -1079,10 +1079,13 @@ public:
      * 必须在 endFrame() 之前调用。返回的行序是 OpenGL 的原生顺序（**从下往上**），
      * 写图片前通常要把行倒过来；两个后端都返回同一套行序，调用方不用分情况。
      *
+     * Vulkan 后端为了同步读回，会在这里把本帧提前提交。调用之后不应再往本帧录制
+     * 新命令——直接接着调 endFrame() 即可（它会只用这一帧的提交做 present）。
+     *
      * \param out 输出缓冲，会被 resize 成 width * height * 4（RGBA8）。
      * \param width 输出宽度（物理像素）。
      * \param height 输出高度（物理像素）。
-     * \returns 是否成功；该后端未实现时返回 false 并打 warn。
+     * \returns 是否成功；失败时打 warn。
      *
      * \threadsafety 录制线程。
      * \since This function is available since MyCraft 0.5.0.

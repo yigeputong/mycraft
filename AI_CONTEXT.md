@@ -18,7 +18,7 @@
 - 绑定：set0 uniform、set1 采样器、set2 SSBO，`globalBinding = set*16 + binding`；push constant 走 UBO binding 2（GL）。
 - 后端用静态注册表分发（`detail::registerBackend`），`mce-rhi` 以 `WHOLE_ARCHIVE` 聚合。
 - 数学用 **glm**（`GLM_FORCE_DEPTH_ZERO_TO_ONE` 由 `mce-core` PUBLIC 定义），引擎只保留 `mc::makePerspective`。
-- `IDevice::captureFrame()`（GL 已实现、VK 未）与 `--screenshot` 是调试画面的主要手段。
+- `IDevice::captureFrame()`（GL/VK 都已实现；VK 为了同步读回会把当前帧提前提交，调用后只该接着调 `endFrame()`）与 `--screenshot` 是调试画面的主要手段。
 
 ## 游戏（R7 绞杀式移植，进度）
 
@@ -35,7 +35,7 @@
 1. ~~视距与流式半径未解耦~~（已解耦：`--view`/`--radius` 分开，设置滑块实时生效；渲染仍是整圈全精度提交，视锥与距离靠 `ViewCull`）。
 2. ~~玩家存档（坐标/朝向/背包）未做~~（已做：`saves/<id>/player.json`，菜单进世界读档、返回菜单/退出写回；背包目前只序列化 `type+count`，因为游戏还没有物品玩法，读档时用 `RefreshItemStackComponents` 重灌组件表）。
 3. ~~水面是静态第 0 帧，未做动画~~（已做：仍取 `water_still.png` 的第 0 帧，动画靠 `water.frag` 里的 UV 扰动/漂移/高光，不换帧；时间经 push constant 传入，`--time` 可复现同一相位）。
-4. Vulkan 的 `captureFrame` 未实现。
+4. ~~Vulkan 的 `captureFrame` 未实现~~（已做：交换链加 `TRANSFER_SRC_BIT`，抓取时 PRESENT→TRANSFER_SRC→拷贝到 CPU 可见缓冲→转回 PRESENT，提交后用围栏等 GPU 落盘；`endFrame()` 通过 `m_frame_submitted` 跳过重复提交，只做 present。交换链通常是 BGRA，读回时换序成 RGBA 并把行序翻转成 GL 的"从下往上"，两个后端的 PNG 截图现在一致）。
 5. ~~光照用简化模型（无 section 分块、无增量增删）~~（已做：增量加/减 BFS，`setBlock` 只动受影响的光网；存储仍是区块整列数组、不是 MC 的 section 稀疏表，留到需要省内存时再拆；`--verify-light` 可把当前光照与"从方块数据全量重做"逐格对比，`--light-stress N` 随机挖放 N 次（每次还原）专压加/减两个方向，配合 `--verify-light` 逐次校验）。
 
 ## 规矩
