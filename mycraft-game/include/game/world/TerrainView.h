@@ -114,6 +114,11 @@ private:
         mc::BufferRef sprite_index_buffer{};
         std::uint32_t sprite_index_count = 0;
         std::uint32_t sprite_vertex_count = 0;
+        // 液体再一套：半透明、不剔除，而且水面比方块顶面低一点。
+        mc::BufferRef water_vertex_buffer{};
+        mc::BufferRef water_index_buffer{};
+        std::uint32_t water_index_count = 0;
+        std::uint32_t water_vertex_count = 0;
         glm::vec3 bounds_min{0.0F};
         glm::vec3 bounds_max{0.0F};
     };
@@ -122,6 +127,7 @@ private:
     mc::TextureRef m_atlas{};
     mc::PipelineRef m_pipeline{};
     mc::PipelineRef m_sprite_pipeline{};
+    mc::PipelineRef m_water_pipeline{};
     mc::ShaderRef m_vertex_shader{};
     mc::ShaderRef m_fragment_shader{};
     mc::TextureRef m_depth{};

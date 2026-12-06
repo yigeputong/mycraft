@@ -103,8 +103,73 @@ void appendSprite(ChunkMesh& mesh, int world_x, int world_y, int world_z, int la
     }
 }
 
-}  // namespace
+/**
+ * 追加一个液体方块的可见面。
+ *
+ * 两条与普通方块不同的规则：
+ *
+ * - 水面比整格低一点（0.875），看起来才像液体而不是一块玻璃；侧面上边缘跟着下沉。
+ * - 水与水之间不画内部面，否则水下会看到一层层横着的面。
+ */
+void appendLiquid(ChunkMesh& mesh, const mc::GameData& data, const LayerTable& layers, const BlockAt& at,
+                  int world_x, int world_y, int world_z, const mc::BlockRender& render) {
+    constexpr float kSurfaceOffset = 0.875F;
 
+    std::array<bool, 6> visible{};
+    for (int face = 0; face < 6; ++face) {
+        const mc::BlockId neighbour =
+            at(world_x + kFaceNormals[face][0], world_y + kFaceNormals[face][1], world_z + kFaceNormals[face][2]);
+        if (neighbour == mc::AIR_ID) {
+            visible[face] = true;
+            continue;
+        }
+        const mc::BlockRender& neighbour_render = data.Get(neighbour).render;
+        visible[face] = neighbour_render.isLiquid ? false : !neighbour_render.isOpaque;
+    }
+
+    for (int face = 0; face < 6; ++face) {
+        if (!visible[face]) {
+            continue;
+        }
+
+        const std::string& tile = faceTile(render, face);
+        int layer = tile.empty() ? 0 : layers.layer(tile);
+        if (layer < 0) {
+            layer = 0;
+        }
+
+        const auto base_vertex = static_cast<std::uint32_t>(mesh.water_vertices.size());
+        const glm::vec3 normal(static_cast<float>(kFaceNormals[face][0]), static_cast<float>(kFaceNormals[face][1]),
+                               static_cast<float>(kFaceNormals[face][2]));
+
+        for (int corner = 0; corner < 4; ++corner) {
+            const float offset_x = kFaceOffsets[face][corner][0];
+            const float offset_y = kFaceOffsets[face][corner][1];
+            const float offset_z = kFaceOffsets[face][corner][2];
+
+            TerrainVertex vertex;
+            vertex.position = glm::vec3(static_cast<float>(world_x) + offset_x + 0.5F,
+                                        static_cast<float>(world_y) + offset_y + 0.5F,
+                                        static_cast<float>(world_z) + offset_z + 0.5F);
+            // 顶面以及侧面靠上的两个角压到 0.875，水面才不会和方块顶齐平。
+            if (offset_y > 0.0F) {
+                vertex.position.y = static_cast<float>(world_y) + kSurfaceOffset;
+            }
+            vertex.normal = normal;
+            vertex.uv = glm::vec2(kFaceUVs[corner][0], 1.0F - kFaceUVs[corner][1]);
+            vertex.layer = static_cast<float>(layer);
+            vertex.ao = 1.0F;
+            vertex.light = glm::vec4(1.0F, 0.0F, 0.0F, 0.0F);
+            mesh.water_vertices.push_back(vertex);
+        }
+
+        mesh.water_indices.insert(mesh.water_indices.end(),
+                                  {base_vertex + 0U, base_vertex + 1U, base_vertex + 2U, base_vertex + 2U,
+                                   base_vertex + 3U, base_vertex + 0U});
+    }
+}
+
+}  // namespace
 LayerTable::LayerTable(const mc::GameData& data) {
     // 图集与层号必须同序：两边都按名字排序，名字是唯一键。
     const std::unordered_map<std::string, std::string> tints = data.CollectTileTints();
@@ -156,6 +221,12 @@ ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const Lay
                         sprite_layer = 0;
                     }
                     appendSprite(mesh, world_x, ly, world_z, sprite_layer);
+                    continue;
+                }
+
+                // 液体单独走一套几何：顶面下沉一格内高度，且水与水之间不画内部面。
+                if (def.render.isLiquid) {
+                    appendLiquid(mesh, data, layers, at, world_x, ly, world_z, def.render);
                     continue;
                 }
 

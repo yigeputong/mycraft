@@ -97,6 +97,7 @@ else()
             SOURCES
                 shaders/terrain.vert.hlsl
                 shaders/terrain.frag.hlsl
+    shaders/water.frag.hlsl
             OUTPUT_DIR ${MYCRAFT_NEXT_SHADER_DIR}
         )
         add_custom_command(TARGET mycraft-next POST_BUILD

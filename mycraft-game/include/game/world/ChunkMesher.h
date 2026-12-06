@@ -77,6 +77,8 @@ struct ChunkMesh {
     std::vector<std::uint32_t> indices;         /**< 立方体面的 32 位索引。 */
     std::vector<TerrainVertex> sprite_vertices; /**< 十字精灵的顶点。 */
     std::vector<std::uint32_t> sprite_indices;  /**< 十字精灵的 32 位索引。 */
+    std::vector<TerrainVertex> water_vertices;  /**< 液体表面的顶点。 */
+    std::vector<std::uint32_t> water_indices;   /**< 液体表面的 32 位索引。 */
     glm::vec3 bounds_min{0.0F};                 /**< 世界空间包围盒下界。 */
     glm::vec3 bounds_max{0.0F};                 /**< 世界空间包围盒上界。 */
 };

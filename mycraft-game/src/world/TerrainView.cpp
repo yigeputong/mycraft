@@ -185,6 +185,26 @@ bool TerrainView::initialize(mc::IDevice& device, const mc::GameData& data) {
         return false;
     }
 
+    // 水面：不剔除（从水下往上看也要有），开混合，深度照写（水面之间互相遮挡）。
+    mc::ShaderRef water_fragment = mc::loadShader(device, backend, "water", mc::ShaderStage::Fragment);
+    if (!water_fragment.valid()) {
+        log.error("水面片元着色器加载失败");
+        return false;
+    }
+    mc::GraphicsPipelineState water_state = pipeline_desc.state;
+    water_state.blend.enabled = true;
+    water_state.blend.src_color = mc::BlendFactor::SrcAlpha;
+    water_state.blend.dst_color = mc::BlendFactor::OneMinusSrcAlpha;
+    mc::PipelineDesc water_desc = pipeline_desc;
+    water_desc.fragment_shader = water_fragment.handle();
+    water_desc.state = water_state;
+    water_desc.debug_name = "terrain-water";
+    m_water_pipeline = device.createPipeline(water_desc);
+    if (!m_water_pipeline.valid()) {
+        log.error("水面管线创建失败");
+        return false;
+    }
+
     m_ready = true;
     log.info("地形渲染就绪：图集 {} 层", m_layers->names().size());
     return true;
@@ -278,6 +298,31 @@ void TerrainView::sync(mc::IDevice& device, const TerrainWorld& world) {
             m_vertex_total += mesh.sprite_vertices.size();
         }
 
+        // 水面同理：只有块里有液体才建。
+        if (!mesh.water_vertices.empty() && !mesh.water_indices.empty()) {
+            const std::vector<std::byte> water_vertex_bytes = toVertexBytes(mesh.water_vertices);
+            gpu.water_vertex_buffer = device.createBuffer(mc::BufferDesc{
+                .size = static_cast<std::uint64_t>(water_vertex_bytes.size()),
+                .usage = mc::BufferUsage::Vertex,
+                .debug_name = "terrain-water-vertices",
+            });
+            const std::vector<std::byte> water_index_bytes = toIndexBytes(mesh.water_indices);
+            gpu.water_index_buffer = device.createBuffer(mc::BufferDesc{
+                .size = static_cast<std::uint64_t>(water_index_bytes.size()),
+                .usage = mc::BufferUsage::Index,
+                .debug_name = "terrain-water-indices",
+            });
+            if (!gpu.water_vertex_buffer.valid() || !gpu.water_index_buffer.valid()) {
+                log.error("区块水面缓冲创建失败");
+                return;
+            }
+            device.updateBuffer(gpu.water_vertex_buffer.handle(), 0, water_vertex_bytes);
+            device.updateBuffer(gpu.water_index_buffer.handle(), 0, water_index_bytes);
+            gpu.water_index_count = static_cast<std::uint32_t>(mesh.water_indices.size());
+            gpu.water_vertex_count = static_cast<std::uint32_t>(mesh.water_vertices.size());
+            m_vertex_total += mesh.water_vertices.size();
+        }
+
         m_chunks.emplace(key, std::move(gpu));
     }
 }
@@ -363,12 +408,36 @@ void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_project
             sprite.bounds_max[2] = chunk.bounds_max.z;
         }
     }
+
+    for (const auto& [key, chunk] : m_chunks) {
+        static_cast<void>(key);
+        if (chunk.water_index_count != 0 && m_water_pipeline.valid()) {
+            mc::RenderPacket& water = pass.append();
+            water.pipeline = m_water_pipeline.handle();
+            water.vertex_buffer = chunk.water_vertex_buffer.handle();
+            water.index_buffer = chunk.water_index_buffer.handle();
+            water.index_count = chunk.water_index_count;
+            water.wide_indices = true;
+            water.texture_count = 1;
+            water.textures[0] = m_atlas.handle();
+            water.push_size = static_cast<std::uint32_t>(sizeof(glm::mat4));
+            std::memcpy(water.push_constants, &view_projection, sizeof(glm::mat4));
+            water.has_bounds = true;
+            water.bounds_min[0] = chunk.bounds_min.x;
+            water.bounds_min[1] = chunk.bounds_min.y;
+            water.bounds_min[2] = chunk.bounds_min.z;
+            water.bounds_max[0] = chunk.bounds_max.x;
+            water.bounds_max[1] = chunk.bounds_max.y;
+            water.bounds_max[2] = chunk.bounds_max.z;
+        }
+    }
 }
 
 void TerrainView::shutdown() {
     m_chunks.clear();
     m_pipeline.reset();
     m_sprite_pipeline.reset();
+    m_water_pipeline.reset();
     m_vertex_shader.reset();
     m_fragment_shader.reset();
     m_depth.reset();
