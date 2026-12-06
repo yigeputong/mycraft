@@ -282,6 +282,10 @@ struct Options {
     bool dig_pool = false;
     // 调试：挖一口 1x40x1 的竖井，用来观察天光随深度衰减。
     bool dig_shaft = false;
+    // 调试：直接指定初始朝向（度），省得为了调机位写死帧号。
+    float look_yaw_deg = 0.0F;
+    float look_pitch_deg = 0.0F;
+    bool has_look = false;
     // 世界种子。同一个种子下，新旧两个客户端生成的地形完全一致——它们编译的是
     // 同一份 `game::server::TerrainGenerator`。
     std::uint32_t seed = 114514U;
@@ -313,6 +317,10 @@ struct Options {
             options.no_depth = true;
         } else if (arg == "--radius" && (i + 1) < argc) {
             options.terrain_radius = std::stoi(argv[++i]);
+        } else if (arg == "--look" && (i + 2) < argc) {
+            options.look_yaw_deg = std::stof(argv[++i]);
+            options.look_pitch_deg = std::stof(argv[++i]);
+            options.has_look = true;
         } else if (arg == "--shaft") {
             options.dig_shaft = true;
         } else if (arg == "--pool") {
@@ -473,6 +481,10 @@ int App::run() const {
             player.position = glm::vec3(static_cast<float>(spawn_x) + 0.5F,
                                         static_cast<float>(terrain_world.surfaceY(spawn_x, spawn_z) + 1),
                                         static_cast<float>(spawn_z) + 0.5F);
+            if (m_options.has_look) {
+                player.yaw = glm::radians(m_options.look_yaw_deg);
+                player.pitch = glm::radians(m_options.look_pitch_deg);
+            }
             if (m_options.dig_shaft) {
                 // 从地面往下挖 40 格：够深，天光从 15 一路衰减到 5 以下，肉眼能看出
                 // 明暗梯度；井口那一圈仍然是亮的，可以对照。
