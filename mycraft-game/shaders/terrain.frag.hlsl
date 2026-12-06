@@ -39,6 +39,9 @@ float4 main(PSInput input) : SV_Target {
     // 天光：0 是洞里，1 是头顶直通天顶。留 0.15 的下限，否则洞里只剩剪影。
     const float sky = max(saturate(input.sky), 0.15F);
     const float block = saturate(input.block);
-    const float3 rgb = albedo.rgb * shade * occlusion * max(sky, block);
+    // 方块光带暖色：火把照出来的是橙色，不是更亮的石头。
+    const float3 block_tint = float3(1.0F, 0.72F, 0.45F);
+    const float3 lit = max(float3(sky, sky, sky), block_tint * block);
+    const float3 rgb = albedo.rgb * shade * occlusion * lit;
     return float4(rgb, 1.0F);
 }
