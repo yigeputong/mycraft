@@ -274,6 +274,10 @@ struct Options {
     int terrain_radius = 4;
     // 调试：不挂深度目标，用来区分"深度坏了"还是"几何坏了"。
     bool no_depth = false;
+    // 调试：把玩家传送到指定世界坐标（找水域、验地形层次时用）。
+    std::optional<glm::vec3> spawn_at;
+    // 调试：扫一片范围找到第一个水方块，把玩家送到它上面一格。
+    bool find_water = false;
     std::string assets_root = "assets";
     // 调试：渲染到第 screenshot_frame 帧时把窗口内容存成 PNG 然后退出。
     std::string screenshot;
@@ -302,6 +306,11 @@ struct Options {
             options.no_depth = true;
         } else if (arg == "--radius" && (i + 1) < argc) {
             options.terrain_radius = std::stoi(argv[++i]);
+        } else if (arg == "--find-water") {
+            options.find_water = true;
+        } else if (arg == "--tp" && (i + 3) < argc) {
+            // --tp x y z
+            options.spawn_at = glm::vec3(std::stof(argv[++i]), std::stof(argv[++i]), std::stof(argv[++i]));
         } else if (arg == "--spin" && (i + 1) < argc) {
             options.spin_degrees = std::stof(argv[++i]);
         } else if (arg == "--assets" && (i + 1) < argc) {
@@ -451,6 +460,37 @@ int App::run() const {
             player.position = glm::vec3(static_cast<float>(spawn_x) + 0.5F,
                                         static_cast<float>(terrain_world.surfaceY(spawn_x, spawn_z) + 1),
                                         static_cast<float>(spawn_z) + 0.5F);
+            if (m_options.find_water) {
+                // 扫 ±96 格找第一个水方块。水面是 y 的一个薄层，先找列再抬头看，
+                // 比逐格问快得多。
+                const mc::BlockId water_id = data.Get("mycraft:water").id;
+                bool found = false;
+                for (int wz = -96; wz <= 96 && !found; ++wz) {
+                    for (int wx = -96; wx <= 96 && !found; ++wx) {
+                        for (int wy = 30; wy <= 90; ++wy) {
+                            if (terrain_world.blockAt(wx, wy, wz) != water_id) {
+                                continue;
+                            }
+                            player.position = glm::vec3(static_cast<float>(wx) + 0.5F,
+                                                        static_cast<float>(wy) + 3.0F,
+                                                        static_cast<float>(wz) + 0.5F);
+                            player.velocity = glm::vec3(0.0F);
+                            g_log.info("找水：({}, {}, {})", wx, wy, wz);
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+                if (!found) {
+                    g_log.warn("找水：±96 格内没有水");
+                }
+            }
+            if (m_options.spawn_at.has_value()) {
+                player.position = *m_options.spawn_at;
+                player.velocity = glm::vec3(0.0F);
+                g_log.info("传送：({:.1f}, {:.1f}, {:.1f})", player.position.x, player.position.y,
+                           player.position.z);
+            }
             g_log.info("terrain  : 出生点 ({:.1f}, {:.1f}, {:.1f})，区块 {} 个", player.position.x,
                        player.position.y, player.position.z, terrain_world.chunks().size());
         }
