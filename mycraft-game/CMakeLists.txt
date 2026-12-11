@@ -106,6 +106,14 @@ else()
                 $<TARGET_FILE_DIR:mycraft-next>/assets/shaders
             COMMENT "Copying next-client shaders next to mycraft-next"
         )
+        # 语言表/方块数据/贴图也必须跟着走：只编 mycraft-next 时（copy_assets 挂在
+        # 旧 mycraft 目标上）玩家会看到原始 key 与缺失的方块定义。
+        add_custom_command(TARGET mycraft-next POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                ${CMAKE_CURRENT_SOURCE_DIR}/assets
+                $<TARGET_FILE_DIR:mycraft-next>/assets
+            COMMENT "Copying game assets next to mycraft-next"
+        )
         set_property(TARGET mycraft-next APPEND PROPERTY LINK_DEPENDS ${mycraft-next_SHADER_OUTPUTS})
     endif()
 

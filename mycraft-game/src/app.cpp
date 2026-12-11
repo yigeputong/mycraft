@@ -545,6 +545,8 @@ struct Options {
     // 调试：以暂停/开背包的状态启动，用来在 headless 下截图验证两个面板（无键可按）。
     bool start_paused = false;
     bool start_inventory = false;
+    // 打印开关说明后直接退出，不建窗口。
+    bool help = false;
 };
 
 [[nodiscard]] Options parseOptions(int argc, char* argv[]) {
@@ -609,9 +611,52 @@ struct Options {
             options.screenshot = argv[++i];
         } else if (arg == "--screenshot-frame" && (i + 1) < argc) {
             options.screenshot_frame = static_cast<std::uint32_t>(std::stoul(argv[++i]));
+        } else if (arg == "--help" || arg == "-h") {
+            options.help = true;
+        } else if (!arg.empty() && arg.front() == '-') {
+            // 旧行为是静默忽略：参数拼错时命令看起来"没生效"，很难查。
+            g_log.warn("未知参数：{}（--help 查看全部）", arg);
         }
     }
     return options;
+}
+
+// 把开关一次列全：--time/--light-stress 这类冷门项写在代码里没人找得到。
+void printUsage() {
+    std::printf(
+        "Mycraft next 客户端\n"
+        "\n"
+        "用法：mycraft-next.exe [选项]\n"
+        "\n"
+        "窗口与录制：\n"
+        "  --play                 跳过菜单直接进入游戏\n"
+        "  --headless             隐藏窗口；配合 --screenshot 自动退出\n"
+        "  --vulkan               使用 Vulkan 后端\n"
+        "  --screenshot <path>    把画面存成 PNG（默认第 3 帧）\n"
+        "  --screenshot-frame N   指定截图帧号\n"
+        "  --log-frames           每 30 帧打一次心率日志\n"
+        "\n"
+        "世界与玩家：\n"
+        "  --seed N               世界种子（默认 114514）\n"
+        "  --world <id>           打开 saves/<id> 存档并读 player.json\n"
+        "  --tp x y z             直接传送到世界坐标\n"
+        "  --look yaw pitch       指定初始朝向（度）\n"
+        "  --assets <dir>         资产目录（默认可执行文件旁的 assets）\n"
+        "\n"
+        "调试（会改世界或画面，只用于复现问题）：\n"
+        "  --dig / --place        headless 下挖/放一格\n"
+        "  --shaft / --pool       挖竖井 / 在出生点旁挖水池\n"
+        "  --radius N             可见与流式半径都设成 N（旧语义）\n"
+        "  --view N               只设可见半径（上限 8，流式上限 10）\n"
+        "  --spin DEG             每帧额外转多少度\n"
+        "  --time S               水面动画起始相位\n"
+        "  --no-depth             不挂深度目标\n"
+        "  --verify-light         挖方块/退出时把增量光照与全量重算对比\n"
+        "  --light-stress N       随机挖放 N 次压测光照加/减两个方向\n"
+        "  --paused               以暂停菜单打开的状态启动\n"
+        "  --inventory            以背包打开的状态启动\n"
+        "  --find-water           传送到附近的水面上方\n"
+        "  -h, --help             显示这份说明\n");
 }
 
 /** 某一帧实际生效的两个半径（单位都是区块）。 */
@@ -1645,6 +1690,10 @@ int main(int argc, char* argv[]) {
     mc::addSink(std::make_shared<mc::ConsoleSink>(true));
 
     const Options options = parseOptions(argc, argv);
+    if (options.help) {
+        printUsage();
+        return 0;
+    }
     const App app{options};
     return app.run();
 }

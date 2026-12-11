@@ -8,9 +8,9 @@
 ## 1. 快速开始
 
 ```powershell
-# 完整构建（引擎 + 游戏 + 两个后端）
+# 完整构建（引擎 + 新客户端 + 两个后端）
 cmake --preset windows-clang
-cmake --build build\clang --config RelWithDebInfo --target mycraft
+cmake --build build\clang --config RelWithDebInfo --target mycraft-next
 
 # 只构建引擎内核（不需要 Vulkan SDK / GPU）
 cmake --preset windows-clang-headless
@@ -34,6 +34,25 @@ cd build\clang\RelWithDebInfo
 `pixels : ok (绘制 N / 底色 M)`（清屏色与间接绘制的几何各需占 5% 以上可视面积）。
 **注意：用例全绿只证明"没崩、管线建成了"，不能证明画面是对的**——
 方向反了、纹理采到黑，用例照样 ok。涉及坐标系的改动必须人眼确认。
+
+### `mycraft-next` 的调试开关
+
+`mycraft-next.exe --help` 会打印完整清单（以它为准）。按用途分：
+
+| 用途 | 开关 |
+|---|---|
+| 启动方式 | `--play`（跳过菜单）、`--headless`（隐藏窗口）、`--vulkan`、`--world <id>`（读 `saves/<id>` 存档与玩家） |
+| 截图/日志 | `--screenshot <path>`、`--screenshot-frame N`、`--log-frames` |
+| 定位 | `--tp x y z`、`--look yaw pitch`、`--find-water`、`--seed N`、`--assets <dir>` |
+| 世界改动 | `--dig`、`--place`、`--shaft`、`--pool` |
+| 半径/光照 | `--radius N`（旧语义：可见=流式）、`--view N`（只覆盖可见）、`--verify-light`、`--light-stress N` |
+| 画面/UI | `--spin DEG`、`--time S`（水面相位）、`--no-depth`、`--paused`、`--inventory` |
+
+`--paused`/`--inventory` 存在的原因：headless 下按不了键，而暂停菜单与背包只能靠按键打开——
+没有它们就无法在 CI 或截图流程里验证这两个面板。
+
+未知参数现在会打 `WARN 未知参数：...`（以前静默忽略，拼错参数很难发现）。
+
 
 ## 单元测试（CTest）
 
@@ -416,6 +435,6 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
 ## 11. 还要做的事
 
 - `mce-net` 只有传输层，协议（握手、版本、断线）留在游戏侧。
-- 游戏仍跑在旧引擎上，R7 迁移未开始。
+- 旧引擎（`mc-client`/`game-server`）与新客户端 `mycraft-next` 目前并存；新客户端已覆盖地形/光照/存档/背包/暂停菜单，待补齐实体/掉落物/联机等之后再删旧引擎（见 `AI_CONTEXT.md` 第 6 条）。
 - 没有 `install()` / `export()`，所以现在还不能被外部项目 `find_package`。
 - 没有应用循环门面（`app.hpp`）——按约定，骨架照第 3 节自己写。
