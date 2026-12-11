@@ -214,11 +214,12 @@ bool ImGuiRenderer::syncTextures() {
             desc.array_layers = 1;
             desc.format = TextureFormat::RGBA8_UNorm;
             desc.usage = TextureUsage::Sampled;
-            desc.sampler.mag_filter = Filter::Linear;
-            desc.sampler.min_filter = Filter::Linear;
+            // 像素风：字形与物品图标都按最近邻采样，Linear 会把 16px 的图标糊成一片。
+            desc.sampler.mag_filter = Filter::Nearest;
+            desc.sampler.min_filter = Filter::Nearest;
             desc.sampler.wrap_u = WrapMode::ClampToEdge;
             desc.sampler.wrap_v = WrapMode::ClampToEdge;
-            desc.debug_name = "imgui-font";
+            desc.debug_name = "imgui-texture";
             slot->texture = m_device->createTexture(desc);
             slot->key = texture;
             slot->width = width;
