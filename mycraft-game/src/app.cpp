@@ -11,35 +11,31 @@
 //   - UI（game::ui::draw：主菜单、世界选择、设置页）
 // 还不包含：地形渲染、实体、手部、背包的实际逻辑。菜单里的"进入世界"会给出说明。
 
-#include <SDL3_image/SDL_image.h>
-
+#include <MyCraft/core.hpp>
+#include <MyCraft/data.hpp>
+#include <MyCraft/imgui.hpp>
+#include <MyCraft/imgui_renderer.hpp>
 #include <MyCraft/main.hpp>
-
+#include <MyCraft/platform.hpp>
+#include <MyCraft/rhi.hpp>
+#include <MyCraft/scene.hpp>
+#include <MyCraft/window.hpp>
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_video.h>
+#include <SDL3_image/SDL_image.h>
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
-#include <optional>
-#include <string>
-#include <string_view>
-#include <vector>
-
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
 #include <nlohmann/json.hpp>
-#include <SDL3/SDL_filesystem.h>
-#include <SDL3/SDL_video.h>
-
-#include <MyCraft/core.hpp>
-#include <MyCraft/data.hpp>
-#include <MyCraft/imgui.hpp>
-#include <MyCraft/imgui_renderer.hpp>
-#include <MyCraft/platform.hpp>
-#include <MyCraft/rhi.hpp>
-#include <MyCraft/scene.hpp>
-#include <MyCraft/window.hpp>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "game/player/Player.h"
 #include "game/server/WorldGenerator.h"
@@ -47,6 +43,7 @@
 #include "game/world/Raycast.h"
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
+
 
 namespace {
 
@@ -66,7 +63,7 @@ struct Settings {
     float fov = 75.0F;
     bool vsync = false;
     bool fullscreen = false;
-    int api = 0;  // 0 = default, 1 = OpenGL, 2 = Vulkan
+    int api = 0;           // 0 = default, 1 = OpenGL, 2 = Vulkan
     std::string language;  // 空表示用数据层挑的默认语言
 };
 
@@ -98,8 +95,7 @@ constexpr int kMaxViewDistance = kMaxStreamRadius - kStreamMargin;
 
 // 资产根：允许相对（相对 exe 目录）或绝对。
 [[nodiscard]] std::string resolveAssetsRoot(std::string_view configured) {
-    return isAbsolutePath(configured) ? std::string(configured)
-                                      : mc::pathJoin(mc::executableDirectory(), configured);
+    return isAbsolutePath(configured) ? std::string(configured) : mc::pathJoin(mc::executableDirectory(), configured);
 }
 
 [[nodiscard]] Settings loadSettings() {
@@ -313,8 +309,7 @@ void touchWorld(std::string_view directory) {
     try {
         auto json = nlohmann::json::parse(*text);
         json["lastPlayed"] = static_cast<std::int64_t>(std::time(nullptr));
-        if (mc::Status status = mc::writeFileAtomic(mc::pathJoin(directory, "level.json"), json.dump(2));
-            !status) {
+        if (mc::Status status = mc::writeFileAtomic(mc::pathJoin(directory, "level.json"), json.dump(2)); !status) {
             g_log.warn("level.json write failed: {}", status.error().message);
         }
     } catch (const std::exception& e) {
@@ -342,15 +337,14 @@ struct SavedPlayer {
         SavedPlayer saved;
         if (const auto position = json.find("position");
             position != json.end() && position->is_array() && position->size() == 3) {
-            saved.player.position = glm::vec3((*position)[0].get<float>(), (*position)[1].get<float>(),
-                                              (*position)[2].get<float>());
+            saved.player.position =
+                glm::vec3((*position)[0].get<float>(), (*position)[1].get<float>(), (*position)[2].get<float>());
         }
         saved.player.yaw = json.value("yaw", saved.player.yaw);
         saved.player.pitch = json.value("pitch", saved.player.pitch);
         saved.player.flying = json.value("flying", saved.player.flying);
         saved.hotbar = static_cast<std::uint8_t>(json.value("hotbar", 0));
-        if (const auto inventory = json.find("inventory");
-            inventory != json.end() && inventory->is_array()) {
+        if (const auto inventory = json.find("inventory"); inventory != json.end() && inventory->is_array()) {
             const std::size_t slots = std::min(inventory->size(), saved.inventory.size());
             for (std::size_t i = 0; i < slots; ++i) {
                 const auto& slot = (*inventory)[i];
@@ -371,8 +365,7 @@ struct SavedPlayer {
     }
 }
 
-void savePlayer(std::string_view directory, const game::player::State& player,
-                const game::ui::State& ui_state) {
+void savePlayer(std::string_view directory, const game::player::State& player, const game::ui::State& ui_state) {
     nlohmann::json json;
     json["version"] = kPlayerSaveVersion;
     json["position"] = nlohmann::json::array({player.position.x, player.position.y, player.position.z});
@@ -393,8 +386,7 @@ void savePlayer(std::string_view directory, const game::player::State& player,
     }
     json["inventory"] = std::move(inventory);
 
-    if (mc::Status status = mc::writeFileAtomic(mc::pathJoin(directory, "player.json"), json.dump(2));
-        !status) {
+    if (mc::Status status = mc::writeFileAtomic(mc::pathJoin(directory, "player.json"), json.dump(2)); !status) {
         g_log.error("player save failed: {}", status.error().message);
     }
 }
@@ -549,8 +541,7 @@ struct Radii {
  * \param height 高。
  * \returns 是否写成功。
  */
-bool savePng(const std::string& path, const std::vector<std::byte>& rgba, std::uint32_t width,
-             std::uint32_t height) {
+bool savePng(const std::string& path, const std::vector<std::byte>& rgba, std::uint32_t width, std::uint32_t height) {
     SDL_Surface* surface =
         SDL_CreateSurface(static_cast<int>(width), static_cast<int>(height), SDL_PIXELFORMAT_ABGR8888);
     if (surface == nullptr) {
@@ -615,8 +606,8 @@ int App::run() const {
             .high_pixel_density = true,
             // headless 只为渲染/截图跑帧循环，不该往用户桌面上弹一个一闪而过的窗口。
             .hidden = m_options.headless,
-            .graphics_api = m_options.use_vulkan ? mc::WindowDesc::GraphicsApi::Auto
-                                                 : mc::WindowDesc::GraphicsApi::OpenGL,
+            .graphics_api =
+                m_options.use_vulkan ? mc::WindowDesc::GraphicsApi::Auto : mc::WindowDesc::GraphicsApi::OpenGL,
         }};
         if (!window.valid()) {
             g_log.error("window creation failed");
@@ -688,9 +679,9 @@ int App::run() const {
 
         game::player::State player;
         // 挖/放用的方块调色板与能及距离。数字键 1..9 选择要放的方块。
-        const std::array<const char*, 9> kPaletteNames{"mycraft:stone",    "mycraft:dirt",  "mycraft:grass_block",
-                                                       "mycraft:sand",     "mycraft:oak_log", "mycraft:oak_planks",
-                                                       "mycraft:oak_leaves", "mycraft:glass", "mycraft:snow"};
+        const std::array<const char*, 9> kPaletteNames{"mycraft:stone",      "mycraft:dirt",    "mycraft:grass_block",
+                                                       "mycraft:sand",       "mycraft:oak_log", "mycraft:oak_planks",
+                                                       "mycraft:oak_leaves", "mycraft:glass",   "mycraft:snow"};
         std::vector<mc::BlockId> palette;
         palette.reserve(kPaletteNames.size());
         for (const char* name : kPaletteNames) {
@@ -740,10 +731,10 @@ int App::run() const {
                                             static_cast<float>(spawn_z) + 0.5F);
             }
 
-            const int chunk_x = game::world::worldToChunk(static_cast<int>(std::floor(player.position.x)),
-                                                          game::CHUNK_SIZE_X);
-            const int chunk_z = game::world::worldToChunk(static_cast<int>(std::floor(player.position.z)),
-                                                          game::CHUNK_SIZE_Z);
+            const int chunk_x =
+                game::world::worldToChunk(static_cast<int>(std::floor(player.position.x)), game::CHUNK_SIZE_X);
+            const int chunk_z =
+                game::world::worldToChunk(static_cast<int>(std::floor(player.position.z)), game::CHUNK_SIZE_Z);
             terrain_world.ensureAround(chunk_x, chunk_z, radii.stream);
             terrain.sync(*device, terrain_world);
 
@@ -845,8 +836,7 @@ int App::run() const {
                         if (terrain_world.blockAt(wx, wy, wz) != water_id) {
                             continue;
                         }
-                        player.position = glm::vec3(static_cast<float>(wx) + 0.5F,
-                                                    static_cast<float>(wy) + 3.0F,
+                        player.position = glm::vec3(static_cast<float>(wx) + 0.5F, static_cast<float>(wy) + 3.0F,
                                                     static_cast<float>(wz) + 0.5F);
                         player.velocity = glm::vec3(0.0F);
                         g_log.info("找水：({}, {}, {})", wx, wy, wz);
@@ -862,8 +852,7 @@ int App::run() const {
         if (m_options.spawn_at.has_value()) {
             player.position = *m_options.spawn_at;
             player.velocity = glm::vec3(0.0F);
-            g_log.info("传送：({:.1f}, {:.1f}, {:.1f})", player.position.x, player.position.y,
-                       player.position.z);
+            g_log.info("传送：({:.1f}, {:.1f}, {:.1f})", player.position.x, player.position.y, player.position.z);
         }
         // 调试：随机挖一格再填回去（或反过来），专压增量光照的加/减两个方向。
         // 每次编辑最后都把方块还原，所以世界看起来和没跑过一样，-verify-light 才算得准。
@@ -899,14 +888,13 @@ int App::run() const {
                     if (count == 0) {
                         return false;
                     }
-                    g_log.warn("stress  : 第 {} 次 {}：({}, {}, {}) 原 {} → {} 出现 {} 格不一致", i + 1,
-                               stage, world_x, world_y, world_z, original, fill, count);
+                    g_log.warn("stress  : 第 {} 次 {}：({}, {}, {}) 原 {} → {} 出现 {} 格不一致", i + 1, stage, world_x,
+                               world_y, world_z, original, fill, count);
                     g_log.warn("stress  :   光照增量 {}", terrain_world.lastLightChange());
                     for (const game::world::TerrainWorld::LightMismatch& mismatch : mismatches) {
                         g_log.warn("stress  :   ({}, {}, {}) 增量天光 {} 参考 {} 增量方块光 {} 参考 {} 方块 {}",
-                                   mismatch.x, mismatch.y, mismatch.z, mismatch.snapshot_sky,
-                                   mismatch.reference_sky, mismatch.snapshot_block,
-                                   mismatch.reference_block,
+                                   mismatch.x, mismatch.y, mismatch.z, mismatch.snapshot_sky, mismatch.reference_sky,
+                                   mismatch.snapshot_block, mismatch.reference_block,
                                    terrain_world.blockAt(mismatch.x, mismatch.y, mismatch.z));
                     }
                     return true;
@@ -948,8 +936,8 @@ int App::run() const {
                 }
             }
         }
-        g_log.info("terrain  : 出生点 ({:.1f}, {:.1f}, {:.1f})，区块 {} 个", player.position.x,
-                   player.position.y, player.position.z, terrain_world.chunks().size());
+        g_log.info("terrain  : 出生点 ({:.1f}, {:.1f}, {:.1f})，区块 {} 个", player.position.x, player.position.y,
+                   player.position.z, terrain_world.chunks().size());
         if (!terrain.initialize(*device, data)) {
             g_log.error("terrain  : 渲染初始化失败");
         }
@@ -961,10 +949,10 @@ int App::run() const {
 
         // ---- ImGui ----
         // 用资产里的轮廓字体，别用 ImGui 自带的 13px 点阵字体——后者放大成标题会发虚。
-    (void)mc::imgui::init(window, mc::imgui::Config{
-                                     .font_size = 16.0F,
-                                     .font_path = mc::assetPath("fonts/unifont-18.0.01.otf"),
-                                 });
+        (void)mc::imgui::init(window, mc::imgui::Config{
+                                          .font_size = 16.0F,
+                                          .font_path = mc::assetPath("fonts/unifont-18.0.01.otf"),
+                                      });
         mc::ImGuiRenderer ui;
         (void)ui.initialize(*device, backend);
 
@@ -985,9 +973,7 @@ int App::run() const {
 
         // ---- 动作 ----
         game::ui::Actions actions;
-        actions.refresh_worlds = [&state]() {
-            state.saved_worlds = scanWorlds();
-        };
+        actions.refresh_worlds = [&state]() { state.saved_worlds = scanWorlds(); };
         actions.set_language = [&state, &data, &actions](std::string_view code) -> bool {
             if (!data.SetLanguage(code)) {
                 return false;
@@ -1014,8 +1000,8 @@ int App::run() const {
             return true;
         };
         actions.connect = [&state](std::string_view host, std::uint16_t port) -> bool {
-            state.status_text = "multiplayer is not wired yet (R7-4): " + std::string(host) + ":" +
-                                std::to_string(port);
+            state.status_text =
+                "multiplayer is not wired yet (R7-4): " + std::string(host) + ":" + std::to_string(port);
             return false;
         };
         actions.enter_game = [&state]() { state.state = game::ui::GameState::Playing; };
@@ -1069,8 +1055,8 @@ int App::run() const {
         bool request_place = false;
 
         window.setEventHandler([&running, &player, &player_input, &key_forward, &key_back, &key_left, &key_right,
-                                &key_jump, &key_crouch, &key_sprint, &request_break, &request_place,
-                                &palette_index, &kPaletteNames, &window](const mc::Event& event) {
+                                &key_jump, &key_crouch, &key_sprint, &request_break, &request_place, &palette_index,
+                                &kPaletteNames, &window](const mc::Event& event) {
             if (event.type == mc::Event::Type::Quit || event.type == mc::Event::Type::WindowClosed) {
                 running = false;
                 return true;
@@ -1115,8 +1101,8 @@ int App::run() const {
                     case mc::Key::Num8:
                     case mc::Key::Num9:
                         if (down) {
-                            palette_index = static_cast<std::size_t>(event.key) -
-                                            static_cast<std::size_t>(mc::Key::Num1);
+                            palette_index =
+                                static_cast<std::size_t>(event.key) - static_cast<std::size_t>(mc::Key::Num1);
                             g_log.info("选中方块：{}", kPaletteNames[palette_index]);
                         }
                         return true;
@@ -1230,10 +1216,10 @@ int App::run() const {
                 player_input.look_dx = 0.0F;
                 player_input.look_dy = 0.0F;
 
-                player_chunk_x = game::world::worldToChunk(static_cast<int>(std::floor(player.position.x)),
-                                                           game::CHUNK_SIZE_X);
-                player_chunk_z = game::world::worldToChunk(static_cast<int>(std::floor(player.position.z)),
-                                                           game::CHUNK_SIZE_Z);
+                player_chunk_x =
+                    game::world::worldToChunk(static_cast<int>(std::floor(player.position.x)), game::CHUNK_SIZE_X);
+                player_chunk_z =
+                    game::world::worldToChunk(static_cast<int>(std::floor(player.position.z)), game::CHUNK_SIZE_Z);
                 terrain_world.ensureAround(player_chunk_x, player_chunk_z, radii.stream);
                 // 先补新的、再扔旧的：反过来的话，重建网格的那一帧相邻区块会读到空气。
                 terrain_world.trim(player_chunk_x, player_chunk_z, radii.stream + 1);
@@ -1296,8 +1282,8 @@ int App::run() const {
 
             // 同步给 HUD 的玩家信息
             if (m_options.headless && frame_index < 2U) {
-                g_log.info("player  : ({:.2f}, {:.2f}, {:.2f}) ground={} 区块 {}", player.position.x,
-                           player.position.y, player.position.z, player.on_ground, terrain_world.chunks().size());
+                g_log.info("player  : ({:.2f}, {:.2f}, {:.2f}) ground={} 区块 {}", player.position.x, player.position.y,
+                           player.position.z, player.on_ground, terrain_world.chunks().size());
             }
             state.player_position = player.position;
             state.player_yaw = player.yaw;
@@ -1309,20 +1295,17 @@ int App::run() const {
             mc::SceneFrame scene;
             scene.begin();
             scene.setTargetExtent(frame_width, frame_height);
-            mc::RenderPass& world = m_options.no_depth
-                                        ? scene.addPass("world", {}, {})
-                                        : scene.addPass("world", {},
-                                                        terrain.depthTarget(*device, frame_width,
-                                                                            frame_height));
+            mc::RenderPass& world =
+                m_options.no_depth
+                    ? scene.addPass("world", {}, {})
+                    : scene.addPass("world", {}, terrain.depthTarget(*device, frame_width, frame_height));
             world.setClearColor(0.42F, 0.66F, 0.92F, 1.0F);
             world.setClearDepth(1.0F);
 
             // 相机：第一人称，眼睛在脚底上方 1.62 米。
-            const float aspect = (frame_height != 0U)
-                                     ? static_cast<float>(frame_width) / static_cast<float>(frame_height)
-                                     : 1.0F;
-            const glm::mat4 projection =
-                mc::makePerspective(glm::radians(frame.render.fov), aspect, 0.1F, 600.0F);
+            const float aspect =
+                (frame_height != 0U) ? static_cast<float>(frame_width) / static_cast<float>(frame_height) : 1.0F;
+            const glm::mat4 projection = mc::makePerspective(glm::radians(frame.render.fov), aspect, 0.1F, 600.0F);
             const glm::vec3 eye_pos = game::player::eye(player);
             const glm::vec3 look_dir = game::player::forward(player);
             const glm::mat4 view = glm::lookAt(eye_pos, eye_pos + look_dir, glm::vec3(0.0F, 1.0F, 0.0F));
@@ -1354,8 +1337,7 @@ int App::run() const {
 
             const bool ui_added = ui.addPass(scene, device->frameWidth(), device->frameHeight());
             if (frame_index == 0) {
-                g_log.info("ui pass : added={} passes={} draws={}", ui_added, scene.passCount(),
-                           scene.lastDrawCount());
+                g_log.info("ui pass : added={} passes={} draws={}", ui_added, scene.passCount(), scene.lastDrawCount());
             }
 
             // headless 下没有窗口可看，"UI 到底画没画"只能靠顶点数自证。
@@ -1363,8 +1345,7 @@ int App::run() const {
                 const ImDrawData* draw_data = ImGui::GetDrawData();
                 g_log.info("ui      : {} vertices in {} lists, font {:.2f}px",
                            draw_data != nullptr ? draw_data->TotalVtxCount : 0,
-                           draw_data != nullptr ? draw_data->CmdListsCount : 0,
-                           ImGui::GetFontSize());
+                           draw_data != nullptr ? draw_data->CmdListsCount : 0, ImGui::GetFontSize());
             }
 
             mc::ICommandBuffer& commands = device->frameCommandBuffer();
@@ -1377,8 +1358,7 @@ int App::run() const {
             // 截图必须在 endFrame() 之前：交换缓冲之后后台缓冲的内容不再有定义。
             // 只截一帧就走，不打断后面的帧——有窗口时用户是来看连续画面的，不该
             // 因为开了调试截图就把窗口关掉。headless 有自己的帧数上限，会自己退。
-            if (!m_options.screenshot.empty() && !screenshot_taken &&
-                frame_index >= m_options.screenshot_frame) {
+            if (!m_options.screenshot.empty() && !screenshot_taken && frame_index >= m_options.screenshot_frame) {
                 std::vector<std::byte> pixels;
                 std::uint32_t shot_width = 0;
                 std::uint32_t shot_height = 0;
@@ -1395,12 +1375,12 @@ int App::run() const {
             ++frame_index;
             // 心跳：确认窗口在连续出帧。默认关，--log-frames 打开。
             if (m_options.log_frames && (frame_index % 30U) == 0U) {
-                g_log.info("frame {:6}  {:.1f} fps  玩家 ({:.1f}, {:.1f}, {:.1f})  yaw {:.1f}  "
-                           "区块 {} 可见 {}  draws {}",
-                           frame_index, 1.0F / std::max(dt, 1.0e-6F), player.position.x,
-                           player.position.y, player.position.z, glm::degrees(player.yaw),
-                           terrain_world.chunks().size(), terrain.visibleChunkCount(),
-                           scene.lastDrawCount());
+                g_log.info(
+                    "frame {:6}  {:.1f} fps  玩家 ({:.1f}, {:.1f}, {:.1f})  yaw {:.1f}  "
+                    "区块 {} 可见 {}  draws {}",
+                    frame_index, 1.0F / std::max(dt, 1.0e-6F), player.position.x, player.position.y, player.position.z,
+                    glm::degrees(player.yaw), terrain_world.chunks().size(), terrain.visibleChunkCount(),
+                    scene.lastDrawCount());
             }
         }
 
@@ -1448,4 +1428,3 @@ int main(int argc, char* argv[]) {
     const App app{options};
     return app.run();
 }
-
