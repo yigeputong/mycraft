@@ -19,6 +19,7 @@
   "connect.connect": "连接",
   "connect.cancel": "取消",
   "connect.failed": "连接失败",
+  "connect.unavailable": "0.5.0 还没有实现联机，这一版只能单机游玩。",
 
   "world.play": "开始游戏",
   "world.create": "创建新世界",

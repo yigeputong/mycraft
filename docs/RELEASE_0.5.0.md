@@ -5,11 +5,12 @@
 
 ## 结论
 
-- 新客户端 `mycraft-next` 已经能完整走一遍：开菜单 → 进世界 → 走/挖/放 → 退出 → 重进还原。
-- 与旧客户端相比仍缺：生物/粒子实体、联机、LOD、昼夜天空、音频、assimp 模型（手持/生物/猪）。
+- 新客户端 `mycraft-next` 已经能完整走一遍：开菜单 → 进世界 → 走/挖/放 → 丢物品/手持 → 退出 → 重进还原。
+- 与旧客户端相比仍缺：生物/粒子实体、联机、LOD、昼夜天空、assimp 模型（生物/猪）。
 - 旧引擎代码（`mc-client`/`game-server`、`mycraft.cpp`/`Game.cpp` 那套）与 `mycraft-android` 一律保留到补齐之后。
-- 2026-12-11 更新：掉落物、方块持久化、背包/暂停菜单/HUD、版本号 0.4.0→0.5.0 已完成；`README.md`、`CHANGELOG.md`、
-  `scripts/package.ps1`、`.vscode/launch.json` 已按 `mycraft-next` 重写。
+- 2026-12-11 更新：掉落物、方块持久化、背包/暂停菜单/HUD、Q 丢出/手持方块、版本号 0.4.0→0.5.0 已完成；
+  `README.md`、`CHANGELOG.md`、`scripts/package.ps1`、`.vscode/launch.json` 已按 `mycraft-next` 重写；
+  联机按"0.5.0 单机版"处理（连接弹窗标灰并写明原因）。
 
 ## 功能对比（旧客户端 → 新客户端）
 
@@ -26,9 +27,10 @@
 | 双后端 | GL + VK | GL + VK，截图两套都通 | ✅ |
 | HUD | F3 带完整数据 | 坐标/朝向/命中方块/区块数已接真值 | ⚠ 时间固定 08:00、Player ID 恒 0 |
 | 设置 | 全量字段（含 AO/Mipmap/各向异性） | 假开关已诚实化：LOD/AO/Mipmap/各向异性标灰并给说明；渲染距离上限跟 `kMaxViewDistance=8` 一致；VSync 在建设备时生效（改完重启）、启动全屏生效、`set_fullscreen` 运行中可用；API 切换仍提示重启 | ⚠ 已诚实化 |
-| 联机 | 有（本地 MemoryTransport + 独立 server） | 无（`actions.connect` 是桩） | ❌ 阻塞 |
-| 掉落物 | 有 | 有（破坏掉落、重力碰撞、延迟拾取、同类先叠、300s 消失） | ✅ |
-| 生物/粒子实体 | 有 | 无 | ❌ 阻塞（0.5.0 暂按单机无生物发布，需在说明里写清） |
+| 联机 | 有（本地 MemoryTransport + 独立 server） | 无（`actions.connect` 是桩；连接弹窗已标灰并写明"0.5.0 单机"） | ❌ 0.5.0 按单机发布 |
+| 掉落物 | 有 | 有（破坏掉落、重力碰撞、延迟拾取、同类先叠、300s 消失；`Q` 丢 1 个、`Shift/Ctrl+Q` 丢整组） | ✅ |
+| 手持方块 | 有（assimp 模型 + 挥手） | 有（复用地形管线与图集，`--drop-test` 可验证） | ⚠ 无挥手动画 |
+| 生物/粒子实体 | 有（pig.glb + PigAISystem） | 无 | ❌ 0.5.0 暂按单机无生物发布，需在说明里写清 |
 | 手持/挥手/生物模型 | 有（assimp `pig.glb`） | 无 | ❌ 阻塞 |
 | LOD | 有（LODManager，旧 lod.frag 未编译） | 无 | ❌ 待定 |
 | 昼夜/天空 | 有（sky.frag 太阳/星空） | 无（固定白天） | ❌ 待定 |
@@ -39,8 +41,8 @@
 
 1. ~~**实体与掉落物**~~：掉落物已完成（`EntityWorld` + `ItemRenderer` 式小方块 + 拾取闭环，见提交 `d27f9cb`）；
    生物实体仍未做，0.5.0 按"单机无生物"发布，发布说明里写明。
-2. **联机**：至少本地回环（server + client）。若 0.5.0 决定不带联机，需在发布说明里明确
-   "单机版"，并把 `connect` 桩从 UI 里隐藏或标注"开发中"。
+2. ~~**联机**~~：0.5.0 按单机发布；连接弹窗里的地址/端口/按钮全部 `BeginDisabled`，
+   并显示 `connect.unavailable`（中英双语："0.5.0 还没有实现联机"）。
 3. ~~**设置诚实化**~~：已做——渲染距离滑块 2..8（`kMaxViewDistance`）；LOD/AO/Mipmap/各向异性控件 `BeginDisabled` + tooltip
    「0.5.0 暂未实现」；VSync 在 `createDevice` 时从 `settings.vsync` 生效（运行中切换标注"重启后生效"）；
    `settings.fullscreen` 启动即全屏（headless 跳过），`set_fullscreen` 回调仍可运行中切换。

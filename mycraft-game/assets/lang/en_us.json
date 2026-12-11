@@ -19,6 +19,7 @@
   "connect.connect": "Connect",
   "connect.cancel": "Cancel",
   "connect.failed": "Connection failed",
+  "connect.unavailable": "Multiplayer is not implemented in 0.5.0 yet. This build is single-player only.",
 
   "world.play": "Play",
   "world.create": "Create a New World",

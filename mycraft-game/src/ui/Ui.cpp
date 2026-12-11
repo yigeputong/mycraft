@@ -375,23 +375,16 @@ void drawMainMenu(State& state, Actions& actions, const Frame& frame, const mc::
                             ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(fontSize * 25.0f, 0), ImGuiCond_Appearing);
     if (ImGui::BeginPopupModal(tr(data, "connect.title"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        // 0.5.0 还没有联机实现：输入框和连接按钮全部禁用，并说清楚原因。
+        // 让玩家点下去只得到一句"连接失败"比直接标灰更糟。
+        ImGui::TextWrapped(tr(data, "connect.unavailable"));
+        ImGui::Spacing();
+        ImGui::BeginDisabled(true);
         ImGui::InputText(tr(data, "connect.address"), &state.ip_buffer);
         ImGui::InputInt(tr(data, "connect.port"), &state.port_input);
         ImGui::Spacing();
-        if (ImGui::Button(tr(data, "connect.connect"), ImVec2(fontSize * 6.0f, buttonHeight))) {
-            const bool connected =
-                actions.connect && actions.connect(state.ip_buffer, static_cast<std::uint16_t>(state.port_input));
-            if (connected) {
-                if (actions.enter_game) {
-                    actions.enter_game();
-                }
-                state.show_multiplayer_dialog = false;
-                state.status_text.clear();
-                ImGui::CloseCurrentPopup();
-            } else {
-                state.status_text = tr(data, "connect.failed");
-            }
-        }
+        ImGui::Button(tr(data, "connect.connect"), ImVec2(fontSize * 6.0f, buttonHeight));
+        ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Button(tr(data, "connect.cancel"), ImVec2(fontSize * 6.0f, buttonHeight))) {
             state.show_multiplayer_dialog = false;
