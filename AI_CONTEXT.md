@@ -4,6 +4,7 @@
 
 - 仓库：`C:\Dev\projects\mycraft`，分支 `dev`；最新提交用 `git log -1 --oneline` 看（本文件不钉死 hash，免得每次提交都要改一次）。
 - 引擎目录 `mycraft/`（命名空间 `mc`），游戏目录 `mycraft-game/`。
+- 版本：根 `CMakeLists.txt`、`README.md`、`CHANGELOG.md` 为 **0.5.0**；打包用 `.\scripts\package.ps1`（版本从根 CMakeLists 解析，只带 `mycraft-next.exe` + DLL + `assets/`，产物 `dist\mycraft-v<版本>-win64.zip`）。
 - 构建：`cmake --build build\clang --config RelWithDebInfo --target mycraft-next`；预设 `windows-clang` 与 `windows-clang-headless`（后者不需要 Vulkan SDK / GPU）。
 - 工具链：CMake 4.4.4、Ninja、clang-cl 23.1.7 + clang-tidy/format、Vulkan SDK 1.4.363.1（`dxc.exe`/`spirv-cross.exe`）、sccache、vcpkg（`C:\Dev\vcpkg`）。
 
@@ -39,7 +40,7 @@
 3. ~~水面是静态第 0 帧，未做动画~~（已做：仍取 `water_still.png` 的第 0 帧，动画靠 `water.frag` 里的 UV 扰动/漂移/高光，不换帧；时间经 push constant 传入，`--time` 可复现同一相位）。
 4. ~~Vulkan 的 `captureFrame` 未实现~~（已做：交换链加 `TRANSFER_SRC_BIT`，抓取时 PRESENT→TRANSFER_SRC→拷贝到 CPU 可见缓冲→转回 PRESENT，提交后用围栏等 GPU 落盘；`endFrame()` 通过 `m_frame_submitted` 跳过重复提交，只做 present。交换链通常是 BGRA，读回时换序成 RGBA 并把行序翻转成 GL 的"从下往上"，两个后端的 PNG 截图现在一致）。
 5. ~~光照用简化模型（无 section 分块、无增量增删）~~（已做：增量加/减 BFS，`setBlock` 只动受影响的光网；存储仍是区块整列数组、不是 MC 的 section 稀疏表，留到需要省内存时再拆；`--verify-light` 可把当前光照与"从方块数据全量重做"逐格对比，`--light-stress N` 随机挖放 N 次（每次还原）专压加/减两个方向，配合 `--verify-light` 逐次校验）。
-6. 下一步（补齐后再评估 0.5.0，逐项对比与删除清单见 `docs/RELEASE_0.5.0.md`）：更多实体/粒子/音频/手持与挥手（掉落物已有，但还没有"丢出物品"键与实体以外的生物）、联机（`actions.connect` 仍是桩）、LOD/昼夜天空、旧引擎与旧客户端清理（`mycraft-android` 也指向旧源码，需要一并处理）；文档（`docs/DEVELOPMENT.md` 与 `docs/ENGINE_API.md`）仍以旧引擎为主，等旧代码删掉时统一重写。
+6. 下一步（补齐后再评估 0.5.0，逐项对比与删除清单见 `docs/RELEASE_0.5.0.md`）：更多实体/粒子/音频/手持与挥手（掉落物已有，但还没有"丢出物品"键与实体以外的生物）、联机（`actions.connect` 仍是桩）、LOD/昼夜天空、旧引擎与旧客户端清理（`mycraft-android` 也指向旧源码，需要一并处理）。文档方面 `README.md`/`CHANGELOG.md`/`scripts/package.ps1`/`.vscode/launch.json` 已按 `mycraft-next` 重写；`docs/DEVELOPMENT.md` 与 `docs/ENGINE_API.md` 里仍夹着旧引擎内容，等旧代码删掉时统一重写。
 
 ## 规矩
 

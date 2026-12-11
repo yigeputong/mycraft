@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(mycraft VERSION 0.4.0 LANGUAGES C CXX)
+project(mycraft VERSION 0.5.0 LANGUAGES C CXX)
 # =============================================================================
 # 1. 全局配置
 # =============================================================================

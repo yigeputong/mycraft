@@ -6,8 +6,10 @@
 ## 结论
 
 - 新客户端 `mycraft-next` 已经能完整走一遍：开菜单 → 进世界 → 走/挖/放 → 退出 → 重进还原。
-- 与旧客户端相比仍缺：实体/掉落物/粒子、联机、LOD、昼夜天空、音频、assimp 模型（手持/生物/猪）。
+- 与旧客户端相比仍缺：生物/粒子实体、联机、LOD、昼夜天空、音频、assimp 模型（手持/生物/猪）。
 - 旧引擎代码（`mc-client`/`game-server`、`mycraft.cpp`/`Game.cpp` 那套）与 `mycraft-android` 一律保留到补齐之后。
+- 2026-12-11 更新：掉落物、方块持久化、背包/暂停菜单/HUD、版本号 0.4.0→0.5.0 已完成；`README.md`、`CHANGELOG.md`、
+  `scripts/package.ps1`、`.vscode/launch.json` 已按 `mycraft-next` 重写。
 
 ## 功能对比（旧客户端 → 新客户端）
 
@@ -25,7 +27,8 @@
 | HUD | F3 带完整数据 | 坐标/朝向/命中方块/区块数已接真值 | ⚠ 时间固定 08:00、Player ID 恒 0 |
 | 设置 | 全量字段（含 AO/Mipmap/各向异性） | VSync/API/AO/Mipmap/LOD/启动全屏仍是假开关 | ⚠ |
 | 联机 | 有（本地 MemoryTransport + 独立 server） | 无（`actions.connect` 是桩） | ❌ 阻塞 |
-| 实体/掉落物/粒子 | 有 | 无 | ❌ 阻塞 |
+| 掉落物 | 有 | 有（破坏掉落、重力碰撞、延迟拾取、同类先叠、300s 消失） | ✅ |
+| 生物/粒子实体 | 有 | 无 | ❌ 阻塞（0.5.0 暂按单机无生物发布，需在说明里写清） |
 | 手持/挥手/生物模型 | 有（assimp `pig.glb`） | 无 | ❌ 阻塞 |
 | LOD | 有（LODManager，旧 lod.frag 未编译） | 无 | ❌ 待定 |
 | 昼夜/天空 | 有（sky.frag 太阳/星空） | 无（固定白天） | ❌ 待定 |
@@ -34,12 +37,12 @@
 
 ## 发布前必须补齐（阻塞）
 
-1. **实体与掉落物**：破坏方块要掉落实体、能拾取；这同时决定"挖了东西进背包"的闭环。
+1. ~~**实体与掉落物**~~：掉落物已完成（`EntityWorld` + `ItemRenderer` 式小方块 + 拾取闭环，见提交 `d27f9cb`）；
+   生物实体仍未做，0.5.0 按"单机无生物"发布，发布说明里写明。
 2. **联机**：至少本地回环（server + client）。若 0.5.0 决定不带联机，需在发布说明里明确
    "单机版"，并把 `connect` 桩从 UI 里隐藏或标注"开发中"。
 3. **设置诚实化**：假开关要么接线，要么标灰/显示"暂不可用"，不能看起来能调。
-4. **版本号**：根 `CMakeLists.txt` 仍是 `0.4.0`，发布前改 `0.5.0`（引擎 `MYCRAFT_ENGINE_VERSION`
-   已是 0.5.0）。
+4. ~~**版本号**~~：根 `CMakeLists.txt` 已改为 `0.5.0`（2026-12-11），`README.md`/`CHANGELOG.md` 同步。
 
 ## 删除旧引擎（未执行，待补齐后）
 
@@ -70,7 +73,7 @@
   的旧目标；`copy_assets` 依赖改 `mycraft-next`（本次已先给 `mycraft-next` 加 POST_BUILD 兜底）。
 - `CMakePresets.json`：删 `game` 特性与 android 预设；`vcpkg.json` 依赖删 assimp，net 的 `sdl3-net` 保留。
 - `mycraft-android/`：仍指向 `mycraft/src/main.cpp` 与旧头，删除或重做后再决定；发布包不要带它。
-- `.vscode/launch.json` 里 6 条 Client 指向旧 `mycraft.exe`，删除后要全部指向 `mycraft-next`。
+- `.vscode/launch.json` 已重写为只指向 `mycraft-next` / `mc-smoke`；旧 `mycraft`/`mycraft-server` 的调试项随旧引擎删除一起移除（本次已先删掉）。
 
 ## 发布验证清单（每次候选版本跑一遍）
 
