@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "MyCraft/core.hpp"
 
@@ -68,11 +69,39 @@ struct GltfNode {
     glm::mat4 local{1.0F};
     int mesh = -1;
     std::vector<int> children;
+    // rest 变换分量：写 matrix 的节点会被分解成这三项。动画采样只覆盖有通道
+    // 的分量，没通道的分量保持 rest 值。
+    glm::vec3 translation{0.0F};
+    glm::quat rotation{1.0F, 0.0F, 0.0F, 0.0F};
+    glm::vec3 scale{1.0F};
 };
 
 struct GltfScene {
     std::string name;
     std::vector<int> roots;
+};
+
+/// 动画通道作用的节点分量。
+enum class GltfAnimationPath {
+    Translation,
+    Rotation,
+    Scale,
+};
+
+/// 一条动画通道：times 单位为秒且严格递增；values 是平铺的关键帧值——
+/// rotation 每帧 4 个 (x, y, z, w)，translation/scale 每帧 3 个。
+struct GltfAnimationChannel {
+    int node = -1;
+    GltfAnimationPath path = GltfAnimationPath::Rotation;
+    bool step = false;  // STEP 插值；LINEAR 时为 false
+    std::vector<float> times;
+    std::vector<float> values;
+};
+
+struct GltfAnimation {
+    std::string name;
+    std::vector<GltfAnimationChannel> channels;
+    float duration = 0.0F;
 };
 
 struct GltfModel {
@@ -82,6 +111,7 @@ struct GltfModel {
     std::vector<GltfTexture> textures;
     std::vector<GltfImage> images;
     std::vector<GltfScene> scenes;
+    std::vector<GltfAnimation> animations;
     int default_scene = -1;
 
     [[nodiscard]] bool valid() const noexcept { return !meshes.empty() && !nodes.empty(); }
@@ -100,5 +130,16 @@ struct GltfModel {
 /// 失败一律返回 failAs<GltfModel>：文件不存在、魔数不对、版本不是 2.x、JSON 坏、
 /// buffer 截断、accessor 越界——都不抛异常、不崩。
 [[nodiscard]] Expected<GltfModel> loadGltf(const std::string& path);
+
+/// 采样一条动画，返回每个节点的局部矩阵（长度 == model.nodes.size()）。
+/// time 会被夹到 [0, duration]；没有通道的节点用 rest TRS。rotation 用
+/// slerp，translation/scale 用线性插值，STEP 通道取前一个关键帧。
+[[nodiscard]] std::vector<glm::mat4> sampleAnimation(const GltfModel& model,
+                                                     const GltfAnimation& animation,
+                                                     float time);
+
+/// 把所有动画合并成一条（旧客户端就是这么播的：4 条腿各一条动画同时放）。
+/// 通道顺序保持文件里的顺序，duration 取最大值。
+[[nodiscard]] GltfAnimation mergeAnimations(const GltfModel& model);
 
 }  // namespace mc

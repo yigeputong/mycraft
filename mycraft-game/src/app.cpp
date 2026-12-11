@@ -25,12 +25,14 @@
 #include <SDL3_image/SDL_image.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <span>
@@ -514,6 +516,8 @@ struct Options {
     float spin_degrees = 0.0F;
     // 调试：水面动画的起始秒数。同一个值重放得到同一相位，截图对比/复现用。
     float animation_time = 0.0F;
+    // 调试：模型动画的起始秒数。headless 的 dt 很小，用它在截图里定相位。
+    float model_animation = 0.0F;
     // 调试：昼夜循环的起始小时数（0..24）。同一个值重放，截图里的天色一致。
     float start_time_of_day = 8.0F;
     // 调试：流式半径（数据备多远，区块）。设 0 只看脚下那一块。
@@ -609,6 +613,8 @@ struct Options {
             options.spin_degrees = std::stof(argv[++i]);
         } else if (arg == "--time" && (i + 1) < argc) {
             options.animation_time = std::stof(argv[++i]);
+        } else if (arg == "--anim" && (i + 1) < argc) {
+            options.model_animation = std::stof(argv[++i]);
         } else if (arg == "--tod" && (i + 1) < argc) {
             options.start_time_of_day = std::stof(argv[++i]);
         } else if (arg == "--assets" && (i + 1) < argc) {
@@ -663,6 +669,7 @@ void printUsage() {
         "  --view N               只设可见半径（上限 8，流式上限 10）\n"
         "  --spin DEG             每帧额外转多少度\n"
         "  --time S               水面动画起始相位\n"
+        "  --anim S               模型动画起始相位\n"
         "  --tod H                昼夜循环起始小时（0..24，默认 8）\n"
         "  --no-depth             不挂深度目标\n"
         "  --verify-light         挖方块/退出时把增量光照与全量重算对比\n"
@@ -1151,25 +1158,36 @@ int App::run() const {
             g_log.warn("sky     : 天空初始化失败，退回纯色背景");
         }
 
-        // 猪模型：旧客户端用 glTF 加载，这里复用新的 glTF 解析器，先摆两只在
-        // 出生点附近验证"模型能进世界"；AI/动画后续再接。
+        // 猪模型：旧客户端用 glTF 加载，这里复用新的 glTF 解析器；模型留着
+        // 给动画采样用，所以用 shared_ptr 放在块外。
         game::world::ModelRenderer pig_renderer;
         std::vector<glm::mat4> pig_transforms;
+        std::shared_ptr<mc::GltfModel> pig_model;
+        mc::GltfAnimation pig_animation;
+        float pig_animation_seconds = m_options.model_animation;
         {
-            const auto pig_model = mc::loadGltf(mc::assetPath("models/pig.glb"));
-            if (!pig_model.has_value()) {
-                g_log.warn("pig     : 模型加载失败：{}", pig_model.error().message);
-            } else if (!pig_renderer.initialize(*device, *pig_model, mc::assetPath("textures/entity/pig_temperature.png"))) {
-                g_log.warn("pig     : 模型渲染器初始化失败");
+            auto loaded = mc::loadGltf(mc::assetPath("models/pig.glb"));
+            if (!loaded.has_value()) {
+                g_log.warn("pig     : 模型加载失败：{}", loaded.error().message);
             } else {
-                const glm::vec2 pig_spots[] = {{12.5F, 10.5F}, {4.5F, 13.5F}};
-                for (const glm::vec2& spot : pig_spots) {
-                    const int ground = terrain_world.surfaceY(static_cast<int>(spot.x), static_cast<int>(spot.y));
-                    pig_transforms.push_back(
-                        glm::translate(glm::mat4(1.0F), glm::vec3(spot.x, static_cast<float>(ground) + 1.0F, spot.y)) *
-                        glm::rotate(glm::mat4(1.0F), glm::radians(210.0F), glm::vec3(0.0F, 1.0F, 0.0F)));
+                pig_model = std::make_shared<mc::GltfModel>(std::move(*loaded));
+                pig_animation = mc::mergeAnimations(*pig_model);
+                if (pig_animation.channels.empty()) {
+                    g_log.warn("pig     : 动画通道为空，按静态摆放");
                 }
-                g_log.info("pig     : {} 个实例", pig_transforms.size());
+                if (!pig_renderer.initialize(*device, *pig_model, mc::assetPath("textures/entity/pig_temperature.png"))) {
+                    g_log.warn("pig     : 模型渲染器初始化失败");
+                } else {
+                    const glm::vec2 pig_spots[] = {{12.5F, 10.5F}, {4.5F, 13.5F}};
+                    for (const glm::vec2& spot : pig_spots) {
+                        const int ground = terrain_world.surfaceY(static_cast<int>(spot.x), static_cast<int>(spot.y));
+                        pig_transforms.push_back(
+                            glm::translate(glm::mat4(1.0F), glm::vec3(spot.x, static_cast<float>(ground) + 1.0F, spot.y)) *
+                            glm::rotate(glm::mat4(1.0F), glm::radians(210.0F), glm::vec3(0.0F, 1.0F, 0.0F)));
+                    }
+                    g_log.info("pig     : {} 个实例，{} 条动画通道（{} 秒循环）",
+                               pig_transforms.size(), pig_animation.channels.size(), pig_animation.duration);
+                }
             }
         }
 
@@ -1465,6 +1483,7 @@ int App::run() const {
             // 卡顿一帧就把人埋进地里：dt 截断到 100ms，和物理步长无关，但足够稳。
             const float dt = static_cast<float>(std::min(delta, 0.1));
             animation_time_seconds += dt;
+            pig_animation_seconds += dt;
             // 昼夜循环推进：与水面秒表分开走，--time 和 --tod 互不影响。
             time_of_day = game::world::advanceTimeOfDay(time_of_day, dt);
             state.time_of_day = time_of_day;
@@ -1737,8 +1756,16 @@ int App::run() const {
             }
 
             // 模型实例在物品之后画：都写深度，谁挡谁由深度测试决定。
-            if (pig_renderer.ready()) {
-                pig_renderer.addInstances(world, projection * view, pig_transforms);
+            // 有动画通道就按循环相位采样节点局部矩阵，交给渲染器按父链合成。
+            if (pig_renderer.ready() && pig_model) {
+                if (pig_animation.channels.empty() || pig_animation.duration <= 0.0F) {
+                    pig_renderer.addInstances(world, projection * view, pig_transforms);
+                } else {
+                    const float loop_time = std::fmod(pig_animation_seconds, pig_animation.duration);
+                    const std::vector<glm::mat4> node_locals =
+                        mc::sampleAnimation(*pig_model, pig_animation, loop_time);
+                    pig_renderer.addAnimatedInstances(world, projection * view, pig_transforms, node_locals);
+                }
             }
 
             // 第一人称手持方块：不画手臂，直接把选中的方块悬在视角右下前方。

@@ -50,6 +50,15 @@ public:
                       const glm::mat4& view_projection,
                       std::span<const glm::mat4> transforms) const;
 
+    /**
+     * 动画版本：node_locals 是 sampleAnimation() 算出的每个节点局部矩阵，
+     * 这里按父链合成世界矩阵再摆实例。尺寸必须等于模型节点数。
+     */
+    void addAnimatedInstances(mc::RenderPass& pass,
+                              const glm::mat4& view_projection,
+                              std::span<const glm::mat4> transforms,
+                              std::span<const glm::mat4> node_locals) const;
+
     /** \returns 管线与缓冲是否已就绪。 */
     [[nodiscard]] bool ready() const noexcept { return m_ready; }
 
@@ -63,6 +72,7 @@ private:
         mc::TextureHandle texture{};
         std::uint32_t index_count = 0;
         glm::mat4 node_world{1.0F};
+        int node = -1;  // 所属节点，动画时用它查逐帧世界矩阵
     };
 
     mc::ShaderRef m_vertex_shader;
@@ -71,6 +81,9 @@ private:
     mc::TextureRef m_default_texture;
     std::vector<mc::TextureRef> m_textures;
     std::vector<PrimitiveGpu> m_primitives;
+    std::vector<int> m_node_parent;
+    std::vector<int> m_node_order;  // 父节点在前，逐帧合成世界矩阵用
+    mutable std::vector<glm::mat4> m_node_worlds;
     bool m_ready = false;
 };
 

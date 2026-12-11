@@ -25,6 +25,12 @@ void appendU32(Bytes& out, std::uint32_t value) {
     out.push_back(static_cast<std::byte>((value >> 24U) & 0xFFU));
 }
 
+void appendFloat(Bytes& out, float value) {
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    appendU32(out, bits);
+}
+
 Bytes makeGlb(const std::string& json_text, const Bytes& bin) {
     Bytes out;
     appendU32(out, 0x46546C67U);  // "glTF"
@@ -191,5 +197,59 @@ TEST_CASE("loadGltf：accessor 越过 bufferView 末尾（截断数据）返回 
     TempFile file(makeGlb(json, bin));
     const auto model = mc::loadGltf(file.path());
     CHECK_FALSE(model.has_value());
+}
+
+std::string animationJson(std::uint64_t buffer_length) {
+    return R"({"asset":{"version":"2.0"},)"
+           R"("buffers":[{"byteLength":)" + std::to_string(buffer_length) + R"(}],)"
+           R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
+           R"({"buffer":0,"byteOffset":36,"byteLength":6},)"
+           R"({"buffer":0,"byteOffset":42,"byteLength":8},)"
+           R"({"buffer":0,"byteOffset":50,"byteLength":32}],)"
+           R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+           R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"},)"
+           R"({"bufferView":2,"componentType":5126,"count":2,"type":"SCALAR"},)"
+           R"({"bufferView":3,"componentType":5126,"count":2,"type":"VEC4"}],)"
+           R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],)"
+           R"("nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0,)"
+           R"("animations":[{"name":"Leg","samplers":[{"input":2,"output":3,"interpolation":"LINEAR"}],)"
+           R"("channels":[{"sampler":0,"target":{"node":0,"path":"rotation"}}]}]})";
+}
+
+TEST_CASE("loadGltf：动画通道被解析，sampleAnimation 在关键帧之间插值") {
+    Bytes bin = triangleBinFixed();
+    appendFloat(bin, 0.0F);
+    appendFloat(bin, 1.0F);
+    // 90° 绕 Y 轴的四元数 (x, y, z, w) = (0, sin45°, 0, cos45°)。
+    appendFloat(bin, 0.0F);
+    appendFloat(bin, 0.0F);
+    appendFloat(bin, 0.0F);
+    appendFloat(bin, 1.0F);
+    appendFloat(bin, 0.0F);
+    appendFloat(bin, 0.70710678F);
+    appendFloat(bin, 0.0F);
+    appendFloat(bin, 0.70710678F);
+
+    TempFile file(makeGlb(animationJson(bin.size()), bin));
+    const auto model = mc::loadGltf(file.path());
+    REQUIRE(model.has_value());
+    REQUIRE(model->animations.size() == 1);
+    const mc::GltfAnimation& animation = model->animations[0];
+    CHECK(animation.name == "Leg");
+    REQUIRE(animation.channels.size() == 1);
+    CHECK(animation.channels[0].path == mc::GltfAnimationPath::Rotation);
+    CHECK(animation.duration == doctest::Approx(1.0F));
+
+    const auto at_start = mc::sampleAnimation(*model, animation, 0.0F);
+    REQUIRE(at_start.size() == model->nodes.size());
+    CHECK(glm::degrees(glm::angle(glm::quat_cast(at_start[0]))) == doctest::Approx(0.0F).epsilon(0.01));
+
+    const auto at_mid = mc::sampleAnimation(*model, animation, 0.5F);
+    CHECK(glm::degrees(glm::angle(glm::quat_cast(at_mid[0]))) == doctest::Approx(45.0F).epsilon(0.01));
+
+    const auto merged = mc::mergeAnimations(*model);
+    CHECK(merged.name == "Walk");
+    CHECK(merged.duration == doctest::Approx(1.0F));
+    CHECK(merged.channels.size() == 1);
 }
 

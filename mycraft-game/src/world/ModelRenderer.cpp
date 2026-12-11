@@ -160,6 +160,43 @@ bool ModelRenderer::initialize(mc::IDevice& device, const mc::GltfModel& model, 
         }
     }
 
+    // 节点父表与"父先于子"的顺序，动画时按这个顺序合成逐帧世界矩阵。
+    m_node_parent.assign(model.nodes.size(), -1);
+    for (std::size_t i = 0; i < model.nodes.size(); ++i) {
+        for (const int child : model.nodes[i].children) {
+            if (child >= 0 && child < static_cast<int>(model.nodes.size())) {
+                m_node_parent[static_cast<std::size_t>(child)] = static_cast<int>(i);
+            }
+        }
+    }
+    m_node_order.clear();
+    m_node_order.reserve(model.nodes.size());
+    {
+        std::vector<bool> emitted(model.nodes.size(), false);
+        bool progress = true;
+        while (m_node_order.size() < model.nodes.size() && progress) {
+            progress = false;
+            for (std::size_t i = 0; i < model.nodes.size(); ++i) {
+                if (emitted[i]) {
+                    continue;
+                }
+                const int parent = m_node_parent[i];
+                if (parent < 0 || emitted[static_cast<std::size_t>(parent)]) {
+                    emitted[i] = true;
+                    m_node_order.push_back(static_cast<int>(i));
+                    progress = true;
+                }
+            }
+        }
+        // 数据里有环（非法）时也把剩余节点排进去，避免越界或丢失。
+        for (std::size_t i = 0; i < model.nodes.size(); ++i) {
+            if (!emitted[i]) {
+                m_node_order.push_back(static_cast<int>(i));
+            }
+        }
+    }
+    m_node_worlds.assign(model.nodes.size(), glm::mat4(1.0F));
+
     std::vector<TerrainVertex> vertices;
     for (const NodeWorld& entry : node_worlds) {
         if (entry.first < 0 || entry.first >= static_cast<int>(model.nodes.size())) {
@@ -186,6 +223,7 @@ bool ModelRenderer::initialize(mc::IDevice& device, const mc::GltfModel& model, 
 
             PrimitiveGpu gpu;
             gpu.node_world = entry.second;
+            gpu.node = entry.first;
             gpu.texture = m_default_texture.handle();
             if (primitive.material >= 0 && primitive.material < static_cast<int>(model.materials.size())) {
                 const mc::GltfMaterial& material = model.materials[static_cast<std::size_t>(primitive.material)];
@@ -257,6 +295,54 @@ void ModelRenderer::addInstances(mc::RenderPass& pass,
             PushConstants constants;
             constants.view_projection = view_projection;
             constants.model = transform * primitive.node_world;
+            static_assert(sizeof(constants) == sizeof(packet.push_constants));
+            std::memcpy(packet.push_constants, &constants, sizeof(constants));
+            packet.push_size = static_cast<std::uint32_t>(sizeof(constants));
+        }
+    }
+}
+
+void ModelRenderer::addAnimatedInstances(mc::RenderPass& pass,
+                                         const glm::mat4& view_projection,
+                                         std::span<const glm::mat4> transforms,
+                                         std::span<const glm::mat4> node_locals) const {
+    if (!m_ready || transforms.empty() || node_locals.size() != m_node_worlds.size()) {
+        return;
+    }
+
+    for (const int node_index : m_node_order) {
+        if (node_index < 0 || node_index >= static_cast<int>(m_node_worlds.size())) {
+            continue;
+        }
+        const auto index = static_cast<std::size_t>(node_index);
+        const int parent = m_node_parent[index];
+        const glm::mat4 parent_world = parent < 0 ? glm::mat4(1.0F)
+                                                  : m_node_worlds[static_cast<std::size_t>(parent)];
+        m_node_worlds[index] = parent_world * node_locals[index];
+    }
+
+    for (const glm::mat4& transform : transforms) {
+        for (const PrimitiveGpu& primitive : m_primitives) {
+            const glm::mat4 node_world =
+                primitive.node >= 0 && primitive.node < static_cast<int>(m_node_worlds.size())
+                    ? m_node_worlds[static_cast<std::size_t>(primitive.node)]
+                    : primitive.node_world;
+            mc::RenderPacket& packet = pass.append();
+            packet.pipeline = m_pipeline.handle();
+            packet.vertex_buffer = primitive.vertex_buffer.handle();
+            packet.index_buffer = primitive.index_buffer.handle();
+            packet.index_count = primitive.index_count;
+            packet.first_index = 0;
+            packet.base_vertex = 0;
+            packet.instance_count = 1;
+            packet.first_instance = 0;
+            packet.wide_indices = true;
+            packet.texture_count = 1;
+            packet.textures[0] = primitive.texture;
+
+            PushConstants constants;
+            constants.view_projection = view_projection;
+            constants.model = transform * node_world;
             static_assert(sizeof(constants) == sizeof(packet.push_constants));
             std::memcpy(packet.push_constants, &constants, sizeof(constants));
             packet.push_size = static_cast<std::uint32_t>(sizeof(constants));

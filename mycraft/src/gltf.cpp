@@ -5,6 +5,8 @@
 // Expected 的 Error，符合"引擎不抛异常"的约定，也让截断/损坏的文件只会得到
 // 一条可读的错误而不是 terminate。
 // =============================================================================
+// glm::decompose 在 gtx 扩展里，GLM 要求显式打开实验特性才允许包含。
+#define GLM_ENABLE_EXPERIMENTAL
 #include "MyCraft/gltf.hpp"
 
 #include <SDL3/SDL_pixels.h>
@@ -15,6 +17,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <glm/gtx/matrix_decompose.hpp>
 
 #include <algorithm>
 #include <array>
@@ -655,6 +658,35 @@ Expected<GltfModel> build(const Json& root, std::vector<std::vector<std::byte>> 
                     out_node.children.push_back(child.get<int>());
                 }
             }
+            // rest TRS：写 matrix 的节点靠分解拿回分量，动画采样时未覆盖的分量
+            // 就沿用这里的值。
+            if (node.contains("matrix") && node["matrix"].is_array() && node["matrix"].size() == 16) {
+                glm::vec3 skew{0.0F};
+                glm::vec4 perspective{0.0F};
+                if (!glm::decompose(out_node.local, out_node.scale, out_node.rotation,
+                                    out_node.translation, skew, perspective)) {
+                    out_node.scale = glm::vec3(1.0F);
+                    out_node.rotation = glm::quat(1.0F, 0.0F, 0.0F, 0.0F);
+                    out_node.translation = glm::vec3(0.0F);
+                }
+            } else {
+                if (node.contains("translation") && node["translation"].is_array() && node["translation"].size() == 3) {
+                    out_node.translation = glm::vec3(node["translation"][0].get<float>(),
+                                                     node["translation"][1].get<float>(),
+                                                     node["translation"][2].get<float>());
+                }
+                if (node.contains("rotation") && node["rotation"].is_array() && node["rotation"].size() == 4) {
+                    out_node.rotation = glm::quat(node["rotation"][3].get<float>(),  // w
+                                                  node["rotation"][0].get<float>(),  // x
+                                                  node["rotation"][1].get<float>(),  // y
+                                                  node["rotation"][2].get<float>()); // z
+                }
+                if (node.contains("scale") && node["scale"].is_array() && node["scale"].size() == 3) {
+                    out_node.scale = glm::vec3(node["scale"][0].get<float>(),
+                                               node["scale"][1].get<float>(),
+                                               node["scale"][2].get<float>());
+                }
+            }
             model.nodes.push_back(std::move(out_node));
         }
     }
@@ -671,10 +703,184 @@ Expected<GltfModel> build(const Json& root, std::vector<std::vector<std::byte>> 
         }
     }
     model.default_scene = root.value("scene", -1);
+
+    // ---- animations ----
+    if (root.contains("animations") && root["animations"].is_array()) {
+        for (const auto& animation : root["animations"]) {
+            GltfAnimation out_animation;
+            out_animation.name = animation.value("name", std::string{});
+            if (animation.contains("channels") && animation["channels"].is_array()) {
+                for (const auto& channel : animation["channels"]) {
+                    if (!channel.contains("sampler") || !channel.contains("target")) {
+                        continue;
+                    }
+                    const std::size_t sampler_index = channel["sampler"].get<std::size_t>();
+                    if (!animation.contains("samplers") || sampler_index >= animation["samplers"].size()) {
+                        continue;
+                    }
+                    const auto& target = channel["target"];
+                    if (!target.contains("node") || !target.contains("path")) {
+                        continue;
+                    }
+                    const std::string target_path = target["path"].get<std::string>();
+                    GltfAnimationPath animation_path = GltfAnimationPath::Rotation;
+                    int components = 4;
+                    if (target_path == "translation") {
+                        animation_path = GltfAnimationPath::Translation;
+                        components = 3;
+                    } else if (target_path == "scale") {
+                        animation_path = GltfAnimationPath::Scale;
+                        components = 3;
+                    } else if (target_path != "rotation") {
+                        continue;  // weights 等暂不支持
+                    }
+
+                    const auto& sampler = animation["samplers"][sampler_index];
+                    const std::string interpolation = sampler.value("interpolation", std::string{"LINEAR"});
+                    if (interpolation == "CUBICSPLINE") {
+                        // 三次样条的关键帧值混着切向量，直接当线性采样会画错。
+                        continue;
+                    }
+                    if (!sampler.contains("input") || !sampler.contains("output")) {
+                        continue;
+                    }
+                    auto times = readAccessorFloats(root, *buffers, sampler["input"].get<int>(), 1, path);
+                    if (!times) {
+                        return failAs<GltfModel>(errorText(times.error()));
+                    }
+                    auto values = readAccessorFloats(root, *buffers, sampler["output"].get<int>(), components, path);
+                    if (!values) {
+                        return failAs<GltfModel>(errorText(values.error()));
+                    }
+                    if (times->empty() || values->size() != times->size() * static_cast<std::size_t>(components)) {
+                        continue;  // 时间/关键帧数量对不上，跳过通道而不是整套失败
+                    }
+                    GltfAnimationChannel out_channel;
+                    out_channel.node = target["node"].get<int>();
+                    out_channel.path = animation_path;
+                    out_channel.step = interpolation == "STEP";
+                    out_channel.times = std::move(*times);
+                    out_channel.values = std::move(*values);
+                    out_animation.duration = std::max(out_animation.duration, out_channel.times.back());
+                    out_animation.channels.push_back(std::move(out_channel));
+                }
+            }
+            model.animations.push_back(std::move(out_animation));
+        }
+    }
     return model;
 }
 
 }  // namespace
+
+namespace {
+
+// 关键帧查找：返回插值所在区间的前一个下标，以及 [0,1] 的混合系数。
+std::pair<std::size_t, float> locateKey(const std::vector<float>& times, float time, bool step) {
+    std::size_t index = 0;
+    if (time >= times.back()) {
+        index = times.size() - 1;
+    } else {
+        while (index + 1 < times.size() && times[index + 1] <= time) {
+            ++index;
+        }
+    }
+    float blend = 0.0F;
+    if (!step && index + 1 < times.size() && times[index + 1] > times[index]) {
+        blend = (time - times[index]) / (times[index + 1] - times[index]);
+        blend = std::clamp(blend, 0.0F, 1.0F);
+    }
+    return {index, blend};
+}
+
+glm::quat readRotationKey(const GltfAnimationChannel& channel, std::size_t key) {
+    const std::size_t base = key * 4;
+    return glm::quat(channel.values[base + 3], channel.values[base + 0],
+                     channel.values[base + 1], channel.values[base + 2]);
+}
+
+glm::vec3 readVectorKey(const GltfAnimationChannel& channel, std::size_t key) {
+    const std::size_t base = key * 3;
+    return glm::vec3(channel.values[base + 0], channel.values[base + 1], channel.values[base + 2]);
+}
+
+}  // namespace
+
+std::vector<glm::mat4> sampleAnimation(const GltfModel& model, const GltfAnimation& animation, float time) {
+    std::vector<glm::vec3> translations;
+    std::vector<glm::quat> rotations;
+    std::vector<glm::vec3> scales;
+    translations.reserve(model.nodes.size());
+    rotations.reserve(model.nodes.size());
+    scales.reserve(model.nodes.size());
+    for (const GltfNode& node : model.nodes) {
+        translations.push_back(node.translation);
+        rotations.push_back(node.rotation);
+        scales.push_back(node.scale);
+    }
+
+    const float clamped_time = std::clamp(time, 0.0F, animation.duration);
+    for (const GltfAnimationChannel& channel : animation.channels) {
+        if (channel.node < 0 || channel.node >= static_cast<int>(model.nodes.size())) {
+            continue;
+        }
+        if (channel.times.empty() || channel.values.empty()) {
+            continue;
+        }
+        const auto node_index = static_cast<std::size_t>(channel.node);
+        const auto [index, blend] = locateKey(channel.times, clamped_time, channel.step);
+        if (channel.path == GltfAnimationPath::Rotation) {
+            if (channel.values.size() < channel.times.size() * 4) {
+                continue;
+            }
+            glm::quat rotation = readRotationKey(channel, index);
+            if (blend > 0.0F) {
+                rotation = glm::slerp(rotation, readRotationKey(channel, index + 1), blend);
+            }
+            rotations[node_index] = glm::normalize(rotation);
+        } else if (channel.path == GltfAnimationPath::Translation) {
+            if (channel.values.size() < channel.times.size() * 3) {
+                continue;
+            }
+            glm::vec3 value = readVectorKey(channel, index);
+            if (blend > 0.0F) {
+                value = glm::mix(value, readVectorKey(channel, index + 1), blend);
+            }
+            translations[node_index] = value;
+        } else {
+            if (channel.values.size() < channel.times.size() * 3) {
+                continue;
+            }
+            glm::vec3 value = readVectorKey(channel, index);
+            if (blend > 0.0F) {
+                value = glm::mix(value, readVectorKey(channel, index + 1), blend);
+            }
+            scales[node_index] = value;
+        }
+    }
+
+    std::vector<glm::mat4> locals;
+    locals.reserve(model.nodes.size());
+    for (std::size_t i = 0; i < model.nodes.size(); ++i) {
+        locals.push_back(glm::translate(glm::mat4(1.0F), translations[i]) *
+                         glm::mat4_cast(rotations[i]) *
+                         glm::scale(glm::mat4(1.0F), scales[i]));
+    }
+    return locals;
+}
+
+GltfAnimation mergeAnimations(const GltfModel& model) {
+    GltfAnimation merged;
+    if (!model.animations.empty()) {
+        // 名字只是给调试看的；旧客户端把合并后的动画固定叫 Walk。
+        merged.name = "Walk";
+    }
+    for (const GltfAnimation& animation : model.animations) {
+        merged.duration = std::max(merged.duration, animation.duration);
+        merged.channels.insert(merged.channels.end(), animation.channels.begin(), animation.channels.end());
+    }
+    return merged;
+}
 
 Expected<GltfModel> loadGltf(const std::string& path) {
     try {
