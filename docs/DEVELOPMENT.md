@@ -17,6 +17,11 @@ cmake --preset windows-clang-headless
 cmake --build build\clang-headless --config RelWithDebInfo --target mce-data
 ```
 
+> **旧客户端（R7 遗留）默认不构建**：它需要的 assimp 只服务于旧客户端的 glTF 加载，
+> 打开它会让任何一次配置都去编 assimp 与 libiconv。要对照旧实现时：
+> `cmake -S . -B build\clang -DMYCRAFT_BUILD_LEGACY_CLIENT=ON -DVCPKG_MANIFEST_FEATURES="image;graphics-gl;graphics-vk;game;net"`。
+> 新客户端 `mycraft-next` 不需要这些，它的实体目前是程序化立方体；glTF 加载正在迁入新引擎。
+
 冒烟测试是"新引擎长什么样"的可运行样本，**改引擎之后先跑它**：
 
 ```powershell
@@ -46,7 +51,7 @@ cd build\clang\RelWithDebInfo
 | 定位 | `--tp x y z`、`--look yaw pitch`、`--find-water`、`--seed N`、`--assets <dir>` |
 | 世界改动 | `--dig`、`--place`、`--shaft`、`--pool`、`--drop-test`（模拟按 Q 丢出快捷栏整组） |
 | 半径/光照 | `--radius N`（旧语义：可见=流式）、`--view N`（只覆盖可见）、`--verify-light`、`--light-stress N` |
-| 画面/UI | `--spin DEG`、`--time S`（水面相位）、`--no-depth`、`--paused`、`--inventory` |
+| 画面/UI | `--spin DEG`、`--time S`（水面相位）、`--tod H`（天空时刻，0-24，默认 8）、`--no-depth`、`--paused`、`--inventory` |
 
 `--paused`/`--inventory` 存在的原因：headless 下按不了键，而暂停菜单与背包只能靠按键打开——
 没有它们就无法在 CI 或截图流程里验证这两个面板。`--drop-test` 同理：`Q` 丢物品只能靠按键触发，

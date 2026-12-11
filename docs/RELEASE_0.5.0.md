@@ -6,7 +6,7 @@
 ## 结论
 
 - 新客户端 `mycraft-next` 已经能完整走一遍：开菜单 → 进世界 → 走/挖/放 → 丢物品/手持 → 退出 → 重进还原。
-- 与旧客户端相比仍缺：生物/粒子实体、联机、LOD、昼夜天空、assimp 模型（生物/猪）。
+- 与旧客户端相比仍缺：生物/粒子实体、联机、LOD、assimp 模型（生物/猪）；昼夜天空已补。
 - 旧引擎代码（`mc-client`/`game-server`、`mycraft.cpp`/`Game.cpp` 那套）与 `mycraft-android` 一律保留到补齐之后。
 - 2026-12-11 更新：掉落物、方块持久化、背包/暂停菜单/HUD、Q 丢出/手持方块、版本号 0.4.0→0.5.0 已完成；
   `README.md`、`CHANGELOG.md`、`scripts/package.ps1`、`.vscode/launch.json` 已按 `mycraft-next` 重写；
@@ -25,7 +25,7 @@
 | 暂停菜单 | 有 | 有（`Esc`：继续/保存并退出/退出） | ✅ |
 | 水面 | 静态贴图（旧 GLSL 有 timeOfDay，但新客户端不用旧着色器） | 动画（UV 扰动/漂移/高光） | ✅ |
 | 双后端 | GL + VK | GL + VK，截图两套都通 | ✅ |
-| HUD | F3 带完整数据 | 坐标/朝向/命中方块/区块数已接真值 | ⚠ 时间固定 08:00、Player ID 恒 0 |
+| HUD | F3 带完整数据 | 坐标/朝向/命中方块/区块数/时间已接真值 | ⚠ Player ID 恒 0 |
 | 设置 | 全量字段（含 AO/Mipmap/各向异性） | 假开关已诚实化：LOD/AO/Mipmap/各向异性标灰并给说明；渲染距离上限跟 `kMaxViewDistance=8` 一致；VSync 在建设备时生效（改完重启）、启动全屏生效、`set_fullscreen` 运行中可用；API 切换仍提示重启 | ⚠ 已诚实化 |
 | 联机 | 有（本地 MemoryTransport + 独立 server） | 无（`actions.connect` 是桩；连接弹窗已标灰并写明"0.5.0 单机"） | ❌ 0.5.0 按单机发布 |
 | 掉落物 | 有 | 有（破坏掉落、重力碰撞、延迟拾取、同类先叠、300s 消失；`Q` 丢 1 个、`Shift/Ctrl+Q` 丢整组） | ✅ |
@@ -33,7 +33,7 @@
 | 生物/粒子实体 | 有（pig.glb + PigAISystem） | 无 | ❌ 0.5.0 暂按单机无生物发布，需在说明里写清 |
 | 手持/挥手/生物模型 | 有（assimp `pig.glb`） | 无 | ❌ 阻塞 |
 | LOD | 有（LODManager，旧 lod.frag 未编译） | 无 | ❌ 待定 |
-| 昼夜/天空 | 有（sky.frag 太阳/星空） | 无（固定白天） | ❌ 待定 |
+| 昼夜/天空 | 有（sky.frag 太阳/星空） | 有（`sky.vert/ sky.frag`：渐变/辉光/日盘/星空，一天 300s，`--tod` 可复现） | ✅ |
 | 音频 | 无 | 无 | 两边都没有 |
 | 语言切换 | 有 | 有（中/英即时切换） | ✅ |
 

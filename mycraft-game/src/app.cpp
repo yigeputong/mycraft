@@ -43,6 +43,8 @@
 #include "game/server/WorldGenerator.h"
 #include "game/ui/Ui.h"
 #include "game/world/Raycast.h"
+#include "game/world/Sky.h"
+#include "game/world/SkyRenderer.h"
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
 
@@ -511,6 +513,8 @@ struct Options {
     float spin_degrees = 0.0F;
     // 调试：水面动画的起始秒数。同一个值重放得到同一相位，截图对比/复现用。
     float animation_time = 0.0F;
+    // 调试：昼夜循环的起始小时数（0..24）。同一个值重放，截图里的天色一致。
+    float start_time_of_day = 8.0F;
     // 调试：流式半径（数据备多远，区块）。设 0 只看脚下那一块。
     // 历史语义是"可见与数据都用它"；现在可见半径默认跟设置走，--view 单独覆盖。
     std::optional<int> terrain_radius;
@@ -604,6 +608,8 @@ struct Options {
             options.spin_degrees = std::stof(argv[++i]);
         } else if (arg == "--time" && (i + 1) < argc) {
             options.animation_time = std::stof(argv[++i]);
+        } else if (arg == "--tod" && (i + 1) < argc) {
+            options.start_time_of_day = std::stof(argv[++i]);
         } else if (arg == "--assets" && (i + 1) < argc) {
             options.assets_root = argv[++i];
         } else if (arg == "--world" && (i + 1) < argc) {
@@ -656,6 +662,7 @@ void printUsage() {
         "  --view N               只设可见半径（上限 8，流式上限 10）\n"
         "  --spin DEG             每帧额外转多少度\n"
         "  --time S               水面动画起始相位\n"
+        "  --tod H                昼夜循环起始小时（0..24，默认 8）\n"
         "  --no-depth             不挂深度目标\n"
         "  --verify-light         挖方块/退出时把增量光照与全量重算对比\n"
         "  --light-stress N       随机挖放 N 次压测光照加/减两个方向\n"
@@ -831,6 +838,7 @@ int App::run() const {
         // ---- 地形与玩家 ----
         game::world::TerrainView terrain;
         game::world::TerrainWorld terrain_world;
+        game::world::SkyRenderer sky;
         std::uint32_t world_seed = m_options.seed;
 
         // 当前打开的世界。空 = 临时世界（--play 不带 --world）：不读也不写档案，
@@ -1137,6 +1145,10 @@ int App::run() const {
         if (!terrain.initialize(*device, data)) {
             g_log.error("terrain  : 渲染初始化失败");
         }
+        // 天空只是背景层：初始化失败就退回纯色清屏，不影响地形/交互。
+        if (!sky.initialize(*device)) {
+            g_log.warn("sky     : 天空初始化失败，退回纯色背景");
+        }
 
         // 设置里存过语言就沿用；没存过就用数据层挑的默认（通常是系统语言）。
         if (!settings.language.empty() && !data.SetLanguage(settings.language)) {
@@ -1371,6 +1383,8 @@ int App::run() const {
         std::uint32_t frame_index = 0;
         // 水面动画的秒表：从 --time 起算，每帧累加 dt（dt 已被截断，够稳）。
         float animation_time_seconds = m_options.animation_time;
+        // 昼夜循环：从 --tod 起算，跟水面一样每帧推进。
+        float time_of_day = m_options.start_time_of_day;
         // 半径变了才打一行日志：滑块拖动时每帧都会经过这里，不能每帧刷屏。
         int last_view_radius = -1;
         int last_stream_radius = -1;
@@ -1428,6 +1442,9 @@ int App::run() const {
             // 卡顿一帧就把人埋进地里：dt 截断到 100ms，和物理步长无关，但足够稳。
             const float dt = static_cast<float>(std::min(delta, 0.1));
             animation_time_seconds += dt;
+            // 昼夜循环推进：与水面秒表分开走，--time 和 --tod 互不影响。
+            time_of_day = game::world::advanceTimeOfDay(time_of_day, dt);
+            state.time_of_day = time_of_day;
 
             // 设置面板的视距滑块随时可能变：可见半径与流式半径每帧重算一次。
             const Radii radii = makeRadii(m_options, state.render_distance);
@@ -1640,12 +1657,6 @@ int App::run() const {
             mc::SceneFrame scene;
             scene.begin();
             scene.setTargetExtent(frame_width, frame_height);
-            mc::RenderPass& world =
-                m_options.no_depth
-                    ? scene.addPass("world", {}, {})
-                    : scene.addPass("world", {}, terrain.depthTarget(*device, frame_width, frame_height));
-            world.setClearColor(0.42F, 0.66F, 0.92F, 1.0F);
-            world.setClearDepth(1.0F);
 
             // 相机：第一人称，眼睛在脚底上方 1.62 米。
             const float aspect =
@@ -1654,6 +1665,17 @@ int App::run() const {
             const glm::vec3 eye_pos = game::player::eye(player);
             const glm::vec3 look_dir = game::player::forward(player);
             const glm::mat4 view = glm::lookAt(eye_pos, eye_pos + look_dir, glm::vec3(0.0F, 1.0F, 0.0F));
+
+            // 天空先画：它由全屏三角形覆盖整屏，并负责清颜色与深度；world pass 直接复用
+            // 朝同一深度目标，不再清屏。天空没就绪（管线失败）时退回旧行为：world 清屏。
+            const mc::TextureHandle depth_target =
+                m_options.no_depth ? mc::TextureHandle{} : terrain.depthTarget(*device, frame_width, frame_height);
+            sky.addPass(scene, view, projection, time_of_day, eye_pos, depth_target);
+
+            mc::RenderPass& world = scene.addPass("world", {}, depth_target);
+            if (!sky.ready()) {
+                world.setClearColor(0.42F, 0.66F, 0.92F, 1.0F);
+            }
             terrain.addPackets(world, projection * view, animation_time_seconds,
                                game::world::ViewCull{
                                    .center_chunk_x = player_chunk_x,
@@ -1814,6 +1836,7 @@ int App::run() const {
 
         g_log.info("frames  : {}", frame_index);
         device->waitIdle();
+        sky.shutdown();
         terrain.shutdown();
         ui.shutdown();
         mc::imgui::shutdown();

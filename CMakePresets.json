@@ -20,7 +20,7 @@
             "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
             "cacheVariables": {
                 "VCPKG_TARGET_TRIPLET": "x64-windows-static-md",
-                "VCPKG_MANIFEST_FEATURES": "image;graphics-gl;graphics-vk;game;net",
+                "VCPKG_MANIFEST_FEATURES": "image;graphics-gl;graphics-vk;net",
                 "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL"
             }
         },

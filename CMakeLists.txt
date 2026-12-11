@@ -42,7 +42,11 @@ option(MC_ENABLE_IMGUI "MyCraft: ImGui 平台层" ON)
 option(MC_ENABLE_RHI_GL "MyCraft: OpenGL 4.6 后端" ON)
 option(MC_ENABLE_RHI_VK "MyCraft: Vulkan 1.3 后端" ON)
 option(MC_ENABLE_NET    "MyCraft: 传输层（SDL3_net）" ON)
-option(MYCRAFT_BUILD_GAME "构建游戏与服务端（需要旧引擎、assimp、SDL3_net）" ON)
+option(MYCRAFT_BUILD_GAME "构建游戏与服务端（mycraft-next；旧客户端另见 MYCRAFT_BUILD_LEGACY_CLIENT）" ON)
+# 旧引擎客户端（Game.cpp/client/、mc-client、game-server、mycraft-server、旧 GLSL 着色器）
+# 是 R7 遗留。0.5.0 起默认关闭：它需要的 assimp 只服务于旧客户端的 glTF 加载，
+# 打开它会让任何构建都被 assimp 编译拖住。要对照/移植旧功能时再 -D 打开。
+option(MYCRAFT_BUILD_LEGACY_CLIENT "构建旧引擎客户端（R7 遗留，需要 assimp）" OFF)
 option(MYCRAFT_BUILD_TESTS "构建 RHI 冒烟测试" ON)
 option(MYCRAFT_BUILD_UNIT_TESTS "构建按模块拆分的单元测试（CTest）" ON)
 if(MYCRAFT_BUILD_UNIT_TESTS)
@@ -64,10 +68,10 @@ if(MYCRAFT_GRAPHICS)
     # 贴图解码（PNG -> 2D 数组）
     find_package(SDL3_image CONFIG REQUIRED)
 endif()
-if(MC_ENABLE_RHI_GL OR MYCRAFT_BUILD_GAME)
+if(MC_ENABLE_RHI_GL OR MYCRAFT_BUILD_LEGACY_CLIENT)
     find_package(glad CONFIG REQUIRED)
 endif()
-if(MC_ENABLE_RHI_VK OR MYCRAFT_BUILD_GAME)
+if(MC_ENABLE_RHI_VK OR MYCRAFT_BUILD_LEGACY_CLIENT)
     find_package(volk                      CONFIG REQUIRED)
     # 只依赖 vulkan-headers，不依赖 vulkan-loader：加载器由 volk 在运行期自己找
     # （vulkan-1.dll / libvulkan.so）。所以这里 QUIET，拿不到就完全不链 Vulkan::Vulkan。
@@ -84,12 +88,13 @@ else()
 endif()
 # ---- 网络：引擎的传输层与旧引擎的 mc-net 都用 SDL3_net ------------------
 # 拆成独立 feature 之后，headless 构建（关掉 MC_ENABLE_NET）不会拉它。
-if(MC_ENABLE_NET OR MYCRAFT_BUILD_GAME)
+if(MC_ENABLE_NET OR MYCRAFT_BUILD_LEGACY_CLIENT)
     find_package(SDL3_net CONFIG REQUIRED)
 endif()
-# ---- 旧引擎：只有要构建游戏才找 ---------------------------------------
+# ---- 旧引擎：只有要构建旧客户端才找 -----------------------------------
 # R7 把游戏迁到新引擎之后，这几行连同 mycraft/CMakeLists.txt 里的旧引擎目标一起删。
-if(MYCRAFT_BUILD_GAME)
+# 新客户端只需要 mc（新引擎）：它的程序化实体不读任何模型文件，不需要 assimp。
+if(MYCRAFT_BUILD_LEGACY_CLIENT)
     find_package(assimp   CONFIG REQUIRED)
 endif()
 # =============================================================================

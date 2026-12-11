@@ -1,4 +1,9 @@
 # ============================================================
+# 旧引擎客户端相关目标（game-server / mycraft / mycraft-server / 旧 GLSL）
+# 只在 MYCRAFT_BUILD_LEGACY_CLIENT=ON 时构建。新客户端 mycraft-next 不依赖它们。
+# ============================================================
+if(MYCRAFT_BUILD_LEGACY_CLIENT)
+# ============================================================
 # game-server 静态库 (桌面和安卓都需要)
 # ============================================================
 add_library(game-server STATIC
@@ -33,34 +38,42 @@ set(CLIENT_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ModelLoader.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/client/RenderSystem.cpp
 )
+endif()  # MYCRAFT_BUILD_LEGACY_CLIENT（game-server 与旧客户端源）
 
+# ============================================================
+# 客户端（旧 mycraft 只在 MYCRAFT_BUILD_LEGACY_CLIENT=ON 时构建）
+# ============================================================
 if(ANDROID)
-    # Android 平台：编译成动态库，名字叫 main
-    add_library(main SHARED ${CLIENT_SRCS})
-    target_include_directories(main PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    
-    # 安卓下没有 SDL3::SDL3main 这个 Target，直接链接 SDL3::SDL3 即可。
-    # 安卓的入口点是通过 Java 层的 SDLActivity 调用 JNI 处理的。
-    target_link_libraries(main PRIVATE 
-        game-server mc-client project_options project_sanitizer 
-        SDL3::SDL3 GLESv3
-    )
-    target_compile_definitions(main PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
-else()
-    # 桌面平台：保持原样编译成 exe
-    add_executable(mycraft ${CLIENT_SRCS})
-    target_include_directories(mycraft PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_link_libraries(mycraft PRIVATE game-server mc-client mce-data project_options project_sanitizer)
-    target_compile_definitions(mycraft PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
-
-    # 桌面端的 ASan 运行时拷贝
-    if(DEFINED ASAN_DLL_FILE)
-        add_custom_command(TARGET mycraft POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${ASAN_DLL_FILE}"
-                "$<TARGET_FILE_DIR:mycraft>/"
-            COMMENT "Copying ASan runtime DLL to mycraft"
+    if(MYCRAFT_BUILD_LEGACY_CLIENT)
+        # Android 平台：编译成动态库，名字叫 main
+        add_library(main SHARED ${CLIENT_SRCS})
+        target_include_directories(main PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+        
+        # 安卓下没有 SDL3::SDL3main 这个 Target，直接链接 SDL3::SDL3 即可。
+        # 安卓的入口点是通过 Java 层的 SDLActivity 调用 JNI 处理的。
+        target_link_libraries(main PRIVATE 
+            game-server mc-client project_options project_sanitizer 
+            SDL3::SDL3 GLESv3
         )
+        target_compile_definitions(main PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
+    endif()
+else()
+    # 桌面平台：旧客户端保持原样编译成 exe
+    if(MYCRAFT_BUILD_LEGACY_CLIENT)
+        add_executable(mycraft ${CLIENT_SRCS})
+        target_include_directories(mycraft PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+        target_link_libraries(mycraft PRIVATE game-server mc-client mce-data project_options project_sanitizer)
+        target_compile_definitions(mycraft PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
+
+        # 桌面端的 ASan 运行时拷贝
+        if(DEFINED ASAN_DLL_FILE)
+            add_custom_command(TARGET mycraft POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${ASAN_DLL_FILE}"
+                    "$<TARGET_FILE_DIR:mycraft>/"
+                COMMENT "Copying ASan runtime DLL to mycraft"
+            )
+        endif()
     endif()
 
     # ============================================================
@@ -78,6 +91,8 @@ else()
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/ChunkMesher.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/TerrainView.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/TerrainWorld.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/world/Sky.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/world/SkyRenderer.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/world/Raycast.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/player/Player.cpp
             # 地形生成器：只依赖 mc + 数据层，已经不再碰旧引擎的日志与渲染。
@@ -99,6 +114,8 @@ else()
                 shaders/terrain.vert.hlsl
                 shaders/terrain.frag.hlsl
     shaders/water.frag.hlsl
+    shaders/sky.vert.hlsl
+    shaders/sky.frag.hlsl
             OUTPUT_DIR ${MYCRAFT_NEXT_SHADER_DIR}
         )
         add_custom_command(TARGET mycraft-next POST_BUILD
@@ -118,7 +135,8 @@ else()
         set_property(TARGET mycraft-next APPEND PROPERTY LINK_DEPENDS ${mycraft-next_SHADER_OUTPUTS})
     endif()
 
-    # 桌面端专用的独立服务端
+    # 桌面端专用的独立服务端（旧引擎服务端）
+    if(MYCRAFT_BUILD_LEGACY_CLIENT)
     add_executable(mycraft-server ${CMAKE_CURRENT_SOURCE_DIR}/src/serverMain.cpp)
     target_include_directories(mycraft-server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(mycraft-server PRIVATE game-server project_options project_sanitizer)
@@ -131,11 +149,13 @@ else()
         "$<$<NOT:$<CONFIG:Debug>>:ucrt.lib;msvcrt.lib>"
         oldnames.lib
     )
+    endif()
 endif()
 
 # ============================================================
-# Shader 编译 (两端都需要)
+# Shader 编译（旧客户端专用）
 # ============================================================
+if(MYCRAFT_BUILD_LEGACY_CLIENT)
 add_glsl_shader(shader_mesh   mesh)
 add_glsl_shader(shader_sky    sky)
 add_glsl_shader(shader_post   post)
@@ -158,6 +178,7 @@ else()
     )
     add_dependencies(copy_assets mycraft)
 endif()
+endif()  # MYCRAFT_BUILD_LEGACY_CLIENT（旧 GLSL 着色器与 copy_assets）
 
 # ============================================================
 # 世界覆盖层单元测试（doctest + CTest）
@@ -197,4 +218,15 @@ if(NOT ANDROID AND MYCRAFT_BUILD_TESTS AND MYCRAFT_BUILD_UNIT_TESTS)
         MC_GAME_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
     )
     add_test(NAME entity COMMAND mc-test-entity)
+
+    # 天空：昼夜循环的纯 CPU 公式（与着色器同源，不碰 GPU）。
+    add_executable(mc-test-sky
+        tests/sky_tests.cpp
+        src/world/Sky.cpp
+    )
+    target_include_directories(mc-test-sky PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-sky PRIVATE
+        mc doctest::doctest project_options project_sanitizer
+    )
+    add_test(NAME sky COMMAND mc-test-sky)
 endif()

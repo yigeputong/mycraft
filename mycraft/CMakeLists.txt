@@ -7,7 +7,7 @@
 # 它要 assimp / glm / glad / SDL3_image / SDL3_net，把它们全挂在游戏开关下面，
 # 引擎自己（mce-*）才能在没有任何图形 SDK 的机器上构建。
 # ============================================================
-if(MYCRAFT_BUILD_GAME)
+if(MYCRAFT_BUILD_LEGACY_CLIENT)
 add_library(mc-ecs INTERFACE)
 target_include_directories(mc-ecs INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
@@ -25,11 +25,14 @@ target_link_libraries(mc-core
 )
 target_include_directories(mc-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-# 桌面端：iconv 是 SDL3 的底层依赖，在引擎层消化
-# 通过 PUBLIC 传播给所有使用方（mc-net / mc-client / game-server / mycraft），业务层无需感知
+# 桌面端：iconv 曾经是"SDL3 的底层依赖"的防御性链接，但 SDL3 端口自身并不依赖它，
+# 引擎源码也没有任何 iconv 调用。0.5.0 起不再强制找 libiconv，免得为了一个符号都
+# 用不到的库去构建整个 GNU libiconv；系统里恰好有就链上，没有也不影响。
 if(NOT ANDROID)
-    find_package(Iconv REQUIRED)
-    target_link_libraries(mc-core PUBLIC Iconv::Iconv)
+    find_package(Iconv QUIET)
+    if(Iconv_FOUND)
+        target_link_libraries(mc-core PUBLIC Iconv::Iconv)
+    endif()
 endif()
 
 # Android 端：NDK bionic 不提供标准 iconv 符号
