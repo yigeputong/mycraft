@@ -39,7 +39,7 @@
 3. ~~水面是静态第 0 帧，未做动画~~（已做：仍取 `water_still.png` 的第 0 帧，动画靠 `water.frag` 里的 UV 扰动/漂移/高光，不换帧；时间经 push constant 传入，`--time` 可复现同一相位）。
 4. ~~Vulkan 的 `captureFrame` 未实现~~（已做：交换链加 `TRANSFER_SRC_BIT`，抓取时 PRESENT→TRANSFER_SRC→拷贝到 CPU 可见缓冲→转回 PRESENT，提交后用围栏等 GPU 落盘；`endFrame()` 通过 `m_frame_submitted` 跳过重复提交，只做 present。交换链通常是 BGRA，读回时换序成 RGBA 并把行序翻转成 GL 的"从下往上"，两个后端的 PNG 截图现在一致）。
 5. ~~光照用简化模型（无 section 分块、无增量增删）~~（已做：增量加/减 BFS，`setBlock` 只动受影响的光网；存储仍是区块整列数组、不是 MC 的 section 稀疏表，留到需要省内存时再拆；`--verify-light` 可把当前光照与"从方块数据全量重做"逐格对比，`--light-stress N` 随机挖放 N 次（每次还原）专压加/减两个方向，配合 `--verify-light` 逐次校验）。
-6. 下一步（补齐后再评估 0.5.0）：实体/掉落物/粒子/音频/手持与挥手、联机（`actions.connect` 仍是桩）、LOD/昼夜天空、旧引擎与旧客户端清理（`mycraft-android` 也指向旧源码，需要一并处理）；文档（`docs/DEVELOPMENT.md` 与 `docs/ENGINE_API.md`）仍以旧引擎为主，等旧代码删掉时统一重写。
+6. 下一步（补齐后再评估 0.5.0，逐项对比与删除清单见 `docs/RELEASE_0.5.0.md`）：实体/掉落物/粒子/音频/手持与挥手、联机（`actions.connect` 仍是桩）、LOD/昼夜天空、旧引擎与旧客户端清理（`mycraft-android` 也指向旧源码，需要一并处理）；文档（`docs/DEVELOPMENT.md` 与 `docs/ENGINE_API.md`）仍以旧引擎为主，等旧代码删掉时统一重写。
 
 ## 规矩
 
