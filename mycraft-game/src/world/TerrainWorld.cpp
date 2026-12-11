@@ -52,6 +52,9 @@ void TerrainWorld::reset() {
     // 换世界：区块键只由坐标决定，旧数据不清掉就会和新种子混在一起。
     m_chunks.clear();
     m_dirty.clear();
+    // 覆盖层也属于旧世界，不清掉会把旧世界的挖放带到新世界里。
+    clearEdits();
+    m_edit_revision = 0;
     m_generator.reset();
     m_data = nullptr;
 }
@@ -67,6 +70,9 @@ void TerrainWorld::ensureAround(int center_x, int center_z, int radius) {
                 continue;
             }
             Chunk generated = m_generator->GenerateChunk(chunk_x, chunk_z);
+            // 先生成、再盖覆盖层、最后算光：被挖开的洞穴要按挖开后的形状算天光，
+            // 被填上的洞也不会再从上面漏光。
+            applyEdits(generated, chunk_x, chunk_z);
             rebuildSkyLight(generated);
             rebuildBlockLight(generated);
             const auto [it, inserted] = m_chunks.emplace(key, std::move(generated));
@@ -754,6 +760,8 @@ bool TerrainWorld::setBlock(int world_x, int world_y, int world_z, mc::BlockId i
     // 方块变了，光要跟着增量更新：填上会挡住下面的光，挖开会让光漏下去，
     // 只有局部那几格变化，不再整块 65536 格重算。
     updateLightOnBlockChange(world_x, world_y, world_z, old_id, id, old_low, new_low);
+    // 改动同时进覆盖层：这个区块被 trim 掉再生成时要能还原。
+    recordEdit(world_x, world_y, world_z, id);
 
     markDirty(chunk_x, chunk_z);
     // 边界面剔不剔除取决于邻居，所以边界改动要连邻居一起重建。
@@ -770,6 +778,72 @@ bool TerrainWorld::setBlock(int world_x, int world_y, int world_z, mc::BlockId i
         markDirty(chunk_x, chunk_z + 1);
     }
     return true;
+}
+
+std::uint64_t TerrainWorld::editSlotKey(int world_x, int world_y, int world_z) noexcept {
+    // 先转无符号再截位：负坐标不会触发右移实现定义行为，够用的位数也能避开
+    // 巨大的哈希键。8192 公里外才会撞键，远超这个世界能走到的范围。
+    const std::uint64_t unsigned_x = static_cast<std::uint32_t>(world_x) & 0x1FFFFFU;
+    const std::uint64_t unsigned_z = static_cast<std::uint32_t>(world_z) & 0x1FFFFFU;
+    return (unsigned_x << 37U) | (unsigned_z << 16U) | (static_cast<std::uint64_t>(world_y) & 0xFFFFU);
+}
+
+void TerrainWorld::setEdits(std::vector<BlockEdit> edits) {
+    clearEdits();
+    m_edits.reserve(edits.size());
+    for (const BlockEdit& edit : edits) {
+        if (edit.y < 0 || edit.y >= CHUNK_SIZE_Y) {
+            continue;
+        }
+        // 方块 id 来自文件，必须落在数据表范围内：越界 id 会让网格化读到空定义。
+        if (m_data != nullptr && edit.id != mc::AIR_ID && edit.id >= m_data->Count()) {
+            continue;
+        }
+        const std::uint64_t slot = editSlotKey(edit.x, edit.y, edit.z);
+        if (const auto it = m_edit_slots.find(slot); it != m_edit_slots.end()) {
+            m_edits[it->second].id = edit.id;
+            continue;
+        }
+        const std::size_t index = m_edits.size();
+        m_edits.push_back(edit);
+        m_edit_slots.emplace(slot, index);
+        m_edits_by_chunk[chunkKey(worldToChunk(edit.x, CHUNK_SIZE_X), worldToChunk(edit.z, CHUNK_SIZE_Z))].push_back(
+            index);
+    }
+}
+
+void TerrainWorld::clearEdits() noexcept {
+    m_edits.clear();
+    m_edit_slots.clear();
+    m_edits_by_chunk.clear();
+}
+
+void TerrainWorld::recordEdit(int world_x, int world_y, int world_z, mc::BlockId id) {
+    const std::uint64_t slot = editSlotKey(world_x, world_y, world_z);
+    if (const auto it = m_edit_slots.find(slot); it != m_edit_slots.end()) {
+        m_edits[it->second].id = id;
+        ++m_edit_revision;
+        return;
+    }
+    const std::size_t index = m_edits.size();
+    m_edits.push_back(BlockEdit{world_x, world_y, world_z, id});
+    m_edit_slots.emplace(slot, index);
+    m_edits_by_chunk[chunkKey(worldToChunk(world_x, CHUNK_SIZE_X), worldToChunk(world_z, CHUNK_SIZE_Z))].push_back(
+        index);
+    ++m_edit_revision;
+}
+
+void TerrainWorld::applyEdits(Chunk& chunk, int chunk_x, int chunk_z) const {
+    const auto it = m_edits_by_chunk.find(chunkKey(chunk_x, chunk_z));
+    if (it == m_edits_by_chunk.end()) {
+        return;
+    }
+    for (const std::size_t index : it->second) {
+        const BlockEdit& edit = m_edits[index];
+        const int local_x = edit.x - chunk_x * CHUNK_SIZE_X;
+        const int local_z = edit.z - chunk_z * CHUNK_SIZE_Z;
+        ChunkSet(chunk, local_x, edit.y, local_z, edit.id);
+    }
 }
 
 }  // namespace game::world

@@ -167,6 +167,41 @@ public:
     bool setBlock(int world_x, int world_y, int world_z, mc::BlockId id);
 
     /**
+     * 一个被玩家改过的方块，是生成器之上的"覆盖层"。
+     *
+     * 区块数据本身不落盘：重新打开世界时按种子重生成，再把这些覆盖按坐标写回去。
+     * 这样世界文件只随玩家的真实改动增长，而不是随走过的区块增长。
+     */
+    struct BlockEdit {
+        int x = 0;
+        int y = 0;
+        int z = 0;
+        mc::BlockId id = mc::AIR_ID;
+    };
+
+    /**
+     * 用存档里的覆盖层替换当前的改动表。
+     *
+     * 换世界时应当先 `reset()`（它会把改动表一起清空），再调用这里。条目只会在
+     * 区块生成时生效，所以必须在 `ensureAround()` 之前调用。
+     *
+     * \param edits 覆盖表；y 越界或方块 id 不在数据里的条目会被丢掉。
+     */
+    void setEdits(std::vector<BlockEdit> edits);
+
+    /** 清空改动表（`reset()` 也会调用它）。 */
+    void clearEdits() noexcept;
+
+    /** \returns 当前覆盖层，按记录顺序排列。 */
+    [[nodiscard]] const std::vector<BlockEdit>& edits() const noexcept { return m_edits; }
+
+    /**
+     * 改动计数：每次成功的 `setBlock` 都加一（同一格重复改只增加计数，不增加条目）。
+     * 存档层靠它判断"自上次落盘以来有没有变化"。
+     */
+    [[nodiscard]] std::uint64_t revision() const noexcept { return m_edit_revision; }
+
+    /**
      * 自上次 `clearDirty()` 以来被改动过的区块键。
      *
      * 渲染层按这个列表重建网格；列表可能包含未加载的区块键（边界相邻块刚被
@@ -293,12 +328,27 @@ private:
 
     void markDirty(int chunk_x, int chunk_z);
 
+    /** 把一格改动记进覆盖层；同一坐标覆盖旧值，覆盖层不会因为反复挖放无限膨胀。 */
+    void recordEdit(int world_x, int world_y, int world_z, mc::BlockId id);
+
+    /** 生成区块之后、算光照之前，把这个区块的覆盖层写回去。 */
+    void applyEdits(Chunk& chunk, int chunk_x, int chunk_z) const;
+
+    /** 覆盖层的去重键：x/z 各 21 位、y 16 位；世界坐标远超这个范围才会撞。 */
+    [[nodiscard]] static std::uint64_t editSlotKey(int world_x, int world_y, int world_z) noexcept;
+
     std::string m_last_light_change;
 
     const mc::GameData* m_data = nullptr;
     std::unique_ptr<server::TerrainGenerator> m_generator;
     std::unordered_map<std::uint64_t, Chunk> m_chunks;
     std::vector<std::uint64_t> m_dirty;
+    std::vector<BlockEdit> m_edits;
+    // 位置 → m_edits 下标；重复改同一格时原地覆盖。
+    std::unordered_map<std::uint64_t, std::size_t> m_edit_slots;
+    // 区块键 → 该区块的覆盖下标；生成区块时只取自己那几条。
+    std::unordered_map<std::uint64_t, std::vector<std::size_t>> m_edits_by_chunk;
+    std::uint64_t m_edit_revision = 0;
 };
 
 }  // namespace game::world

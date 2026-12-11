@@ -33,6 +33,7 @@
 #include <imgui.h>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -391,6 +392,105 @@ void savePlayer(std::string_view directory, const game::player::State& player, c
     }
 }
 
+// ---- 方块覆盖层 ----
+// 世界本身不落盘：重进世界时按种子重新生成，再把这些"玩家改过的格子"写回去。
+// 格式刻意做成定长二进制——几十万格改动塞进 JSON 又大又慢，而且没必要可读。
+
+constexpr const char* kBlocksFile = "blocks.bin";
+constexpr std::uint16_t kBlocksVersion = 1;
+// "MCBE" + version(u16) + reserved(u16) + count(u32)
+constexpr std::size_t kBlocksHeaderBytes = 12;
+// x(i32) + y(i32) + z(i32) + id(u16) + reserved(u16)
+constexpr std::size_t kBlocksEntryBytes = 16;
+// 14 B/条封顶约 560 MiB：挡住损坏文件里一个荒唐的 count，避免 reserve 炸内存。
+constexpr std::uint32_t kMaxBlockEdits = 40'000'000U;
+
+template <typename T>
+void appendNative(std::vector<std::byte>& out, T value) {
+    const auto* bytes = reinterpret_cast<const std::byte*>(&value);
+    out.insert(out.end(), bytes, bytes + sizeof(T));
+}
+
+template <typename T>
+[[nodiscard]] T readNative(const std::byte* source) noexcept {
+    T value{};
+    std::memcpy(&value, source, sizeof(T));
+    return value;
+}
+
+// 没有 blocks.bin 是正常情况（这个世界的方块还没被改过），读失败只返回空表。
+[[nodiscard]] std::vector<game::world::TerrainWorld::BlockEdit> loadBlocks(std::string_view directory) {
+    std::vector<game::world::TerrainWorld::BlockEdit> edits;
+    auto bytes = mc::readFileBytes(mc::pathJoin(directory, kBlocksFile));
+    if (!bytes) {
+        return edits;
+    }
+    if (bytes->size() < kBlocksHeaderBytes) {
+        g_log.warn("blocks  : {} 太短（{} 字节），忽略", kBlocksFile, bytes->size());
+        return edits;
+    }
+    const std::byte* data = bytes->data();
+    if (data[0] != static_cast<std::byte>('M') || data[1] != static_cast<std::byte>('C') ||
+        data[2] != static_cast<std::byte>('B') || data[3] != static_cast<std::byte>('E')) {
+        g_log.warn("blocks  : {} 魔数不对，忽略", kBlocksFile);
+        return edits;
+    }
+    const std::uint16_t version = readNative<std::uint16_t>(data + 4);
+    if (version != kBlocksVersion) {
+        g_log.warn("blocks  : {} 版本 {} 不支持，忽略", kBlocksFile, version);
+        return edits;
+    }
+    const std::uint32_t count = readNative<std::uint32_t>(data + 8);
+    const std::size_t expected = kBlocksHeaderBytes + static_cast<std::size_t>(count) * kBlocksEntryBytes;
+    if (count > kMaxBlockEdits || bytes->size() != expected) {
+        g_log.warn("blocks  : {} 大小不符（count {}，{} 字节），忽略", kBlocksFile, count, bytes->size());
+        return edits;
+    }
+    edits.reserve(count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const std::byte* entry = data + kBlocksHeaderBytes + static_cast<std::size_t>(i) * kBlocksEntryBytes;
+        game::world::TerrainWorld::BlockEdit edit;
+        edit.x = static_cast<int>(readNative<std::int32_t>(entry));
+        edit.y = static_cast<int>(readNative<std::int32_t>(entry + 4));
+        edit.z = static_cast<int>(readNative<std::int32_t>(entry + 8));
+        edit.id = readNative<std::uint16_t>(entry + 12);
+        edits.push_back(edit);
+    }
+    return edits;
+}
+
+// 先写 .tmp 再改名：写到一半崩溃时旧文件仍然完整，不会让世界变成半截。
+void saveBlocks(std::string_view directory, const game::world::TerrainWorld& terrain) {
+    const std::vector<game::world::TerrainWorld::BlockEdit>& edits = terrain.edits();
+    std::vector<std::byte> bytes;
+    bytes.reserve(kBlocksHeaderBytes + edits.size() * kBlocksEntryBytes);
+    bytes.push_back(static_cast<std::byte>('M'));
+    bytes.push_back(static_cast<std::byte>('C'));
+    bytes.push_back(static_cast<std::byte>('B'));
+    bytes.push_back(static_cast<std::byte>('E'));
+    appendNative(bytes, kBlocksVersion);
+    appendNative(bytes, static_cast<std::uint16_t>(0));
+    appendNative(bytes, static_cast<std::uint32_t>(edits.size()));
+    for (const game::world::TerrainWorld::BlockEdit& edit : edits) {
+        appendNative(bytes, static_cast<std::int32_t>(edit.x));
+        appendNative(bytes, static_cast<std::int32_t>(edit.y));
+        appendNative(bytes, static_cast<std::int32_t>(edit.z));
+        appendNative(bytes, static_cast<std::uint16_t>(edit.id));
+        appendNative(bytes, static_cast<std::uint16_t>(0));
+    }
+
+    const std::string path = mc::pathJoin(directory, kBlocksFile);
+    const std::string temporary = path + ".tmp";
+    if (mc::Status status = mc::writeFileBytes(temporary, bytes); !status) {
+        g_log.error("blocks save failed: {}", status.error().message);
+        return;
+    }
+    if (!SDL_RenamePath(temporary.c_str(), path.c_str())) {
+        g_log.error("blocks rename failed: {} ({})", SDL_GetError(), path);
+        (void)SDL_RemovePath(temporary.c_str());
+    }
+}
+
 struct Options {
     bool use_vulkan = false;
     bool headless = false;
@@ -673,6 +773,9 @@ int App::run() const {
         bool world_active = false;
         // 菜单里点"进入世界"之后，在帧边界真正换（理由见循环开头）。
         std::string pending_world_id;
+        // 方块覆盖层落盘：每 10 秒看一眼改动计数，只有真改过才写。
+        std::uint64_t last_saved_revision = 0;
+        float autosave_timer = 0.0F;
 
         // 首帧按设置里的可见距离先把地形备好，进循环后每帧跟着滑块重算。
         const Radii initial_radii = makeRadii(m_options, settings.render_distance);
@@ -709,6 +812,10 @@ int App::run() const {
             current_world_id = meta->id;
             current_world_dir = meta->directory;
             world_seed = meta->seed;
+            // 覆盖层要在任何 ensureAround() 之前装好：区块生成完就立刻算光照，
+            // 晚一步的话挖开的洞穴会按原始地形算光，画面要等下一次重建才正确。
+            terrain_world.setEdits(loadBlocks(current_world_dir));
+            last_saved_revision = terrain_world.revision();
             world_active = false;
 
             if (const auto saved = loadPlayer(current_world_dir, data)) {
@@ -741,8 +848,9 @@ int App::run() const {
             state.world_seed = world_seed;
             state.selected_world_id = current_world_id;
             world_active = !current_world_dir.empty();
-            g_log.info("world   : {}（种子 {}；玩家 {:.1f}, {:.1f}, {:.1f}）", current_world_id, world_seed,
-                       player.position.x, player.position.y, player.position.z);
+            g_log.info("world   : {}（种子 {}；玩家 {:.1f}, {:.1f}, {:.1f}；方块改动 {} 处）", current_world_id,
+                       world_seed, player.position.x, player.position.y, player.position.z,
+                       terrain_world.edits().size());
             return true;
         };
 
@@ -1005,9 +1113,10 @@ int App::run() const {
             return false;
         };
         actions.enter_game = [&state]() { state.state = game::ui::GameState::Playing; };
-        actions.back_to_menu = [&state, &world_active, &current_world_dir, &player]() {
+        actions.back_to_menu = [&state, &world_active, &current_world_dir, &player, &terrain_world]() {
             // 先落盘再回菜单：返回菜单后 UI 里的玩家状态会被清掉，晚了就没得存。
             if (world_active && !current_world_dir.empty()) {
+                saveBlocks(current_world_dir, terrain_world);
                 savePlayer(current_world_dir, player, state);
                 touchWorld(current_world_dir);
                 world_active = false;
@@ -1158,6 +1267,7 @@ int App::run() const {
             // 提交完（waitIdle），否则被释放的顶点缓冲可能还挂在 in-flight 命令里。
             if (!pending_world_id.empty()) {
                 if (world_active && !current_world_dir.empty()) {
+                    saveBlocks(current_world_dir, terrain_world);
                     savePlayer(current_world_dir, player, state);
                     touchWorld(current_world_dir);
                 }
@@ -1280,6 +1390,19 @@ int App::run() const {
                 terrain_world.clearDirty();
             }
 
+            // 自动落盘：只在有改动时写，崩溃最多丢 10 秒的挖放。写在 beginFrame 后、
+            // 场景录制前，不会打断 in-flight 的命令。
+            if (world_active && !current_world_dir.empty()) {
+                autosave_timer += dt;
+                if (autosave_timer >= 10.0F) {
+                    autosave_timer = 0.0F;
+                    if (terrain_world.revision() != last_saved_revision) {
+                        saveBlocks(current_world_dir, terrain_world);
+                        last_saved_revision = terrain_world.revision();
+                    }
+                }
+            }
+
             // 同步给 HUD 的玩家信息
             if (m_options.headless && frame_index < 2U) {
                 g_log.info("player  : ({:.2f}, {:.2f}, {:.2f}) ground={} 区块 {}", player.position.x, player.position.y,
@@ -1384,8 +1507,9 @@ int App::run() const {
             }
         }
 
-        // 退出前把最后一次位置/背包写回：窗口关闭、ESC、headless 自退都走这里。
+        // 退出前把最后一次位置/背包/方块改动写回：窗口关闭、ESC、headless 自退都走这里。
         if (world_active && !current_world_dir.empty()) {
+            saveBlocks(current_world_dir, terrain_world);
             savePlayer(current_world_dir, player, state);
             touchWorld(current_world_dir);
             world_active = false;

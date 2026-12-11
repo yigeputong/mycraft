@@ -149,3 +149,26 @@ else()
     )
     add_dependencies(copy_assets mycraft)
 endif()
+
+# ============================================================
+# 世界覆盖层单元测试（doctest + CTest）
+# ============================================================
+# 只编 TerrainWorld 和它依赖的生成器，不拖旧客户端；数据直接读 mycraft-game/assets。
+# 新客户端本身就是我的世界编辑层，方块持久化的契约值得每个改动跑一遍。
+if(NOT ANDROID AND MYCRAFT_BUILD_TESTS AND MYCRAFT_BUILD_UNIT_TESTS)
+    find_package(doctest CONFIG REQUIRED)
+    add_executable(mc-test-world
+        tests/world_tests.cpp
+        src/world/TerrainWorld.cpp
+        src/server/WorldGenerator.cpp
+        src/server/DensityFunctionJson.cpp
+    )
+    target_include_directories(mc-test-world PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-world PRIVATE
+        mc doctest::doctest nlohmann_json::nlohmann_json project_options project_sanitizer
+    )
+    target_compile_definitions(mc-test-world PRIVATE
+        MC_GAME_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+    )
+    add_test(NAME world COMMAND mc-test-world)
+endif()
