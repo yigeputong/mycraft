@@ -34,6 +34,8 @@ mc_add_unit_test(data mc)
 # asset 需要贴图解码（mce-asset），scene 只需要 rhi 头——两者都只在图形后端开启时存在。
 if(TARGET mce-asset)
     mc_add_unit_test(asset mce-asset mce-data)
+    # glTF 解析在同一层：坏文件必须给错误而不是崩溃。
+    mc_add_unit_test(gltf mce-asset)
 endif()
 if(TARGET mce-rhi)
     mc_add_unit_test(scene mce-rhi)

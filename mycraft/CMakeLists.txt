@@ -325,10 +325,14 @@ endif()
 
 # ---- mce-asset：贴图与着色器的加载（PNG -> 数组贴图、按后端挑 SPIR-V 变体）----
 if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
-    add_library(mce-asset STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/asset.cpp)
+    add_library(mce-asset STATIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/asset.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/gltf.cpp
+    )
     target_link_libraries(mce-asset
         PUBLIC mce-rhi SDL3_image::SDL3_image
-        PRIVATE project_options project_sanitizer
+        # glTF 的 JSON 解析用 nlohmann；它是 PRIVATE——消费方不需要看见这条依赖。
+        PRIVATE nlohmann_json::nlohmann_json project_options project_sanitizer
     )
     target_compile_definitions(mce-asset PUBLIC MC_ENABLE_ASSET=1)
 endif()
