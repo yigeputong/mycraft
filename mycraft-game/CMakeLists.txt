@@ -93,6 +93,7 @@ else()
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/TerrainWorld.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/Sky.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/SkyRenderer.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/world/ModelRenderer.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/world/Raycast.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/player/Player.cpp
             # 地形生成器：只依赖 mc + 数据层，已经不再碰旧引擎的日志与渲染。
@@ -116,6 +117,8 @@ else()
     shaders/water.frag.hlsl
     shaders/sky.vert.hlsl
     shaders/sky.frag.hlsl
+    shaders/model.vert.hlsl
+    shaders/model.frag.hlsl
             OUTPUT_DIR ${MYCRAFT_NEXT_SHADER_DIR}
         )
         add_custom_command(TARGET mycraft-next POST_BUILD

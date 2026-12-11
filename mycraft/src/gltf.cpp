@@ -33,7 +33,7 @@ namespace {
 
 using Json = nlohmann::json;
 
-constexpr std::uint32_t kGlbMagic = 0x46546CU;      // "glTF"
+constexpr std::uint32_t kGlbMagic = 0x46546C67U;      // "glTF"
 constexpr std::uint32_t kChunkJson = 0x4E4F534AU;   // "JSON"
 constexpr std::uint32_t kChunkBin = 0x004E4942U;    // "BIN\0"
 
@@ -701,3 +701,4 @@ Expected<GltfModel> loadGltf(const std::string& path) {
 }
 
 }  // namespace mc
+

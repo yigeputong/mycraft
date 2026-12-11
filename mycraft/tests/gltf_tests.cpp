@@ -27,7 +27,7 @@ void appendU32(Bytes& out, std::uint32_t value) {
 
 Bytes makeGlb(const std::string& json_text, const Bytes& bin) {
     Bytes out;
-    appendU32(out, 0x46546CU);  // "glTF"
+    appendU32(out, 0x46546C67U);  // "glTF"
     appendU32(out, 2);          // version
     appendU32(out, 0);          // total length, patched below
 
@@ -127,7 +127,7 @@ TEST_CASE("loadGltf：魔数不对的文件返回 Error") {
 
 TEST_CASE("loadGltf：只有 12 字节头的截断 GLB 返回 Error") {
     Bytes bytes;
-    appendU32(bytes, 0x46546CU);
+    appendU32(bytes, 0x46546C67U);
     appendU32(bytes, 2);
     appendU32(bytes, 12);
     TempFile file(bytes);
@@ -138,7 +138,7 @@ TEST_CASE("loadGltf：只有 12 字节头的截断 GLB 返回 Error") {
 
 TEST_CASE("loadGltf：声明长度大于实际文件（截断）返回 Error") {
     Bytes bytes;
-    appendU32(bytes, 0x46546CU);
+    appendU32(bytes, 0x46546C67U);
     appendU32(bytes, 2);
     appendU32(bytes, 100000U);  // 明显超过实际长度
     appendU32(bytes, 4);
@@ -192,3 +192,4 @@ TEST_CASE("loadGltf：accessor 越过 bufferView 末尾（截断数据）返回 
     const auto model = mc::loadGltf(file.path());
     CHECK_FALSE(model.has_value());
 }
+

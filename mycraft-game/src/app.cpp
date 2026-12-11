@@ -42,6 +42,7 @@
 #include "game/player/Player.h"
 #include "game/server/WorldGenerator.h"
 #include "game/ui/Ui.h"
+#include "game/world/ModelRenderer.h"
 #include "game/world/Raycast.h"
 #include "game/world/Sky.h"
 #include "game/world/SkyRenderer.h"
@@ -1150,6 +1151,28 @@ int App::run() const {
             g_log.warn("sky     : 天空初始化失败，退回纯色背景");
         }
 
+        // 猪模型：旧客户端用 glTF 加载，这里复用新的 glTF 解析器，先摆两只在
+        // 出生点附近验证"模型能进世界"；AI/动画后续再接。
+        game::world::ModelRenderer pig_renderer;
+        std::vector<glm::mat4> pig_transforms;
+        {
+            const auto pig_model = mc::loadGltf(mc::assetPath("models/pig.glb"));
+            if (!pig_model.has_value()) {
+                g_log.warn("pig     : 模型加载失败：{}", pig_model.error().message);
+            } else if (!pig_renderer.initialize(*device, *pig_model, mc::assetPath("textures/entity/pig_temperature.png"))) {
+                g_log.warn("pig     : 模型渲染器初始化失败");
+            } else {
+                const glm::vec2 pig_spots[] = {{12.5F, 10.5F}, {4.5F, 13.5F}};
+                for (const glm::vec2& spot : pig_spots) {
+                    const int ground = terrain_world.surfaceY(static_cast<int>(spot.x), static_cast<int>(spot.y));
+                    pig_transforms.push_back(
+                        glm::translate(glm::mat4(1.0F), glm::vec3(spot.x, static_cast<float>(ground) + 1.0F, spot.y)) *
+                        glm::rotate(glm::mat4(1.0F), glm::radians(210.0F), glm::vec3(0.0F, 1.0F, 0.0F)));
+                }
+                g_log.info("pig     : {} 个实例", pig_transforms.size());
+            }
+        }
+
         // 设置里存过语言就沿用；没存过就用数据层挑的默认（通常是系统语言）。
         if (!settings.language.empty() && !data.SetLanguage(settings.language)) {
             g_log.warn("settings: unknown language '{}', using '{}'", settings.language, data.Language());
@@ -1713,6 +1736,11 @@ int App::run() const {
                 }
             }
 
+            // 模型实例在物品之后画：都写深度，谁挡谁由深度测试决定。
+            if (pig_renderer.ready()) {
+                pig_renderer.addInstances(world, projection * view, pig_transforms);
+            }
+
             // 第一人称手持方块：不画手臂，直接把选中的方块悬在视角右下前方。
             // 模型矩阵先乘视图投影、push constant 用单位矩阵——顶点着色器还会再乘
             // 一次，等于把方块钉在相机空间里，转头和走动都跟着走。
@@ -1837,6 +1865,7 @@ int App::run() const {
         g_log.info("frames  : {}", frame_index);
         device->waitIdle();
         sky.shutdown();
+        pig_renderer.shutdown();
         terrain.shutdown();
         ui.shutdown();
         mc::imgui::shutdown();
@@ -1860,3 +1889,5 @@ int main(int argc, char* argv[]) {
     const App app{options};
     return app.run();
 }
+
+
