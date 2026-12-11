@@ -52,8 +52,9 @@ mc::TextureRef createTexture(mc::IDevice& device, std::uint32_t width, std::uint
     desc.mip_levels = 1;
     desc.format = mc::TextureFormat::RGBA8_UNorm;
     desc.usage = mc::TextureUsage::Sampled;
-    desc.sampler.min_filter = mc::Filter::Linear;
-    desc.sampler.mag_filter = mc::Filter::Linear;
+    // 方块游戏保持像素感：模型贴图与图集一样用最近邻，否则摄像机拉近后是糊的。
+    desc.sampler.min_filter = mc::Filter::Nearest;
+    desc.sampler.mag_filter = mc::Filter::Nearest;
     desc.sampler.wrap_u = mc::WrapMode::ClampToEdge;
     desc.sampler.wrap_v = mc::WrapMode::ClampToEdge;
     desc.debug_name = "model-texture";

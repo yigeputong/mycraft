@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "game/entity/EntityWorld.h"
+#include "game/entity/PigWorld.h"
 #include "game/player/Player.h"
 #include "game/server/WorldGenerator.h"
 #include "game/ui/Ui.h"
@@ -867,6 +868,8 @@ int App::run() const {
         game::player::State player;
         // 掉落物：物理、拾取都在这个容器里，渲染时翻译成小方块。
         game::entity::EntityWorld entity_world;
+        // 猪：AI 与物理都在这里，渲染时翻译成实例矩阵 + 走路动画相位。
+        game::entity::PigWorld pig_world;
         // 挖/放用的方块调色板与能及距离。数字键 1..9 选择要放的方块。
         const std::array<const char*, 9> kPaletteNames{"mycraft:stone",      "mycraft:dirt",    "mycraft:grass_block",
                                                        "mycraft:sand",       "mycraft:oak_log", "mycraft:oak_planks",
@@ -877,6 +880,23 @@ int App::run() const {
             palette.push_back(data.Get(name).id);
         }
         constexpr float kReachDistance = 6.0F;
+
+        // 旧客户端在出生点附近固定生成 3 只猪：spawn + (i*2-2, 0, -5)，高度取地表。
+        // 这里把落点缩到 -3 格并用玩家脚底高度作参照：-5 格处是下一层台地（10 格高差），
+        // 猪会掉到玩家看不见的悬崖下。spawn_on_ground 会在同层 ±1 格内找平地。
+        const auto spawn_pigs = [&](const glm::vec3& spawn_center) {
+            pig_world.clear();
+            for (int i = 0; i < 3; ++i) {
+                const glm::vec3 near(spawn_center.x + static_cast<float>(i * 2 - 2),
+                                     spawn_center.y, spawn_center.z - 3.0F);
+                pig_world.spawn_on_ground(
+                    terrain_world, near, glm::vec2(spawn_center.x, spawn_center.z),
+                    1.0F + static_cast<float>(i) * 0.5F,
+                    world_seed + static_cast<std::uint32_t>(i + 1) * 1337U,
+                    m_options.model_animation);
+            }
+            g_log.info("pig     : 生成 {}/3 只（出生点附近）", pig_world.pigs().size());
+        };
 
         // 进入一个已存在的世界：读元数据与玩家档案，重置区块数据，备好出生区块。
         // 只动区块数据与 GPU 网格，不重建管线/图集；调用前必须没有帧在录制——
@@ -944,6 +964,7 @@ int App::run() const {
             state.world_seed = world_seed;
             state.selected_world_id = current_world_id;
             world_active = !current_world_dir.empty();
+            spawn_pigs(player.position);
             g_log.info("world   : {}（种子 {}；玩家 {:.1f}, {:.1f}, {:.1f}；方块改动 {} 处）", current_world_id,
                        world_seed, player.position.x, player.position.y, player.position.z,
                        terrain_world.edits().size());
@@ -980,6 +1001,9 @@ int App::run() const {
                     }
                     state.inventory[i] = mc::MakeItemStack(data, item, data.GetItem(item).maxStackSize);
                 }
+                // 临时世界同样放猪：截图和自测能看到 AI 在跑，但不落盘。
+                // 用玩家的实际脚底做参照，猪才会出现在同一层台地上。
+                spawn_pigs(player.position);
             }
         }
         // 只是把世界"选进菜单"（没带 --play）不算玩过，退出时不要凭空写档案。
@@ -1161,10 +1185,8 @@ int App::run() const {
         // 猪模型：旧客户端用 glTF 加载，这里复用新的 glTF 解析器；模型留着
         // 给动画采样用，所以用 shared_ptr 放在块外。
         game::world::ModelRenderer pig_renderer;
-        std::vector<glm::mat4> pig_transforms;
         std::shared_ptr<mc::GltfModel> pig_model;
         mc::GltfAnimation pig_animation;
-        float pig_animation_seconds = m_options.model_animation;
         {
             auto loaded = mc::loadGltf(mc::assetPath("models/pig.glb"));
             if (!loaded.has_value()) {
@@ -1178,15 +1200,8 @@ int App::run() const {
                 if (!pig_renderer.initialize(*device, *pig_model, mc::assetPath("textures/entity/pig_temperature.png"))) {
                     g_log.warn("pig     : 模型渲染器初始化失败");
                 } else {
-                    const glm::vec2 pig_spots[] = {{12.5F, 10.5F}, {4.5F, 13.5F}};
-                    for (const glm::vec2& spot : pig_spots) {
-                        const int ground = terrain_world.surfaceY(static_cast<int>(spot.x), static_cast<int>(spot.y));
-                        pig_transforms.push_back(
-                            glm::translate(glm::mat4(1.0F), glm::vec3(spot.x, static_cast<float>(ground) + 1.0F, spot.y)) *
-                            glm::rotate(glm::mat4(1.0F), glm::radians(210.0F), glm::vec3(0.0F, 1.0F, 0.0F)));
-                    }
-                    g_log.info("pig     : {} 个实例，{} 条动画通道（{} 秒循环）",
-                               pig_transforms.size(), pig_animation.channels.size(), pig_animation.duration);
+                    g_log.info("pig     : {} 条动画通道（{} 秒循环），AI 在 PigWorld", pig_animation.channels.size(),
+                               pig_animation.duration);
                 }
             }
         }
@@ -1483,7 +1498,6 @@ int App::run() const {
             // 卡顿一帧就把人埋进地里：dt 截断到 100ms，和物理步长无关，但足够稳。
             const float dt = static_cast<float>(std::min(delta, 0.1));
             animation_time_seconds += dt;
-            pig_animation_seconds += dt;
             // 昼夜循环推进：与水面秒表分开走，--time 和 --tod 互不影响。
             time_of_day = game::world::advanceTimeOfDay(time_of_day, dt);
             state.time_of_day = time_of_day;
@@ -1640,6 +1654,8 @@ int App::run() const {
                 // 掉落物：先推进物理，再从眼睛位置拾取。放在 sync 之后，
                 // 这样本帧刚挖出来的掉落物第一帧就会往下落。
                 entity_world.update(dt, terrain_world);
+                // 猪也一样：物理与 AI 都依赖已就绪的区块，放在 clearDirty 之后。
+                pig_world.update(dt, terrain_world);
                 const std::size_t picked =
                     entity_world.pickupInto(game::player::eye(player), state.inventory.data(),
                                             state.inventory.size(), data);
@@ -1756,15 +1772,21 @@ int App::run() const {
             }
 
             // 模型实例在物品之后画：都写深度，谁挡谁由深度测试决定。
-            // 有动画通道就按循环相位采样节点局部矩阵，交给渲染器按父链合成。
+            // 每只猪的走路相位不同，所以逐只采样、逐只提交（3 只 × 7 个 primitive 的包量可以接受）。
             if (pig_renderer.ready() && pig_model) {
-                if (pig_animation.channels.empty() || pig_animation.duration <= 0.0F) {
-                    pig_renderer.addInstances(world, projection * view, pig_transforms);
-                } else {
-                    const float loop_time = std::fmod(pig_animation_seconds, pig_animation.duration);
-                    const std::vector<glm::mat4> node_locals =
-                        mc::sampleAnimation(*pig_model, pig_animation, loop_time);
-                    pig_renderer.addAnimatedInstances(world, projection * view, pig_transforms, node_locals);
+                for (const game::entity::PigWorld::Pig& pig : pig_world.pigs()) {
+                    glm::mat4 model(1.0F);
+                    model = glm::translate(model, pig.position);
+                    model = glm::rotate(model, glm::radians(pig.yaw_degrees), glm::vec3(0.0F, 1.0F, 0.0F));
+                    const std::span<const glm::mat4> transform(&model, 1);
+                    if (pig_animation.channels.empty() || pig_animation.duration <= 0.0F) {
+                        pig_renderer.addInstances(world, projection * view, transform);
+                    } else {
+                        const float loop_time = std::fmod(pig.animation_seconds, pig_animation.duration);
+                        const std::vector<glm::mat4> node_locals =
+                            mc::sampleAnimation(*pig_model, pig_animation, loop_time);
+                        pig_renderer.addAnimatedInstances(world, projection * view, transform, node_locals);
+                    }
                 }
             }
 

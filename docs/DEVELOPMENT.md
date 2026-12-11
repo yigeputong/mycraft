@@ -441,7 +441,7 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
 ## 11. 还要做的事
 
 - `mce-net` 只有传输层，协议（握手、版本、断线）留在游戏侧。
-- 旧引擎（`mc-client`/`game-server`）与新客户端 `mycraft-next` 目前并存；新客户端已覆盖地形/光照/存档/挖放/背包/暂停菜单/掉落物，设置里的假开关也已按"未实现"标灰。待补齐联机、生物实体后按 `docs/RELEASE_0.5.0.md` 的清单删旧引擎（见 `AI_CONTEXT.md` 第 6 条）。
+- 旧引擎（`mc-client`/`game-server`）与新客户端 `mycraft-next` 目前并存；新客户端已覆盖地形/光照/存档/挖放/背包/暂停菜单/掉落物/昼夜天空/模型与猪的行走 AI，设置里的假开关也已按"未实现"标灰。待补齐联机、生物行为与更多实体后按 `docs/RELEASE_0.5.0.md` 的清单删旧引擎（见 `AI_CONTEXT.md` 第 6 条）。
 - 打包用 `scripts/package.ps1`（版本从根 `CMakeLists.txt` 解析，只带 `mycraft-next` + DLL + `assets/`）。
 - 没有 `install()` / `export()`，所以现在还不能被外部项目 `find_package`。
 - 没有应用循环门面（`app.hpp`）——按约定，骨架照第 3 节自己写。

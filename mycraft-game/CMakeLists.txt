@@ -88,6 +88,7 @@ else()
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/Ui.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/entity/EntityWorld.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/entity/PigWorld.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/ChunkMesher.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/TerrainView.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/TerrainWorld.cpp
@@ -232,4 +233,21 @@ if(NOT ANDROID AND MYCRAFT_BUILD_TESTS AND MYCRAFT_BUILD_UNIT_TESTS)
         mc doctest::doctest project_options project_sanitizer
     )
     add_test(NAME sky COMMAND mc-test-sky)
+
+    # 猪：AI 状态机 + 重力/碰撞，纯 CPU，只依赖 TerrainWorld 的方块查询。
+    add_executable(mc-test-pig
+        tests/pig_tests.cpp
+        src/entity/PigWorld.cpp
+        src/world/TerrainWorld.cpp
+        src/server/WorldGenerator.cpp
+        src/server/DensityFunctionJson.cpp
+    )
+    target_include_directories(mc-test-pig PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-pig PRIVATE
+        mc doctest::doctest nlohmann_json::nlohmann_json project_options project_sanitizer
+    )
+    target_compile_definitions(mc-test-pig PRIVATE
+        MC_GAME_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+    )
+    add_test(NAME pig COMMAND mc-test-pig)
 endif()
