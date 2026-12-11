@@ -202,6 +202,8 @@ struct State {
     std::array<mc::ItemStack, kInventorySize> inventory{};
     mc::ItemStack held_item_stack{};
     bool inventory_open = false;
+    // 游戏内暂停菜单：Esc 切换，UI 只负责画面板；设置页仍然只从主菜单进。
+    bool paused = false;
 };
 
 // 界面能发出去的全部动作。没接的回调留空即可，调用点仍然保留。

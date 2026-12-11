@@ -1795,6 +1795,36 @@ void processTouchInputAndDrawOverlay(State& state, Actions& actions, const Frame
 
 }  // namespace
 
+// 游戏内暂停菜单。只做三件事：继续、保存并退出、退出程序——设置页仍然只从
+// 主菜单进，因为从游戏内进设置还要处理"关掉设置回哪里"，等真有需要再加。
+void drawPauseMenu(State& state, Actions& actions, const mc::GameData& data) {
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 120));
+
+    const float buttonHeight = ImGui::GetFontSize() * 2.2f;
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
+                            ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(320.0f, 0.0f), ImGuiCond_Always);
+    ImGui::Begin("##pause", nullptr,
+                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                     ImGuiWindowFlags_NoSavedSettings);
+    ImGui::TextUnformatted(tr(data, "pause.title"));
+    ImGui::Separator();
+    if (ImGui::Button(tr(data, "pause.resume"), ImVec2(-1.0f, buttonHeight))) {
+        state.paused = false;
+    }
+    if (ImGui::Button(tr(data, "pause.save_quit"), ImVec2(-1.0f, buttonHeight))) {
+        state.paused = false;
+        if (actions.back_to_menu) {
+            actions.back_to_menu();
+        }
+    }
+    if (ImGui::Button(tr(data, "pause.quit"), ImVec2(-1.0f, buttonHeight))) {
+        state.should_quit = true;
+    }
+    ImGui::End();
+}
+
 void draw(State& state, Actions& actions, const Frame& frame) {
     // registry 没接时用一个空快照兜底，保证菜单框架仍然能画出来。
     static const mc::GameData kEmptyData;
@@ -1843,6 +1873,10 @@ void draw(State& state, Actions& actions, const Frame& frame) {
             processTouchInputAndDrawOverlay(state, actions, frame, data);  // 在 HUD 之上处理触控
             // 如果背包打开，渲染背包 UI
             drawInventory(state, actions, data);
+            // 暂停菜单盖在最上面：暂停时 HUD 留着当背景，但鼠标已经交还给系统。
+            if (state.paused) {
+                drawPauseMenu(state, actions, data);
+            }
         }
     }
 

@@ -8,6 +8,11 @@
   "menu.quit": "Quit Game",
   "menu.splash": "Only in Mycraft!",
 
+  "pause.title": "Game Paused",
+  "pause.resume": "Resume",
+  "pause.save_quit": "Save & Quit",
+  "pause.quit": "Quit Game",
+
   "connect.title": "Connect to Server",
   "connect.address": "Address",
   "connect.port": "Port",

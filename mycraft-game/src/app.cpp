@@ -542,6 +542,9 @@ struct Options {
     // 的玩家档案）。不带 --play 时只把它选进菜单；带 --play 时直接从存档位置进入，
     // 用来验证"读档之后坐标、朝向、快捷栏与背包是否原样恢复"。
     std::optional<std::string> world_id;
+    // 调试：以暂停/开背包的状态启动，用来在 headless 下截图验证两个面板（无键可按）。
+    bool start_paused = false;
+    bool start_inventory = false;
 };
 
 [[nodiscard]] Options parseOptions(int argc, char* argv[]) {
@@ -598,6 +601,10 @@ struct Options {
             options.assets_root = argv[++i];
         } else if (arg == "--world" && (i + 1) < argc) {
             options.world_id = argv[++i];
+        } else if (arg == "--paused") {
+            options.start_paused = true;
+        } else if (arg == "--inventory") {
+            options.start_inventory = true;
         } else if (arg == "--screenshot" && (i + 1) < argc) {
             options.screenshot = argv[++i];
         } else if (arg == "--screenshot-frame" && (i + 1) < argc) {
@@ -760,6 +767,10 @@ int App::run() const {
         state.device_info.driver_version = info.driver;
         state.device_info.shading_language = info.shading_language;
 
+        // 调试开关：headless 下按不了键，用启动状态让两个面板出现在截图里。
+        state.paused = m_options.start_paused;
+        state.inventory_open = m_options.start_inventory;
+
         // ---- 地形与玩家 ----
         game::world::TerrainView terrain;
         game::world::TerrainWorld terrain_world;
@@ -790,7 +801,6 @@ int App::run() const {
         for (const char* name : kPaletteNames) {
             palette.push_back(data.Get(name).id);
         }
-        std::size_t palette_index = 0;
         constexpr float kReachDistance = 6.0F;
 
         // 进入一个已存在的世界：读元数据与玩家档案，重置区块数据，备好出生区块。
@@ -828,6 +838,15 @@ int App::run() const {
                 // 免得把上一个世界的背包带进来再写进这个世界的 player.json。
                 player = game::player::State{};
                 state.inventory.fill(mc::ItemStack{});
+                // 新世界发一套创造模式快捷栏：否则 HUD 是空的、E 打开的背包里
+                // 也没东西可放。读到的存档永远优先，这里只在"第一次进"时灌。
+                for (std::size_t i = 0; i < palette.size(); ++i) {
+                    const mc::ItemId item = data.GetItemForBlock(palette[i]);
+                    if (item == mc::NO_ITEM) {
+                        continue;
+                    }
+                    state.inventory[i] = mc::MakeItemStack(data, item, data.GetItem(item).maxStackSize);
+                }
                 state.hotbar_index = 0;
                 const int spawn_x = static_cast<int>(std::floor(meta->spawn.x));
                 const int spawn_z = static_cast<int>(std::floor(meta->spawn.z));
@@ -876,6 +895,14 @@ int App::run() const {
                 terrain_world.ensureAround(chunk_x, chunk_z, initial_radii.stream);
                 terrain.sync(*device, terrain_world);
                 state.world_seed = world_seed;
+                // 临时世界同样发一套创造模式快捷栏（不落盘，只影响本次运行）。
+                for (std::size_t i = 0; i < palette.size(); ++i) {
+                    const mc::ItemId item = data.GetItemForBlock(palette[i]);
+                    if (item == mc::NO_ITEM) {
+                        continue;
+                    }
+                    state.inventory[i] = mc::MakeItemStack(data, item, data.GetItem(item).maxStackSize);
+                }
             }
         }
         // 只是把世界"选进菜单"（没带 --play）不算玩过，退出时不要凭空写档案。
@@ -1124,7 +1151,11 @@ int App::run() const {
             state.ray_hit = decltype(state.ray_hit){};
             state.has_local_player = false;
             state.inventory.fill(mc::ItemStack{});
+            state.held_item_stack = mc::ItemStack{};
             state.hotbar_index = 0;
+            // 回菜单时把游戏内面板全部收掉，免得下次进世界带着暂停/背包状态。
+            state.inventory_open = false;
+            state.paused = false;
             state.return_to_menu_pending = false;
             state.state = game::ui::GameState::MainMenu;
             state.menu_open = false;
@@ -1164,8 +1195,8 @@ int App::run() const {
         bool request_place = false;
 
         window.setEventHandler([&running, &player, &player_input, &key_forward, &key_back, &key_left, &key_right,
-                                &key_jump, &key_crouch, &key_sprint, &request_break, &request_place, &palette_index,
-                                &kPaletteNames, &window](const mc::Event& event) {
+                                &key_jump, &key_crouch, &key_sprint, &request_break, &request_place, &state, &data,
+                                &window](const mc::Event& event) {
             if (event.type == mc::Event::Type::Quit || event.type == mc::Event::Type::WindowClosed) {
                 running = false;
                 return true;
@@ -1210,23 +1241,45 @@ int App::run() const {
                     case mc::Key::Num8:
                     case mc::Key::Num9:
                         if (down) {
-                            palette_index =
-                                static_cast<std::size_t>(event.key) - static_cast<std::size_t>(mc::Key::Num1);
-                            g_log.info("选中方块：{}", kPaletteNames[palette_index]);
+                            state.hotbar_index =
+                                static_cast<std::uint8_t>(static_cast<std::size_t>(event.key) -
+                                                          static_cast<std::size_t>(mc::Key::Num1));
+                            const mc::ItemStack& stack =
+                                state.inventory[static_cast<std::size_t>(state.hotbar_index)];
+                            g_log.info("选中快捷栏 {}：{}", static_cast<int>(state.hotbar_index) + 1,
+                                       stack.isEmpty() ? "（空）" : data.DisplayNameForItem(stack.type));
+                        }
+                        return true;
+                    case mc::Key::E:
+                        // E 开/关背包；打开背包时自动离开暂停，两个全屏面板不该叠着。
+                        if (down) {
+                            state.inventory_open = !state.inventory_open;
+                            state.paused = false;
                         }
                         return true;
                     case mc::Key::Escape:
                         if (down) {
-                            running = false;
+                            if (state.inventory_open) {
+                                state.inventory_open = false;
+                            } else {
+                                state.paused = !state.paused;
+                            }
                         }
                         return true;
                     default:
                         break;
                 }
             }
-            if (event.type == mc::Event::Type::MouseMoved) {
+            if (event.type == mc::Event::Type::MouseMoved && !state.paused && !state.inventory_open) {
                 player_input.look_dx += event.mouse_dx;
                 player_input.look_dy += event.mouse_dy;
+            }
+            // 滚轮换快捷栏：创造模式里比按数字键顺手；暂停/开背包时不算。
+            if (event.type == mc::Event::Type::MouseWheel && window.relativeMouse() && event.wheel_y != 0.0F) {
+                const int delta = event.wheel_y > 0.0F ? -1 : 1;
+                state.hotbar_index = static_cast<std::uint8_t>(
+                    (static_cast<int>(state.hotbar_index) + delta + game::ui::kHotbarSize) % game::ui::kHotbarSize);
+                return true;
             }
             // 鼠标按键只在"锁着鼠标"时算游戏输入——否则点 UI 面板会把脚下的方块挖了。
             if ((event.type == mc::Event::Type::MouseButtonPressed) && window.relativeMouse()) {
@@ -1292,10 +1345,12 @@ int App::run() const {
             state.frame_ms = static_cast<float>(delta * 1000.0);
 
             // 窗口失焦时 SDL 会自己解除相对鼠标模式，回到游戏内要再锁一次，
-            // 否则视角只能转到光标撞上屏幕边缘为止。
+            // 否则视角只能转到光标撞上屏幕边缘为止。暂停或开背包时把鼠标还给系统：
+            // 点按钮、拖物品都要真的光标。
             const bool playing = state.state == game::ui::GameState::Playing;
-            if (playing != window.relativeMouse()) {
-                window.setRelativeMouse(playing);
+            const bool accept_mouse = playing && !state.paused && !state.inventory_open;
+            if (accept_mouse != window.relativeMouse()) {
+                window.setRelativeMouse(accept_mouse);
             }
 
             // 卡顿一帧就把人埋进地里：dt 截断到 100ms，和物理步长无关，但足够稳。
@@ -1321,8 +1376,13 @@ int App::run() const {
             player_input.crouch = key_crouch || (player.flying && key_sprint);
             player_input.sprint = key_sprint && !player.flying;
 
+            // 暂停或开背包时冻结玩家（否则暂停着还会被重力往下拽），但流式加载照旧，
+            // 这样恢复时脚下方块已经就位。点击请求也要丢，不能在恢复后补放。
+            const bool accepts_input = playing && !state.paused && !state.inventory_open;
             if (terrain_world.ready()) {
-                game::player::update(player, player_input, dt, terrain_world);
+                if (accepts_input) {
+                    game::player::update(player, player_input, dt, terrain_world);
+                }
                 player_input.look_dx = 0.0F;
                 player_input.look_dy = 0.0F;
 
@@ -1355,6 +1415,10 @@ int App::run() const {
                     player.pitch = -1.45F;
                     request_place = true;
                 }
+                if (!accepts_input) {
+                    request_break = false;
+                    request_place = false;
+                }
                 if (request_break || request_place) {
                     const glm::vec3 origin = game::player::eye(player);
                     const glm::vec3 direction = game::player::forward(player);
@@ -1370,13 +1434,22 @@ int App::run() const {
                             terrain_world.setBlock(hit.block.x, hit.block.y, hit.block.z, mc::AIR_ID);
                         } else {
                             const glm::ivec3 target = hit.block + hit.normal;
-                            const mc::BlockId id = palette[static_cast<std::size_t>(palette_index)];
+                            // 放置的内容来自快捷栏那一格：物品的 placeBlock 才是方块 id。
+                            // 这样数字键/滚轮/点快捷栏/背包拖拽最终都走同一个来源。
+                            const mc::ItemStack& stack =
+                                state.inventory[static_cast<std::size_t>(state.hotbar_index)];
+                            const mc::BlockId place_id =
+                                stack.isEmpty() ? mc::AIR_ID : data.GetItem(stack.type).placeBlock;
                             // 不能把方块放进自己身体里。
                             const bool blocked = game::player::overlapsBlock(player, target);
-                            if (!blocked && terrain_world.blockAt(target.x, target.y, target.z) == mc::AIR_ID) {
+                            if (place_id != mc::AIR_ID && !blocked &&
+                                terrain_world.blockAt(target.x, target.y, target.z) == mc::AIR_ID) {
                                 g_log.info("放置 ({}, {}, {})，方块 {}", target.x, target.y, target.z,
-                                           kPaletteNames[palette_index]);
-                                terrain_world.setBlock(target.x, target.y, target.z, id);
+                                           data.DisplayNameForItem(stack.type));
+                                terrain_world.setBlock(target.x, target.y, target.z, place_id);
+                            } else if (place_id == mc::AIR_ID) {
+                                g_log.info("放置失败：快捷栏 {} 不是可放置的方块",
+                                           static_cast<int>(state.hotbar_index) + 1);
                             } else {
                                 g_log.info("放置失败：{}", blocked ? "会和玩家重叠" : "目标格不是空气");
                             }
@@ -1411,6 +1484,29 @@ int App::run() const {
             state.player_position = player.position;
             state.player_yaw = player.yaw;
             state.player_pitch = player.pitch;
+
+            // HUD 与准星高亮都从这里的数据源读：has_local_player 不置 true 时 UI 会
+            // 一律按 0 画（HUD 的 XYZ/Yaw 就是这么一直显示 0 的）。射线每帧重打一次，
+            // 开销最多 6 格体素，比让 UI 自己持有世界引用干净。
+            state.has_local_player = true;
+            state.world_chunk_count = terrain_world.chunks().size();
+            const glm::vec3 hud_eye = game::player::eye(player);
+            const game::world::RayHit hud_hit =
+                game::world::raycastBlocks(terrain_world, hud_eye, game::player::forward(player), kReachDistance);
+            state.ray_hit.hit = hud_hit.hit;
+            if (hud_hit.hit) {
+                state.ray_hit.bx = hud_hit.block.x;
+                state.ray_hit.by = hud_hit.block.y;
+                state.ray_hit.bz = hud_hit.block.z;
+                state.ray_hit.nx = hud_hit.normal.x;
+                state.ray_hit.ny = hud_hit.normal.y;
+                state.ray_hit.nz = hud_hit.normal.z;
+                state.ray_hit.dist = glm::length(glm::vec3(hud_hit.block) - hud_eye);
+                state.ray_target_block = terrain_world.blockAt(hud_hit.block.x, hud_hit.block.y, hud_hit.block.z);
+            } else {
+                state.ray_hit = decltype(state.ray_hit){};
+                state.ray_target_block = mc::AIR_ID;
+            }
 
             const std::uint32_t frame_width = device->frameWidth();
             const std::uint32_t frame_height = device->frameHeight();
