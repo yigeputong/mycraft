@@ -95,6 +95,9 @@ else()
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/Sky.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/SkyRenderer.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/ModelRenderer.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/world/PlayerMesh.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/world/PlayerRenderer.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/net/NetSession.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/world/Raycast.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/player/Player.cpp
             # 地形生成器：只依赖 mc + 数据层，已经不再碰旧引擎的日志与渲染。
@@ -250,4 +253,25 @@ if(NOT ANDROID AND MYCRAFT_BUILD_TESTS AND MYCRAFT_BUILD_UNIT_TESTS)
         MC_GAME_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
     )
     add_test(NAME pig COMMAND mc-test-pig)
+
+    # 玩家盒体：皮肤 UV 与模型尺寸（纯 CPU）。
+    add_executable(mc-test-player
+        tests/player_tests.cpp
+        src/world/PlayerMesh.cpp
+    )
+    target_include_directories(mc-test-player PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-player PRIVATE
+        mc doctest::doctest project_options project_sanitizer
+    )
+    add_test(NAME player COMMAND mc-test-player)
+
+    # 联机协议：编解码往返 + 截断输入必须安全拒绝（不碰 socket）。
+    add_executable(mc-test-net
+        tests/net_tests.cpp
+    )
+    target_include_directories(mc-test-net PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-net PRIVATE
+        mc doctest::doctest project_options project_sanitizer
+    )
+    add_test(NAME net COMMAND mc-test-net)
 endif()

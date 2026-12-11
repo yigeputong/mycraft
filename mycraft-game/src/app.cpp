@@ -38,14 +38,18 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "game/entity/EntityWorld.h"
 #include "game/entity/PigWorld.h"
+#include "game/net/NetSession.h"
+#include "game/net/Protocol.h"
 #include "game/player/Player.h"
 #include "game/server/WorldGenerator.h"
 #include "game/ui/Ui.h"
 #include "game/world/ModelRenderer.h"
+#include "game/world/PlayerRenderer.h"
 #include "game/world/Raycast.h"
 #include "game/world/Sky.h"
 #include "game/world/SkyRenderer.h"
@@ -253,6 +257,43 @@ void saveSettings(const Settings& settings) {
         return {};
     }
     g_log.info("world created: {} ({})", world_id, json["name"].get<std::string>());
+    return world_id;
+}
+
+// 联机：把服务器下发的种子落成一个本地"同步世界"目录，复用现成的进世界流程
+// （enter_world 读 level.json、按种子生成、按 spawn 选出生列）。目录名带种子，
+// 重复连接同一台服务器会落到同一个世界，方块覆盖层因此能延续。
+[[nodiscard]] std::string worldDirectory(std::string_view world_id);
+
+[[nodiscard]] std::string createNetworkWorld(std::uint32_t seed, float spawn_x, float spawn_z) {
+    const std::string world_id = "net_seed" + std::to_string(seed);
+    const std::string directory = worldDirectory(world_id);
+    if (isDirectory(directory)) {
+        return world_id;
+    }
+
+    nlohmann::json json;
+    json["version"] = 3;
+    json["name"] = "Network " + std::to_string(seed);
+    json["seed"] = seed;
+    json["lastPlayed"] = static_cast<std::uint64_t>(std::time(nullptr));
+    json["spawnX"] = spawn_x;
+    json["spawnY"] = 128.0F;
+    json["spawnZ"] = spawn_z;
+
+    const mc::Status created = mc::ensureDirectory(directory);
+    if (!created) {
+        g_log.error("net world failed: {}", created.error().message);
+        return {};
+    }
+    if (mc::Status written =
+            mc::writeFileText(mc::pathJoin(directory, "level.json"), json.dump(2));
+        !written) {
+        g_log.error("net world failed: {}", written.error().message);
+        (void)removeTree(directory);
+        return {};
+    }
+    g_log.info("net     : 同步世界 {}（种子 {}）", world_id, seed);
     return world_id;
 }
 
@@ -551,6 +592,8 @@ struct Options {
     // 调试：渲染到第 screenshot_frame 帧时把窗口内容存成 PNG 然后退出。
     std::string screenshot;
     std::uint32_t screenshot_frame = 3;
+    // 调试：覆盖 headless 的退出帧数（联机联调需要让进程活久一点）。
+    std::uint32_t frames = 0;
     // 调试：打开 saves/<id> 这个已存在的世界（读 level.json 的种子与 player.json
     // 的玩家档案）。不带 --play 时只把它选进菜单；带 --play 时直接从存档位置进入，
     // 用来验证"读档之后坐标、朝向、快捷栏与背包是否原样恢复"。
@@ -558,6 +601,12 @@ struct Options {
     // 调试：以暂停/开背包的状态启动，用来在 headless 下截图验证两个面板（无键可按）。
     bool start_paused = false;
     bool start_inventory = false;
+    // 联机：--host [port] 本进程开服；--connect host[:port] 加入别人的主机。
+    bool host = false;
+    bool connect = false;
+    std::string connect_host = "127.0.0.1";
+    std::uint16_t net_port = 47811;
+    std::string player_name = "Player";
     // 打印开关说明后直接退出，不建窗口。
     bool help = false;
 };
@@ -622,6 +671,24 @@ struct Options {
             options.assets_root = argv[++i];
         } else if (arg == "--world" && (i + 1) < argc) {
             options.world_id = argv[++i];
+        } else if (arg == "--host") {
+            options.host = true;
+            if ((i + 1) < argc && argv[i + 1][0] != '-') {
+                options.net_port = static_cast<std::uint16_t>(std::stoi(argv[++i]));
+            }
+        } else if (arg == "--connect" && (i + 1) < argc) {
+            options.connect = true;
+            std::string address = argv[++i];
+            const std::size_t colon = address.rfind(':');
+            if (colon != std::string::npos) {
+                options.net_port = static_cast<std::uint16_t>(std::stoi(address.substr(colon + 1)));
+                address.resize(colon);
+            }
+            options.connect_host = address;
+        } else if (arg == "--port" && (i + 1) < argc) {
+            options.net_port = static_cast<std::uint16_t>(std::stoi(argv[++i]));
+        } else if (arg == "--name" && (i + 1) < argc) {
+            options.player_name = argv[++i];
         } else if (arg == "--paused") {
             options.start_paused = true;
         } else if (arg == "--inventory") {
@@ -630,6 +697,8 @@ struct Options {
             options.screenshot = argv[++i];
         } else if (arg == "--screenshot-frame" && (i + 1) < argc) {
             options.screenshot_frame = static_cast<std::uint32_t>(std::stoul(argv[++i]));
+        } else if (arg == "--frames" && (i + 1) < argc) {
+            options.frames = static_cast<std::uint32_t>(std::stoul(argv[++i]));
         } else if (arg == "--help" || arg == "-h") {
             options.help = true;
         } else if (!arg.empty() && arg.front() == '-') {
@@ -654,6 +723,7 @@ void printUsage() {
         "  --screenshot <path>    把画面存成 PNG（默认第 3 帧）\n"
         "  --screenshot-frame N   指定截图帧号\n"
         "  --log-frames           每 30 帧打一次心率日志\n"
+        "  --frames N             headless 跑 N 帧后退出（联机联调用）\n"
         "\n"
         "世界与玩家：\n"
         "  --seed N               世界种子（默认 114514）\n"
@@ -678,6 +748,12 @@ void printUsage() {
         "  --paused               以暂停菜单打开的状态启动\n"
         "  --inventory            以背包打开的状态启动\n"
         "  --find-water           传送到附近的水面上方\n"
+        "\n"
+        "联机：\n"
+        "  --host [port]          本进程开服（默认 47811）\n"
+        "  --connect host[:port]  加入主机，按服务器种子生成世界\n"
+        "  --name NAME            玩家名（默认 Player）\n"
+        "  --port N               开服/连接端口（默认 47811）\n"
         "  -h, --help             显示这份说明\n");
 }
 
@@ -819,6 +895,30 @@ int App::run() const {
         }
         g_log.info("data    : {} blocks, {} items", data.Count(), data.ItemCount());
 
+        // ---- 联机 ----
+        // 连接必须发生在世界初始化之前：客户端要按服务器下发的种子生成地形，
+        // 否则两个人站在同一个坐标上看到的却是两张地图。
+        game::net::NetClient net_client;
+        std::unique_ptr<game::net::NetServer> net_server;
+        std::unordered_map<std::uint16_t, game::net::RemotePlayerState> remote_players;
+        std::uint16_t local_player_id = 0U;
+        std::uint32_t connected_seed = m_options.seed;
+        glm::vec3 connected_spawn(8.5F, 0.0F, 8.5F);
+        if (m_options.connect) {
+            auto welcome =
+                net_client.connect(m_options.connect_host, m_options.net_port, m_options.player_name);
+            if (!welcome) {
+                g_log.error("net     : {}", mc::errorText(welcome.error()));
+                mc::shutdown();
+                return 1;
+            }
+            local_player_id = welcome->player_id;
+            connected_seed = welcome->seed;
+            connected_spawn = glm::vec3(welcome->spawn_x, welcome->spawn_y, welcome->spawn_z);
+            g_log.info("net     : 已连接 {}:{}（id {}，种子 {}）", m_options.connect_host,
+                       m_options.net_port, local_player_id, connected_seed);
+        }
+
         // ---- UI 状态 ----
         // 放在地形之前：进入世界时要把存档里的快捷栏/背包灌进 state，而世界初始化
         // 需要知道"这个存档属于哪个世界"。
@@ -848,7 +948,7 @@ int App::run() const {
         game::world::TerrainView terrain;
         game::world::TerrainWorld terrain_world;
         game::world::SkyRenderer sky;
-        std::uint32_t world_seed = m_options.seed;
+        std::uint32_t world_seed = m_options.connect ? connected_seed : m_options.seed;
 
         // 当前打开的世界。空 = 临时世界（--play 不带 --world）：不读也不写档案，
         // 截图与自测因此永远从同一个出生点开始，不受玩家实际存档影响。
@@ -981,8 +1081,8 @@ int App::run() const {
             if (!terrain_world.initialize(data, world_seed)) {
                 g_log.error("terrain  : 世界初始化失败，这一帧只有清屏色");
             } else {
-                const int spawn_x = 8;
-                const int spawn_z = 8;
+                const int spawn_x = m_options.connect ? static_cast<int>(std::floor(connected_spawn.x)) : 8;
+                const int spawn_z = m_options.connect ? static_cast<int>(std::floor(connected_spawn.z)) : 8;
                 terrain_world.ensureAround(game::world::worldToChunk(spawn_x, game::CHUNK_SIZE_X),
                                            game::world::worldToChunk(spawn_z, game::CHUNK_SIZE_Z), 0);
                 player.position = glm::vec3(static_cast<float>(spawn_x) + 0.5F,
@@ -1006,6 +1106,21 @@ int App::run() const {
                 spawn_pigs(player.position);
             }
         }
+        // --host：世界就绪之后才开监听，Welcome 里要带真实的出生点。
+        if (m_options.host) {
+            net_server = std::make_unique<game::net::NetServer>();
+            const mc::Status started =
+                net_server->start("0.0.0.0", m_options.net_port, world_seed, player.position.x,
+                                  player.position.y, player.position.z);
+            if (!started) {
+                g_log.error("net     : {}", mc::errorText(started.error()));
+                mc::shutdown();
+                return 1;
+            }
+            g_log.info("net     : 监听 0.0.0.0:{}（种子 {}，出生点 {:.1f},{:.1f},{:.1f}）", m_options.net_port,
+                       world_seed, player.position.x, player.position.y, player.position.z);
+        }
+
         // 只是把世界"选进菜单"（没带 --play）不算玩过，退出时不要凭空写档案。
         if (state.state != game::ui::GameState::Playing) {
             world_active = false;
@@ -1206,6 +1321,12 @@ int App::run() const {
             }
         }
 
+        // 远端玩家：盒子皮肤 + 模型管线，与猪共用 model 着色器。
+        game::world::PlayerRenderer player_renderer;
+        if (!player_renderer.initialize(*device, mc::assetPath("textures/entity/player.png"))) {
+            g_log.warn("player  : 玩家皮肤渲染初始化失败，远端玩家不显示");
+        }
+
         // 设置里存过语言就沿用；没存过就用数据层挑的默认（通常是系统语言）。
         if (!settings.language.empty() && !data.SetLanguage(settings.language)) {
             g_log.warn("settings: unknown language '{}', using '{}'", settings.language, data.Language());
@@ -1263,13 +1384,39 @@ int App::run() const {
             pending_world_id = std::string(id);
             return true;
         };
-        actions.connect = [&state](std::string_view host, std::uint16_t port) -> bool {
-            state.status_text =
-                "multiplayer is not wired yet (R7-4): " + std::string(host) + ":" + std::to_string(port);
-            return false;
+        // lambda 捕获不了成员变量，玩家名与默认端口在构造动作前存成局部值。
+        const std::string local_player_name = m_options.player_name;
+        actions.connect = [&local_player_name, &state, &pending_world_id, &net_client, &remote_players,
+                           &local_player_id](std::string_view host, std::uint16_t port) -> bool {
+            auto welcome = net_client.connect(host, port, local_player_name);
+            if (!welcome) {
+                state.status_text = mc::errorText(welcome.error());
+                g_log.warn("net     : {}", state.status_text);
+                return false;
+            }
+            const std::string id = createNetworkWorld(welcome->seed, welcome->spawn_x, welcome->spawn_z);
+            if (id.empty()) {
+                state.status_text = "failed to stage network world";
+                net_client.close();
+                return false;
+            }
+            local_player_id = welcome->player_id;
+            remote_players.clear();
+            pending_world_id = id;
+            g_log.info("net     : 已连接 {}:{}（id {}，种子 {}），准备进入 {}", host, port,
+                       local_player_id, welcome->seed, id);
+            return true;
         };
         actions.enter_game = [&state]() { state.state = game::ui::GameState::Playing; };
-        actions.back_to_menu = [&state, &world_active, &current_world_dir, &player, &terrain_world, &entity_world]() {
+        actions.back_to_menu = [&state, &world_active, &current_world_dir, &player, &terrain_world,
+                                &entity_world, &net_client, &net_server, &remote_players]() {
+            // 联机时回菜单等同断开：服务器那边会收到 PlayerLeft。
+            net_client.close();
+            if (net_server) {
+                net_server->close();
+                net_server.reset();
+            }
+            remote_players.clear();
             // 先落盘再回菜单：返回菜单后 UI 里的玩家状态会被清掉，晚了就没得存。
             if (world_active && !current_world_dir.empty()) {
                 saveBlocks(current_world_dir, terrain_world);
@@ -1325,6 +1472,8 @@ int App::run() const {
         bool request_place = false;
         bool request_drop = false;
         bool request_drop_all = false;
+        // 联机状态包按 20Hz 发，而不是每帧发。
+        float net_state_timer = 0.0F;
 
         window.setEventHandler([&running, &player, &player_input, &key_forward, &key_back, &key_left, &key_right,
                                 &key_jump, &key_crouch, &key_sprint, &request_break, &request_place, &request_drop,
@@ -1446,8 +1595,11 @@ int App::run() const {
         int last_stream_radius = -1;
         while (running) {
             // headless 没有窗口可以关，靠帧数自退；要截图时得跑够目标帧。
+            // `--frames N` 可以覆盖（联机联调要让进程多活一会儿）。
             const std::uint32_t headless_frames =
-                m_options.screenshot.empty() ? 8U : std::max(8U, m_options.screenshot_frame + 1U);
+                m_options.frames != 0U
+                    ? m_options.frames
+                    : (m_options.screenshot.empty() ? 8U : std::max(8U, m_options.screenshot_frame + 1U));
             if (m_options.headless && frame_index >= headless_frames) {
                 break;
             }
@@ -1586,16 +1738,28 @@ int App::run() const {
                         if (request_break) {
                             const mc::BlockId broken =
                                 terrain_world.blockAt(hit.block.x, hit.block.y, hit.block.z);
-                            g_log.info("挖掉 ({}, {}, {})", hit.block.x, hit.block.y, hit.block.z);
-                            terrain_world.setBlock(hit.block.x, hit.block.y, hit.block.z, mc::AIR_ID);
-                            // 掉落物：方块对应的物品掉在原地。底心放在方块上表面，
-                            // 物品自己会先弹一下再落定。
-                            const mc::ItemId dropped = data.GetItemForBlock(broken);
-                            if (dropped != mc::NO_ITEM) {
-                                entity_world.spawnItem(glm::vec3(hit.block) + glm::vec3(0.5F, 0.0F, 0.5F),
-                                                       mc::MakeItemStack(data, dropped, 1));
-                                g_log.info("dropped : {}（场上 {} 件掉落物）", data.DisplayNameForItem(dropped),
-                                           entity_world.items().size());
+                            if (net_client.connected()) {
+                                // 客户端不直接改世界：等 host 的 BlockEdit 回显后再写。
+                                net_client.requestEdit(game::net::EditAction::Break, hit.block.x, hit.block.y,
+                                                       hit.block.z, mc::AIR_ID);
+                                g_log.info("挖掉请求 ({}, {}, {})", hit.block.x, hit.block.y, hit.block.z);
+                            } else if (broken != mc::AIR_ID) {
+                                g_log.info("挖掉 ({}, {}, {})", hit.block.x, hit.block.y, hit.block.z);
+                                terrain_world.setBlock(hit.block.x, hit.block.y, hit.block.z, mc::AIR_ID);
+                                if (net_server && net_server->running()) {
+                                    net_server->broadcast(game::net::encodeBlockEdit(
+                                        hit.block.x, hit.block.y, hit.block.z, mc::AIR_ID));
+                                }
+                                // 掉落物：方块对应的物品掉在原地。底心放在方块上表面，
+                                // 物品自己会先弹一下再落定。联机时只有 host 生成掉落物
+                                // （客户端没有权威状态，生成出来也无法同步）。
+                                const mc::ItemId dropped = data.GetItemForBlock(broken);
+                                if (dropped != mc::NO_ITEM) {
+                                    entity_world.spawnItem(glm::vec3(hit.block) + glm::vec3(0.5F, 0.0F, 0.5F),
+                                                           mc::MakeItemStack(data, dropped, 1));
+                                    g_log.info("dropped : {}（场上 {} 件掉落物）",
+                                               data.DisplayNameForItem(dropped), entity_world.items().size());
+                                }
                             }
                         } else {
                             const glm::ivec3 target = hit.block + hit.normal;
@@ -1611,7 +1775,16 @@ int App::run() const {
                                 terrain_world.blockAt(target.x, target.y, target.z) == mc::AIR_ID) {
                                 g_log.info("放置 ({}, {}, {})，方块 {}", target.x, target.y, target.z,
                                            data.DisplayNameForItem(stack.type));
-                                terrain_world.setBlock(target.x, target.y, target.z, place_id);
+                                if (net_client.connected()) {
+                                    net_client.requestEdit(game::net::EditAction::Place, target.x, target.y,
+                                                           target.z, place_id);
+                                } else {
+                                    terrain_world.setBlock(target.x, target.y, target.z, place_id);
+                                    if (net_server && net_server->running()) {
+                                        net_server->broadcast(game::net::encodeBlockEdit(
+                                            target.x, target.y, target.z, place_id));
+                                    }
+                                }
                             } else if (place_id == mc::AIR_ID) {
                                 g_log.info("放置失败：快捷栏 {} 不是可放置的方块",
                                            static_cast<int>(state.hotbar_index) + 1);
@@ -1656,6 +1829,99 @@ int App::run() const {
                 entity_world.update(dt, terrain_world);
                 // 猪也一样：物理与 AI 都依赖已就绪的区块，放在 clearDirty 之后。
                 pig_world.update(dt, terrain_world);
+
+                // ---- 联机 ----
+                // 主线程 0ms 轮询：每帧处理一批消息，网络不会拖慢渲染。
+                if (net_server && net_server->running()) {
+                    game::net::ServerEvents events;
+                    net_server->pump(dt, events);
+                    for (const game::net::RemotePlayerState& remote : events.states) {
+                        remote_players[remote.id] = remote;
+                    }
+                    for (const std::uint16_t left : events.left) {
+                        remote_players.erase(left);
+                    }
+                    for (const game::net::PlayerJoined& joined : events.joined) {
+                        remote_players[joined.id] = game::net::RemotePlayerState{};
+                        remote_players[joined.id].id = joined.id;
+                        g_log.info("net     : {} 加入（在线 {}）", joined.name, net_server->peerCount());
+                    }
+                    for (const game::net::BlockEditRequest& request : events.edits) {
+                        // 只接受离该玩家上报位置 8 格内的改动，挡住越权/手滑。
+                        const auto peer = remote_players.find(request.player_id);
+                        const glm::vec3 reference = peer != remote_players.end()
+                                                        ? glm::vec3(peer->second.x, peer->second.y, peer->second.z)
+                                                        : player.position;
+                        const glm::vec3 target(static_cast<float>(request.x), static_cast<float>(request.y),
+                                               static_cast<float>(request.z));
+                        if (glm::length(target - reference) > 8.0F) {
+                            continue;
+                        }
+                        const mc::BlockId block = request.action == game::net::EditAction::Break
+                                                       ? mc::AIR_ID
+                                                       : request.block;
+                        if (!terrain_world.setBlock(request.x, request.y, request.z, block)) {
+                            continue;
+                        }
+                        // 权威结果广播给所有人（包括请求者：它要等回显才写本地世界）。
+                        net_server->broadcast(game::net::encodeBlockEdit(request.x, request.y, request.z, block));
+                    }
+                }
+                if (net_client.connected()) {
+                    game::net::ClientEvents events;
+                    net_client.pump(events);
+                    for (const game::net::RemotePlayerState& remote : events.states) {
+                        remote_players[remote.id] = remote;
+                    }
+                    for (const std::uint16_t left : events.left) {
+                        remote_players.erase(left);
+                    }
+                    for (const game::net::PlayerJoined& joined : events.joined) {
+                        remote_players[joined.id] = game::net::RemotePlayerState{};
+                        remote_players[joined.id].id = joined.id;
+                    }
+                    for (const game::net::BlockEdit& edit : events.edits) {
+                        // 远处还没加载的区块先丢掉：等区块加载后玩家再改会重新同步，
+                        // 这里不缓存是为了不引入一个和区块生命周期纠缠的队列。
+                        if (edit.block == mc::AIR_ID) {
+                            g_log.info("net     : 收到挖掉 ({},{},{})", edit.x, edit.y, edit.z);
+                        } else {
+                            g_log.info("net     : 收到放置 ({},{},{}) 方块 {}", edit.x, edit.y, edit.z, edit.block);
+                        }
+                        if (!terrain_world.setBlock(edit.x, edit.y, edit.z, edit.block)) {
+                            g_log.debug("net     : 忽略远处方块改动 ({},{},{})", edit.x, edit.y, edit.z);
+                        }
+                    }
+                    if (events.closed) {
+                        g_log.warn("net     : 与服务器断开");
+                        net_client.close();
+                        remote_players.clear();
+                    }
+                }
+                net_state_timer += dt;
+                if (net_state_timer >= game::net::kStateSendInterval) {
+                    net_state_timer = 0.0F;
+                    if ((net_server && net_server->running()) || net_client.connected()) {
+                        game::net::RemotePlayerState local_state;
+                        local_state.id = local_player_id;
+                        local_state.x = player.position.x;
+                        local_state.y = player.position.y;
+                        local_state.z = player.position.z;
+                        local_state.yaw_degrees = glm::degrees(player.yaw);
+                        local_state.pitch_degrees = glm::degrees(player.pitch);
+                        local_state.flags = static_cast<std::uint8_t>(
+                            (player.flying ? game::net::kStateFlagFlying : 0U) |
+                            (player_input.forward || player_input.back || player_input.left ||
+                                     player_input.right
+                                 ? game::net::kStateFlagWalking
+                                 : 0U));
+                        if (net_server && net_server->running()) {
+                            net_server->broadcast(game::net::encodePlayerState(local_state));
+                        } else {
+                            net_client.sendState(local_state);
+                        }
+                    }
+                }
                 const std::size_t picked =
                     entity_world.pickupInto(game::player::eye(player), state.inventory.data(),
                                             state.inventory.size(), data);
@@ -1790,6 +2056,18 @@ int App::run() const {
                 }
             }
 
+            // 远端玩家：盒子皮肤，与猪共用模型管线。自己（本地 id）不画。
+            if (player_renderer.ready() && !remote_players.empty()) {
+                std::vector<game::net::RemotePlayerState> remotes;
+                remotes.reserve(remote_players.size());
+                for (const auto& [id, remote] : remote_players) {
+                    if (id != local_player_id) {
+                        remotes.push_back(remote);
+                    }
+                }
+                player_renderer.addPlayers(world, projection * view, remotes, local_player_id);
+            }
+
             // 第一人称手持方块：不画手臂，直接把选中的方块悬在视角右下前方。
             // 模型矩阵先乘视图投影、push constant 用单位矩阵——顶点着色器还会再乘
             // 一次，等于把方块钉在相机空间里，转头和走动都跟着走。
@@ -1912,8 +2190,13 @@ int App::run() const {
         }
 
         g_log.info("frames  : {}", frame_index);
+        net_client.close();
+        if (net_server) {
+            net_server->close();
+        }
         device->waitIdle();
         sky.shutdown();
+        player_renderer.shutdown();
         pig_renderer.shutdown();
         terrain.shutdown();
         ui.shutdown();
