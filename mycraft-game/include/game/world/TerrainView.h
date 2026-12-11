@@ -118,7 +118,7 @@ public:
      * 不另起管线是刻意的——掉落物数量少，多一条管线只会多一份 shader 与状态。
      */
     struct ItemBox {
-        glm::vec3 position{0.0F};                     /**< 底心（世界坐标）。 */
+        glm::mat4 transform{1.0F};                    /**< 单位立方体（±0.5）的模型矩阵。 */
         int layer = 0;                                /**< 图集层号。 */
         glm::vec4 light{1.0F, 0.0F, 0.0F, 0.0F};      /**< (天光, 方块光, 0, 0)，0..15。 */
     };

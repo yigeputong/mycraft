@@ -44,12 +44,13 @@ cd build\clang\RelWithDebInfo
 | 启动方式 | `--play`（跳过菜单）、`--headless`（隐藏窗口）、`--vulkan`、`--world <id>`（读 `saves/<id>` 存档与玩家） |
 | 截图/日志 | `--screenshot <path>`、`--screenshot-frame N`、`--log-frames` |
 | 定位 | `--tp x y z`、`--look yaw pitch`、`--find-water`、`--seed N`、`--assets <dir>` |
-| 世界改动 | `--dig`、`--place`、`--shaft`、`--pool` |
+| 世界改动 | `--dig`、`--place`、`--shaft`、`--pool`、`--drop-test`（模拟按 Q 丢出快捷栏整组） |
 | 半径/光照 | `--radius N`（旧语义：可见=流式）、`--view N`（只覆盖可见）、`--verify-light`、`--light-stress N` |
 | 画面/UI | `--spin DEG`、`--time S`（水面相位）、`--no-depth`、`--paused`、`--inventory` |
 
 `--paused`/`--inventory` 存在的原因：headless 下按不了键，而暂停菜单与背包只能靠按键打开——
-没有它们就无法在 CI 或截图流程里验证这两个面板。
+没有它们就无法在 CI 或截图流程里验证这两个面板。`--drop-test` 同理：`Q` 丢物品只能靠按键触发，
+这个开关在 headless 里走一遍"扣背包 → 生成掉落物 → 飞行/落地 → 捡回"的完整链路。
 
 未知参数现在会打 `WARN 未知参数：...`（以前静默忽略，拼错参数很难发现）。
 
@@ -435,6 +436,7 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
 ## 11. 还要做的事
 
 - `mce-net` 只有传输层，协议（握手、版本、断线）留在游戏侧。
-- 旧引擎（`mc-client`/`game-server`）与新客户端 `mycraft-next` 目前并存；新客户端已覆盖地形/光照/存档/背包/暂停菜单，待补齐实体/掉落物/联机等之后再删旧引擎（见 `AI_CONTEXT.md` 第 6 条）。
+- 旧引擎（`mc-client`/`game-server`）与新客户端 `mycraft-next` 目前并存；新客户端已覆盖地形/光照/存档/挖放/背包/暂停菜单/掉落物，设置里的假开关也已按"未实现"标灰。待补齐联机、生物实体后按 `docs/RELEASE_0.5.0.md` 的清单删旧引擎（见 `AI_CONTEXT.md` 第 6 条）。
+- 打包用 `scripts/package.ps1`（版本从根 `CMakeLists.txt` 解析，只带 `mycraft-next` + DLL + `assets/`）。
 - 没有 `install()` / `export()`，所以现在还不能被外部项目 `find_package`。
 - 没有应用循环门面（`app.hpp`）——按约定，骨架照第 3 节自己写。

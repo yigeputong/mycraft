@@ -692,9 +692,13 @@ class NetListener {
 
 ## 14. 旧引擎（待拆，R7）
 
+> 0.5.0 起新客户端（`mycraft-next`）已覆盖地形/光照/存档/挖放/背包/暂停/掉落物；旧引擎只是还没删。
+> 删除范围与前置条件见 `docs/RELEASE_0.5.0.md`，删除动作等用户确认后执行，**新代码不要再用下面的旧头**。
+
 | 文件 | 内容 | 去向 |
 |---|---|---|
 | `Engine.hpp` | `Eng::Engine` 单例、`Eng::IGame`、`Eng::service::{IRenderService, AssetService, InputService}` | 删，功能已由 `mc::init` + 各模块取代 |
+| `service/*.hpp` | `WindowService` / `AssetService` / `InputService` / `OpenGLRenderService` / `VulkanRenderService` | 删，对应 `window.hpp` / `asset.hpp` / `rhi.hpp` |
 | `tool/*.h` | `Eng::tool::{Log, FileTool, Platform, ...}` | 删，对应 `core.hpp` / `platform.hpp` |
 
 ## 15. 已知空白

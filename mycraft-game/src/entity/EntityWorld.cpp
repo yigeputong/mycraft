@@ -80,13 +80,13 @@ void moveAxis(DroppedItem& item, int axis, float delta, const game::world::Terra
 
 }  // namespace
 
-void EntityWorld::spawnItem(const glm::vec3& position, const mc::ItemStack& stack) {
+void EntityWorld::spawnItem(const glm::vec3& position, const mc::ItemStack& stack, const glm::vec3& velocity) {
     if (stack.isEmpty()) {
         return;
     }
     DroppedItem item;
     item.position = position + glm::vec3(0.0F, 0.05F, 0.0F);
-    item.velocity = glm::vec3(0.0F, 1.2F, 0.0F);
+    item.velocity = velocity;
     item.stack = stack;
     item.stack.count = std::clamp(item.stack.count, 1, 64);
     m_items.push_back(item);

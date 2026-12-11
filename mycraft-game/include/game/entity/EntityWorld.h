@@ -72,8 +72,10 @@ public:
     /**
      * \param position 物品底心（世界坐标）。
      * \param stack 物品；空物品会被忽略。
+     * \param velocity 初始速度（米/秒）；丢出物品时用玩家朝向，默认是向上弹一下。
      */
-    void spawnItem(const glm::vec3& position, const mc::ItemStack& stack);
+    void spawnItem(const glm::vec3& position, const mc::ItemStack& stack,
+                   const glm::vec3& velocity = glm::vec3(0.0F, 1.2F, 0.0F));
 
     /**
      * 推进一帧：重力、逐轴碰撞、存活时间。

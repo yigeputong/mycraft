@@ -533,9 +533,11 @@ void TerrainView::addItemBoxes(mc::RenderPass& pass, const glm::mat4& view_proje
     vertices.reserve(vertex_count);
     indices.reserve(index_count);
 
-    constexpr float kHalf = 0.125F;
+    // 单位立方体（边 1、中心原点）由调用方的模型矩阵摆进世界：掉落物是
+    // translate*scale(0.25)，手持方块是相机相对变换（可旋转）。
+    constexpr float kHalf = 0.5F;
     // 六个面：法线 + 两个切向。切向决定 uv 的朝向；这里不追求方块纹理完全
-    // 对齐——掉落物只有 0.25 大小，能看出颜色与明暗就够了。
+    // 对齐——小方块能看出颜色与明暗就够了。
     struct Face {
         glm::vec3 normal;
         glm::vec3 u;
@@ -551,27 +553,28 @@ void TerrainView::addItemBoxes(mc::RenderPass& pass, const glm::mat4& view_proje
     };
 
     for (const ItemBox& box : boxes) {
-        const glm::vec3 center = box.position + glm::vec3(0.0F, kHalf, 0.0F);
+        const glm::mat3 linear(box.transform);
         const auto base = static_cast<std::uint32_t>(vertices.size());
         for (const Face& face : faces) {
             const glm::vec3 offset = face.normal * kHalf;
             const glm::vec3 u = face.u * kHalf;
             const glm::vec3 v = face.v * kHalf;
+            const glm::vec3 normal = glm::normalize(linear * face.normal);
             TerrainVertex v0{};
-            v0.position = center + offset - u - v;
-            v0.normal = face.normal;
+            v0.position = glm::vec3(box.transform * glm::vec4(offset - u - v, 1.0F));
+            v0.normal = normal;
             v0.uv = {0.0F, 1.0F};
             TerrainVertex v1{};
-            v1.position = center + offset + u - v;
-            v1.normal = face.normal;
+            v1.position = glm::vec3(box.transform * glm::vec4(offset + u - v, 1.0F));
+            v1.normal = normal;
             v1.uv = {1.0F, 1.0F};
             TerrainVertex v2{};
-            v2.position = center + offset + u + v;
-            v2.normal = face.normal;
+            v2.position = glm::vec3(box.transform * glm::vec4(offset + u + v, 1.0F));
+            v2.normal = normal;
             v2.uv = {1.0F, 0.0F};
             TerrainVertex v3{};
-            v3.position = center + offset - u + v;
-            v3.normal = face.normal;
+            v3.position = glm::vec3(box.transform * glm::vec4(offset - u + v, 1.0F));
+            v3.normal = normal;
             v3.uv = {0.0F, 0.0F};
             for (TerrainVertex* vertex : {&v0, &v1, &v2, &v3}) {
                 vertex->layer = static_cast<float>(box.layer);

@@ -505,6 +505,8 @@ struct Options {
     bool dig = false;
     // 调试：headless 下再放一格回去，验证放置位置与"不能塞进自己身体"。
     bool place_test = false;
+    // 调试：headless 下模拟按 Q 丢出快捷栏整组，验证掉落物生成与飞行/落地。
+    bool drop_test = false;
     // 调试：每帧额外转多少度（用来复现"转视角就消失"这类视锥/深度问题）。
     float spin_degrees = 0.0F;
     // 调试：水面动画的起始秒数。同一个值重放得到同一相位，截图对比/复现用。
@@ -568,6 +570,8 @@ struct Options {
             options.dig = true;
         } else if (arg == "--place") {
             options.place_test = true;
+        } else if (arg == "--drop-test") {
+            options.drop_test = true;
         } else if (arg == "--no-depth") {
             options.no_depth = true;
         } else if (arg == "--verify-light") {
@@ -646,6 +650,7 @@ void printUsage() {
         "\n"
         "调试（会改世界或画面，只用于复现问题）：\n"
         "  --dig / --place        headless 下挖/放一格\n"
+        "  --drop-test            headless 下模拟按 Q，丢出快捷栏整组\n"
         "  --shaft / --pool       挖竖井 / 在出生点旁挖水池\n"
         "  --radius N             可见与流式半径都设成 N（旧语义）\n"
         "  --view N               只设可见半径（上限 8，流式上限 10）\n"
@@ -1247,13 +1252,15 @@ int App::run() const {
         bool key_jump = false;
         bool key_crouch = false;
         bool key_sprint = false;
-        // 鼠标左右键在事件里置位，等这一帧算完眼位再真正去改世界。
+        // 鼠标左右键与 Q 在事件里置位，等这一帧算完眼位再真正去改世界。
         bool request_break = false;
         bool request_place = false;
+        bool request_drop = false;
+        bool request_drop_all = false;
 
         window.setEventHandler([&running, &player, &player_input, &key_forward, &key_back, &key_left, &key_right,
-                                &key_jump, &key_crouch, &key_sprint, &request_break, &request_place, &state, &data,
-                                &window](const mc::Event& event) {
+                                &key_jump, &key_crouch, &key_sprint, &request_break, &request_place, &request_drop,
+                                &request_drop_all, &state, &data, &window](const mc::Event& event) {
             if (event.type == mc::Event::Type::Quit || event.type == mc::Event::Type::WindowClosed) {
                 running = false;
                 return true;
@@ -1312,6 +1319,14 @@ int App::run() const {
                         if (down) {
                             state.inventory_open = !state.inventory_open;
                             state.paused = false;
+                        }
+                        return true;
+                    case mc::Key::Q:
+                        // 丢物品：不按修饰键丢 1 个，Shift/Ctrl 丢整组。真正生成实体
+                        // 放到帧里做，因为要用到这一帧的眼睛位置与朝向。
+                        if (down) {
+                            request_drop = true;
+                            request_drop_all = event.shift || event.ctrl;
                         }
                         return true;
                     case mc::Key::Escape:
@@ -1472,9 +1487,18 @@ int App::run() const {
                     player.pitch = -1.45F;
                     request_place = true;
                 }
+                if (m_options.drop_test && m_options.headless && frame_index == 2U) {
+                    // 模拟按 Q 丢出整组物品。稍微低头，让飞行中的方块落在视野中段，
+                    // 截图能同时看到轨迹与落地后的样子。
+                    player.pitch = -0.35F;
+                    request_drop = true;
+                    request_drop_all = true;
+                }
                 if (!accepts_input) {
                     request_break = false;
                     request_place = false;
+                    request_drop = false;
+                    request_drop_all = false;
                 }
                 if (request_break || request_place) {
                     const glm::vec3 origin = game::player::eye(player);
@@ -1527,6 +1551,30 @@ int App::run() const {
                     request_place = false;
                 }
 
+                // Q 丢出物品：从眼睛位置沿视线方向抛出，带一点上抛初速，
+                // 这样物品不会贴着脚边卡住。数量按 Shift/Ctrl 决定。
+                if (request_drop) {
+                    request_drop = false;
+                    mc::ItemStack& held = state.inventory[static_cast<std::size_t>(state.hotbar_index)];
+                    if (!held.isEmpty()) {
+                        const int drop_count = request_drop_all ? held.count : 1;
+                        mc::ItemStack dropped = held;
+                        dropped.count = std::min(drop_count, held.count);
+                        held.count -= dropped.count;
+                        if (held.count <= 0) {
+                            held = mc::ItemStack{};
+                        }
+                        const glm::vec3 spawn =
+                            game::player::eye(player) + game::player::forward(player) * 0.4F;
+                        entity_world.spawnItem(
+                            spawn, dropped,
+                            game::player::forward(player) * 4.0F + glm::vec3(0.0F, 1.5F, 0.0F));
+                        g_log.info("丢掉 : {} ×{}（快捷栏 {}，剩 {} 件掉落物）", data.DisplayNameForItem(dropped.type),
+                                   dropped.count, static_cast<int>(state.hotbar_index) + 1,
+                                   entity_world.items().size());
+                    }
+                    request_drop_all = false;
+                }
                 terrain.sync(*device, terrain_world);
                 terrain_world.clearDirty();
 
@@ -1631,7 +1679,8 @@ int App::run() const {
                     const int iy = static_cast<int>(std::floor(item.position.y + 0.25F));
                     const int iz = static_cast<int>(std::floor(item.position.z));
                     item_boxes.push_back(game::world::TerrainView::ItemBox{
-                        .position = item.position,
+                        .transform = glm::translate(glm::mat4(1.0F), item.position + glm::vec3(0.0F, 0.125F, 0.0F)) *
+                                     glm::scale(glm::mat4(1.0F), glm::vec3(0.25F)),
                         .layer = layer,
                         .light = glm::vec4(static_cast<float>(terrain_world.skyAt(ix, iy, iz)),
                                            static_cast<float>(terrain_world.blockLightAt(ix, iy, iz)), 0.0F, 0.0F),
@@ -1639,6 +1688,35 @@ int App::run() const {
                 }
                 if (!item_boxes.empty()) {
                     terrain.addItemBoxes(world, projection * view, animation_time_seconds, item_boxes);
+                }
+            }
+
+            // 第一人称手持方块：不画手臂，直接把选中的方块悬在视角右下前方。
+            // 模型矩阵先乘视图投影、push constant 用单位矩阵——顶点着色器还会再乘
+            // 一次，等于把方块钉在相机空间里，转头和走动都跟着走。
+            {
+                const mc::ItemStack& held = state.inventory[static_cast<std::size_t>(state.hotbar_index)];
+                const mc::BlockId hand_block = held.isEmpty() ? mc::AIR_ID : data.GetItem(held.type).placeBlock;
+                if (hand_block != mc::AIR_ID && hand_block != mc::UNKNOWN_ID) {
+                    const int layer = terrain.tileLayer(data.Get(hand_block).render.ForTop().tile);
+                    if (layer >= 0) {
+                        glm::mat4 hand(1.0F);
+                        hand = glm::translate(hand, glm::vec3(0.45F, -0.30F, -0.85F));
+                        hand = glm::rotate(hand, glm::radians(35.0F), glm::vec3(0.0F, 1.0F, 0.0F));
+                        hand = glm::rotate(hand, glm::radians(20.0F), glm::vec3(1.0F, 0.0F, 0.0F));
+                        hand = glm::scale(hand, glm::vec3(0.3F));
+                        const std::array<game::world::TerrainView::ItemBox, 1> hand_boxes{
+                            game::world::TerrainView::ItemBox{
+                                // 顶点先在相机空间摆好（手是 T*R*S），所以只乘投影；
+                                // 再乘 view 会把它当成世界坐标再变换一次，方块就飞了。
+                                .transform = projection * hand,
+                                .layer = layer,
+                                // 手持物固定满亮度：矿洞里也要能看清手里拿的是什么。
+                                .light = glm::vec4(15.0F, 0.0F, 0.0F, 0.0F),
+                            },
+                        };
+                        terrain.addItemBoxes(world, glm::mat4(1.0F), animation_time_seconds, hand_boxes);
+                    }
                 }
             }
 
