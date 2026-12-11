@@ -62,6 +62,9 @@
 
   "options.video.render_distance": "Render Distance (chunks)",
   "options.video.enable_lod": "Enable LOD",
+  "options.video.render_distance_tooltip": "View radius in chunks. 0.5.0 caps at 8 (no LOD, so anything larger is just full-detail chunks).",
+  "options.video.not_implemented": "Not implemented in 0.5.0 (see docs/RELEASE_0.5.0.md).",
+  "options.video.vsync_tooltip": "Takes effect after a restart.",
   "options.video.lod_distance": "LOD Render Distance (chunks)",
   "options.video.fullscreen": "Fullscreen Mode",
   "options.video.vsync": "Vertical Sync",

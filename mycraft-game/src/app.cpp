@@ -746,6 +746,8 @@ int App::run() const {
     }
 
     int exit_code = 0;
+    // 设置要先于窗口/设备读出来：vsync 是建交换链时决定的，启动全屏也是建窗后立刻要用的。
+    const Settings settings = loadSettings();
     {
         // 作用域包住 window 与 device：析构顺序必须是
         //   资源（ImGui 后端）→ 设备 → 窗口
@@ -767,9 +769,14 @@ int App::run() const {
             mc::shutdown();
             return 1;
         }
+        // 启动全屏：headless 下跳过，否则截图的窗口会占满桌面。
+        if (settings.fullscreen && !m_options.headless) {
+            SDL_SetWindowFullscreen(window.nativeHandle(), true);
+        }
 
         const mc::Backend backend = m_options.use_vulkan ? mc::Backend::Vulkan : mc::Backend::OpenGL;
-        auto device_result = mc::createDevice(backend, mc::DeviceDesc{.window = &window});
+        auto device_result =
+            mc::createDevice(backend, mc::DeviceDesc{.window = &window, .vsync = settings.vsync});
         if (!device_result) {
             g_log.error("createDevice failed: {}", device_result.error().message);
             mc::shutdown();
@@ -779,10 +786,9 @@ int App::run() const {
         const mc::DeviceInfo& info = device->info();
         g_log.info("device  : {}", info.name);
         g_log.info("api     : {}.{} ({})", info.api_major, info.api_minor, info.shading_language);
+        g_log.info("vsync   : {}", settings.vsync ? "on" : "off");
 
         // ---- 数据层 ----
-        const Settings settings = loadSettings();
-
         mc::GameData data;
         const std::vector<mc::Diagnostic> diagnostics = mc::DataLoader::Load(assets_root, data);
         for (const mc::Diagnostic& diagnostic : diagnostics) {

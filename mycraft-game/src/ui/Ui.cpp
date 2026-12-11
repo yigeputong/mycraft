@@ -864,13 +864,22 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
             ImGui::TextUnformatted(tr(data, "options.video.render_distance"));
             ImGui::SameLine(textOffset);
             ImGui::SetNextItemWidth(controlWidth);
-            // 单位进标签，格式串只留 %d —— 翻译文本永远不当格式串
-            ImGui::SliderInt("##rd", &state.render_distance, 2, 32, "%d");
+            // 单位进标签，格式串只留 %d —— 翻译文本永远不当格式串。
+            // 上限跟 app 里的 kMaxViewDistance 一致：没有 LOD，再大只是几十万区块的全精度网格。
+            ImGui::SliderInt("##rd", &state.render_distance, 2, 8, "%d");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", tr(data, "options.video.render_distance_tooltip"));
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
 
+            // LOD 在 0.5.0 还没实现；开关先标灰并给说明，免得看起来能调但其实没接线。
+            ImGui::BeginDisabled(true);
             ImGui::Checkbox(tr(data, "options.video.enable_lod"), &state.enable_lod);
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s", tr(data, "options.video.not_implemented"));
+            ImGui::BeginDisabled(true);
             ImGui::BeginDisabled(!state.enable_lod);
             ImGui::TextUnformatted(tr(data, "options.video.lod_distance"));
             ImGui::SameLine(textOffset);
@@ -882,6 +891,7 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
                 state.lod_render_distance = minLodDist;
             if (state.lod_render_distance > maxLodDist)
                 state.lod_render_distance = maxLodDist;
+            ImGui::EndDisabled();
             ImGui::EndDisabled();
             ImGui::Spacing();
             ImGui::Separator();
@@ -905,34 +915,47 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
             ImGui::SameLine(textOffset);
             if (ImGui::Checkbox("##vsync", &wcfg.vsync))
                 state.apply_pending = true;
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", tr(data, "options.video.vsync_tooltip"));
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
 
+            // AO 强度目前只存在配置里：网格化没用它，先标灰。
+            ImGui::BeginDisabled(true);
             ImGui::TextUnformatted(tr(data, "options.video.ambient_occlusion"));
             ImGui::SameLine(textOffset);
             bool ao = rcfg.m_aoStrength > 0.5f;
-            if (ImGui::Checkbox("##ao", &ao))
-                rcfg.m_aoStrength = ao ? 1.0f : 0.0f;
+            ImGui::Checkbox("##ao", &ao);
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s", tr(data, "options.video.not_implemented"));
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
 
+            // mipmap 与各向异性在 0.5.0 的图集/纹理创建路径里还没有入口。
+            ImGui::BeginDisabled(true);
             ImGui::TextUnformatted(tr(data, "options.video.mipmap_levels"));
             ImGui::SameLine(textOffset);
             ImGui::SetNextItemWidth(controlWidth);
-            if (ImGui::SliderInt("##mipmap", &rcfg.mipmapLevels, 0, 4, "%d")) {
-            }
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", tr(data, "options.video.mipmap_tooltip"));
+            ImGui::SliderInt("##mipmap", &rcfg.mipmapLevels, 0, 4, "%d");
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s", tr(data, "options.video.not_implemented"));
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
 
+            ImGui::BeginDisabled(true);
             ImGui::TextUnformatted(tr(data, "options.video.anisotropic"));
             ImGui::SameLine(textOffset);
             ImGui::Checkbox("##aniso", &rcfg.enableAnisotropic);
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s", tr(data, "options.video.not_implemented"));
             if (rcfg.enableAnisotropic) {
+                ImGui::BeginDisabled(true);
                 ImGui::TextUnformatted(tr(data, "options.video.aniso_level"));
                 ImGui::SameLine(textOffset);
                 ImGui::SetNextItemWidth(controlWidth);
@@ -950,6 +973,7 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
                     static constexpr float anisoValues[] = {1.0f, 2.0f, 4.0f, 8.0f, 16.0f};
                     rcfg.maxAnisotropy = anisoValues[anisoIndex];
                 }
+                ImGui::EndDisabled();
             }
 
             ImGui::Spacing();

@@ -25,7 +25,7 @@
 | 水面 | 静态贴图（旧 GLSL 有 timeOfDay，但新客户端不用旧着色器） | 动画（UV 扰动/漂移/高光） | ✅ |
 | 双后端 | GL + VK | GL + VK，截图两套都通 | ✅ |
 | HUD | F3 带完整数据 | 坐标/朝向/命中方块/区块数已接真值 | ⚠ 时间固定 08:00、Player ID 恒 0 |
-| 设置 | 全量字段（含 AO/Mipmap/各向异性） | VSync/API/AO/Mipmap/LOD/启动全屏仍是假开关 | ⚠ |
+| 设置 | 全量字段（含 AO/Mipmap/各向异性） | 假开关已诚实化：LOD/AO/Mipmap/各向异性标灰并给说明；渲染距离上限跟 `kMaxViewDistance=8` 一致；VSync 在建设备时生效（改完重启）、启动全屏生效、`set_fullscreen` 运行中可用；API 切换仍提示重启 | ⚠ 已诚实化 |
 | 联机 | 有（本地 MemoryTransport + 独立 server） | 无（`actions.connect` 是桩） | ❌ 阻塞 |
 | 掉落物 | 有 | 有（破坏掉落、重力碰撞、延迟拾取、同类先叠、300s 消失） | ✅ |
 | 生物/粒子实体 | 有 | 无 | ❌ 阻塞（0.5.0 暂按单机无生物发布，需在说明里写清） |
@@ -41,7 +41,9 @@
    生物实体仍未做，0.5.0 按"单机无生物"发布，发布说明里写明。
 2. **联机**：至少本地回环（server + client）。若 0.5.0 决定不带联机，需在发布说明里明确
    "单机版"，并把 `connect` 桩从 UI 里隐藏或标注"开发中"。
-3. **设置诚实化**：假开关要么接线，要么标灰/显示"暂不可用"，不能看起来能调。
+3. ~~**设置诚实化**~~：已做——渲染距离滑块 2..8（`kMaxViewDistance`）；LOD/AO/Mipmap/各向异性控件 `BeginDisabled` + tooltip
+   「0.5.0 暂未实现」；VSync 在 `createDevice` 时从 `settings.vsync` 生效（运行中切换标注"重启后生效"）；
+   `settings.fullscreen` 启动即全屏（headless 跳过），`set_fullscreen` 回调仍可运行中切换。
 4. ~~**版本号**~~：根 `CMakeLists.txt` 已改为 `0.5.0`（2026-12-11），`README.md`/`CHANGELOG.md` 同步。
 
 ## 删除旧引擎（未执行，待补齐后）
