@@ -2,6 +2,7 @@
 
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
+#include <imgui_internal.h>
 
 #include "MyCraft/window.hpp"
 #include "SDL3/SDL_events.h"
@@ -198,5 +199,19 @@ void setPixelDensity(float density) {
 }
 
 bool initialized() noexcept { return g_initialized; }
+
+void registerUserTexture(ImTextureData* texture) {
+    if (!g_initialized || texture == nullptr) {
+        return;
+    }
+    ImGui::RegisterUserTexture(texture);
+}
+
+void unregisterUserTexture(ImTextureData* texture) {
+    if (texture == nullptr) {
+        return;
+    }
+    ImGui::UnregisterUserTexture(texture);
+}
 
 }  // namespace mc::imgui

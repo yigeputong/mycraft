@@ -12,6 +12,7 @@
 // 还不包含：地形渲染、实体、手部、背包的实际逻辑。菜单里的"进入世界"会给出说明。
 
 #include <MyCraft/core.hpp>
+#include <MyCraft/asset.hpp>
 #include <MyCraft/data.hpp>
 #include <MyCraft/imgui.hpp>
 #include <MyCraft/imgui_renderer.hpp>
@@ -51,6 +52,7 @@
 #include "game/world/ModelRenderer.h"
 #include "game/world/PlayerRenderer.h"
 #include "game/world/Raycast.h"
+#include "game/world/TerrainView.h"
 #include "game/world/Sky.h"
 #include "game/world/SkyRenderer.h"
 #include "game/world/TerrainView.h"
@@ -828,6 +830,65 @@ private:
     Options m_options;
 };
 
+// 把每个方块的顶面纹理拼成一张 16px 网格的图标表，注册进 ImGui 纹理表给快捷栏/背包用。
+// 走 ImGui 1.93 的动态纹理协议：设置 WantCreate 后由 ImGuiRenderer 负责上传与绑定。
+ImTextureData* buildBlockIconSheet(const mc::GameData& data, int& columns_out, int& rows_out) {
+    constexpr int kCell = 16;
+    constexpr int kColumns = 16;
+    const int block_count = static_cast<int>(data.Count());
+    const int rows = std::max(1, (block_count + kColumns - 1) / kColumns);
+
+    auto* texture = IM_NEW(ImTextureData);
+    texture->Create(ImTextureFormat_RGBA32, kColumns * kCell, rows * kCell);
+    auto* pixels = static_cast<std::byte*>(texture->GetPixels());
+    std::memset(pixels, 0, static_cast<std::size_t>(kColumns * kCell * rows * kCell * 4));
+
+    const std::size_t sheet_width = static_cast<std::size_t>(kColumns * kCell);
+    // 与图集同源：草方块/树叶是灰阶贴图，靠 tint 系数上色，图标也必须乘一遍。
+    const std::unordered_map<std::string, std::string> tints = data.CollectTileTints();
+    for (int id = 1; id < block_count; ++id) {
+        const auto block = static_cast<mc::BlockId>(id);
+        const std::string tile = data.Get(block).render.ForTop().tile;
+        auto image = mc::loadImage(mc::assetPath("textures/block/" + tile + ".png"));
+        if (!image || image->width <= 0 || image->height <= 0) {
+            continue;
+        }
+        const auto tint_it = tints.find(tile);
+        const glm::vec3 tint = tint_it == tints.end() ? glm::vec3(255.0F)
+                                                       : game::world::TerrainView::tintFactor(tint_it->second);
+        const float tint_r = tint.r / 255.0F;
+        const float tint_g = tint.g / 255.0F;
+        const float tint_b = tint.b / 255.0F;
+        const int column = id % kColumns;
+        const int row = id / kColumns;
+        const std::size_t copy_width = static_cast<std::size_t>(std::min(static_cast<int>(image->width), kCell));
+        const std::size_t copy_height = static_cast<std::size_t>(std::min(static_cast<int>(image->height), kCell));
+        for (std::size_t y = 0; y < copy_height; ++y) {
+            for (std::size_t x = 0; x < copy_width; ++x) {
+                const std::size_t src = (y * static_cast<std::size_t>(image->width) + x) * 4;
+                const std::size_t dst_x = static_cast<std::size_t>(column * kCell) + x;
+                const std::size_t dst_y = static_cast<std::size_t>(row * kCell) + y;
+                const std::size_t dst = (dst_y * sheet_width + dst_x) * 4;
+                const auto channel = [](std::byte value, float gain) {
+                    return static_cast<std::byte>(
+                        std::clamp(static_cast<float>(std::to_integer<unsigned int>(value)) * gain, 0.0F, 255.0F));
+                };
+                pixels[dst + 0] = channel(image->rgba[src + 0], tint_r);
+                pixels[dst + 1] = channel(image->rgba[src + 1], tint_g);
+                pixels[dst + 2] = channel(image->rgba[src + 2], tint_b);
+                pixels[dst + 3] = static_cast<std::byte>(image->rgba[src + 3]);
+            }
+        }
+    }
+
+    texture->SetStatus(ImTextureStatus_WantCreate);
+    // 必须走 user texture 注册：ImGui 每帧会清空 PlatformIO.Textures 再从注册表重建。
+    mc::imgui::registerUserTexture(texture);
+    columns_out = kColumns;
+    rows_out = rows;
+    return texture;
+}
+
 int App::run() const {
     const std::string assets_root = resolveAssetsRoot(m_options.assets_root);
 
@@ -1355,6 +1416,8 @@ int App::run() const {
         frame.window.vsync = settings.vsync;
         frame.window.fullscreen = settings.fullscreen;
         frame.window.apitype = static_cast<game::ui::RenderApi>(settings.api);
+        frame.icon_sheet = buildBlockIconSheet(data, frame.icon_columns, frame.icon_rows);
+        g_log.info("ui      : 物品图标 {}×{} 格", frame.icon_columns * 16, frame.icon_rows * 16);
 
         // ---- 动作 ----
         game::ui::Actions actions;
@@ -2225,6 +2288,12 @@ int App::run() const {
         pig_renderer.shutdown();
         terrain.shutdown();
         ui.shutdown();
+        if (frame.icon_sheet != nullptr) {
+            // 先注销再从 ImGui 的纹理表里摘掉，否则 imgui::shutdown 会访问已释放的表项。
+            mc::imgui::unregisterUserTexture(frame.icon_sheet);
+            IM_DELETE(frame.icon_sheet);
+            frame.icon_sheet = nullptr;
+        }
         mc::imgui::shutdown();
         exit_code = 0;
     }

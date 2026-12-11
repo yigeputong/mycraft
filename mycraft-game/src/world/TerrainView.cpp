@@ -48,7 +48,7 @@ struct PushConstants {
 static_assert(sizeof(PushConstants) == 80, "push constant 必须与着色器中的布局一致");
 
 /** 把 tint 名字折成 RGB 系数；与旧 `TextureArray.cpp` 的常量一致。 */
-[[nodiscard]] glm::vec3 tintFactor(const std::string& tint) {
+[[nodiscard]] glm::vec3 tintFactorOf(std::string_view tint) {
     if (tint == "grass") {
         return glm::vec3(145.0F, 189.0F, 89.0F);
     }
@@ -68,7 +68,7 @@ static_assert(sizeof(PushConstants) == 80, "push constant 必须与着色器中�
  * 手动解码。乘的是 0~255 的系数比，所以除 255。
  */
 void applyTint(mc::Image& image, const std::string& tint) {
-    const glm::vec3 factor = tintFactor(tint) / 255.0F;
+    const glm::vec3 factor = tintFactorOf(tint) / 255.0F;
     if (factor == glm::vec3(1.0F)) {
         return;
     }
@@ -122,6 +122,8 @@ void applyTint(mc::Image& image, const std::string& tint) {
 }  // namespace
 
 TerrainView::~TerrainView() { shutdown(); }
+
+glm::vec3 TerrainView::tintFactor(std::string_view tint) { return tintFactorOf(tint); }
 
 bool TerrainView::initialize(mc::IDevice& device, const mc::GameData& data) {
     m_device = &device;

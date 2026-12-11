@@ -34,6 +34,38 @@ namespace game::ui {
 
 namespace {
 
+// 物品图标：按方块 id 从 app 预先注册的图标图集里取格子。
+// 图集缺失或物品不是方块时退回旧版纯灰块，避免出现空白槽。
+void DrawItemIcon(ImDrawList* dl, const Frame& frame, const mc::GameData& data,
+                  const mc::ItemStack& stack, const ImVec2& min, const ImVec2& size) {
+    const ImVec2 max(min.x + size.x, min.y + size.y);
+    if (frame.icon_sheet == nullptr || frame.icon_columns <= 0 || frame.icon_rows <= 0) {
+        dl->AddRectFilled(min, max, IM_COL32(150, 150, 150, 255));
+        return;
+    }
+
+    const mc::BlockId block = data.GetItem(stack.type).placeBlock;
+    if (block == mc::AIR_ID || block == mc::UNKNOWN_ID) {
+        dl->AddRectFilled(min, max, IM_COL32(150, 150, 150, 255));
+        return;
+    }
+
+    const int columns = frame.icon_columns;
+    const int rows = frame.icon_rows;
+    const int column = static_cast<int>(block) % columns;
+    const int row = static_cast<int>(block) / columns;
+    if (row >= rows) {
+        dl->AddRectFilled(min, max, IM_COL32(150, 150, 150, 255));
+        return;
+    }
+
+    const ImVec2 uv0(static_cast<float>(column) / static_cast<float>(columns),
+                     static_cast<float>(row) / static_cast<float>(rows));
+    const ImVec2 uv1(static_cast<float>(column + 1) / static_cast<float>(columns),
+                     static_cast<float>(row + 1) / static_cast<float>(rows));
+    dl->AddImage(frame.icon_sheet->GetTexRef(), min, max, uv0, uv1);
+}
+
 // ==========================================
 // UI 尺寸与颜色常量（基于 FontSize 动态缩放）
 // ==========================================
@@ -1238,30 +1270,17 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
         if (slot.isEmpty())
             continue;
 
-        ImU32 itemColor = IM_COL32(150, 150, 150, 255);
-        if (slot.type == dirtItem)
-            itemColor = IM_COL32(110, 75, 50, 255);
-        else if (slot.type == grassItem)
-            itemColor = IM_COL32(88, 160, 70, 255);
-        else if (slot.type == sandItem)
-            itemColor = IM_COL32(220, 210, 160, 255);
-        else if (slot.type == stoneItem)
-            itemColor = IM_COL32(128, 128, 128, 255);
-
         const float inset = SLOT * 0.15f;
-        dl->AddRectFilled(ImVec2(p0.x + inset, p0.y + inset), ImVec2(p1.x - inset, p1.y - inset), itemColor);
+        DrawItemIcon(dl, frame, data, slot, ImVec2(p0.x + inset, p0.y + inset),
+                     ImVec2(SLOT - inset * 2.0f, SLOT - inset * 2.0f));
 
-        // 显示名走物品表：缺 display_name 时它会自动落到 i18n 键，再落到 path
-        const std::string itemName = data.DisplayNameForItem(slot.type);
-        const char firstLetter[2] = {itemName.empty() ? '?' : itemName[0], '\0'};
-        const ImVec2 textSize = ImGui::CalcTextSize(firstLetter);
-        dl->AddText(ImVec2(p0.x + SLOT * 0.5f - textSize.x * 0.5f, p0.y + SLOT * 0.5f - textSize.y * 0.5f),
-                    IM_COL32(255, 255, 255, 255), firstLetter);
-
+        // 数量仍然用右上角小字；图标本身已经能看出是什么方块。
         if (slot.count > 1) {
             char cnt[8];
             std::snprintf(cnt, sizeof(cnt), "%d", slot.count);
-            dl->AddText(ImVec2(x + SLOT - textSize.x * 2.0f, y + fontSize * 0.2f), IM_COL32(255, 255, 255, 255), cnt);
+            const ImVec2 cntSize = ImGui::CalcTextSize(cnt);
+            dl->AddText(ImVec2(x + SLOT - cntSize.x - 2.0f, y + fontSize * 0.15f),
+                        IM_COL32(255, 255, 255, 255), cnt);
         }
     }
 
@@ -1367,7 +1386,7 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
     }
 }
 
-void drawInventory(State& state, Actions& actions, const mc::GameData& data) {
+void drawInventory(State& state, Actions& actions, const Frame& frame, const mc::GameData& data) {
     if (!state.inventory_open)
         return;
 
@@ -1392,24 +1411,6 @@ void drawInventory(State& state, Actions& actions, const mc::GameData& data) {
         const float SLOT_SIZE = 50.0f;
         const float GAP = 4.0f;
         ImDrawList* dl = ImGui::GetWindowDrawList();
-
-        // 物品颜色映射（按物品 id，不是方块 id）
-        const mc::ItemId dirtyItem = data.GetItemForBlock(data.Get("mycraft:dirt").id);
-        const mc::ItemId grassBlockItem = data.GetItemForBlock(data.Get("mycraft:grass_block").id);
-        const mc::ItemId sandBlockItem = data.GetItemForBlock(data.Get("mycraft:sand").id);
-        const mc::ItemId stoneBlockItem = data.GetItemForBlock(data.Get("mycraft:stone").id);
-
-        auto GetItemColor = [&](mc::ItemId type) {
-            if (type == dirtyItem)
-                return IM_COL32(110, 75, 50, 255);
-            if (type == grassBlockItem)
-                return IM_COL32(88, 160, 70, 255);
-            if (type == sandBlockItem)
-                return IM_COL32(220, 210, 160, 255);
-            if (type == stoneBlockItem)
-                return IM_COL32(128, 128, 128, 255);
-            return IM_COL32(150, 150, 150, 255);
-        };
 
         auto DrawSlot = [&](int slotIndex) {
             ImGui::PushID(slotIndex);
@@ -1475,10 +1476,9 @@ void drawInventory(State& state, Actions& actions, const mc::GameData& data) {
             }
 
             if (!inv.isEmpty()) {
-                ImU32 itemColor = GetItemColor(inv.type);
                 float inset = SLOT_SIZE * 0.15f;
-                dl->AddRectFilled(ImVec2(pos.x + inset, pos.y + inset),
-                                  ImVec2(pos.x + SLOT_SIZE - inset, pos.y + SLOT_SIZE - inset), itemColor);
+                DrawItemIcon(dl, frame, data, inv, ImVec2(pos.x + inset, pos.y + inset),
+                             ImVec2(SLOT_SIZE - inset * 2.0f, SLOT_SIZE - inset * 2.0f));
 
                 if (inv.count > 1) {
                     char cnt[8];
@@ -1548,10 +1548,9 @@ void drawInventory(State& state, Actions& actions, const mc::GameData& data) {
         if (!state.held_item_stack.isEmpty()) {
             ImVec2 mousePos = io.MousePos;
             float inset = SLOT_SIZE * 0.3f;
-            ImU32 itemColor = GetItemColor(state.held_item_stack.type);
-
-            dl->AddRectFilled(ImVec2(mousePos.x - inset, mousePos.y - inset),
-                              ImVec2(mousePos.x + inset, mousePos.y + inset), itemColor);
+            DrawItemIcon(dl, frame, data, state.held_item_stack,
+                         ImVec2(mousePos.x - inset, mousePos.y - inset),
+                         ImVec2(inset * 2.0f, inset * 2.0f));
 
             if (state.held_item_stack.count > 1) {
                 char cnt[8];
@@ -1889,7 +1888,7 @@ void draw(State& state, Actions& actions, const Frame& frame) {
             drawHud(state, frame, data);
             processTouchInputAndDrawOverlay(state, actions, frame, data);  // 在 HUD 之上处理触控
             // 如果背包打开，渲染背包 UI
-            drawInventory(state, actions, data);
+            drawInventory(state, actions, frame, data);
             // 暂停菜单盖在最上面：暂停时 HUD 留着当背景，但鼠标已经交还给系统。
             if (state.paused) {
                 drawPauseMenu(state, actions, data);

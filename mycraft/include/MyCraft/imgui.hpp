@@ -39,6 +39,9 @@
 
 #include "MyCraft/window.hpp"
 
+// 公开头不拖 imgui.h：这里只按指针传递，由调用方持有 ImTextureData 的生命周期。
+struct ImTextureData;
+
 namespace mc::imgui {
 
 /** 初始化参数。 */
@@ -89,6 +92,18 @@ void newFrame();
  * \param density 像素密度，通常是 SDL_GetWindowDisplayScale 的返回值。
  */
 void setPixelDensity(float density);
+
+/**
+ * 注册一块应用自备纹理（ImGui 1.93 的 user texture 协议）。
+ *
+ * 调用前必须把 texture 置成 `ImTextureStatus_WantCreate`；注册后由 ImGuiRenderer
+ * 负责上传与绑定，之后可以 `texture->GetTexRef()` 传给 ImGui::Image。
+ * 生命周期由调用方负责：先 unregister 再释放 ImTextureData。
+ */
+void registerUserTexture(ImTextureData* texture);
+
+/** 注销 registerUserTexture 注册的纹理；不释放内存。 */
+void unregisterUserTexture(ImTextureData* texture);
 
 /**
  * \returns 是否已经初始化成功。

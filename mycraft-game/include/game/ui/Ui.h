@@ -17,6 +17,9 @@
 #include <string_view>
 #include <vector>
 
+// 只用到指针，避免把 imgui.h 拖进这个公开头。
+struct ImTextureData;
+
 // data.hpp 的文档注释里有 `data/blocks/*.json` 这类路径，clang 在 /W4 下会报
 // -Wcomment；引擎头不归本模块改，所以只在包含它的这一小段把该警告关掉。
 #if defined(__clang__)
@@ -249,6 +252,12 @@ struct Frame {
     int height = 0;
     float dpi_scale = 1.0f;
     bool mobile = false;
+
+    // 物品图标图集（app 启动时按方块 id 排成格子注册进 ImGui 纹理表）。
+    // 为空时快捷栏/背包退回纯色块，保证缺纹理也能画。
+    ImTextureData* icon_sheet = nullptr;
+    int icon_columns = 0;
+    int icon_rows = 0;
 
     mutable RenderSettings render;
     mutable WindowSettings window;

@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -151,6 +152,14 @@ public:
      * \returns 图集层号；未初始化或名字不存在返回 -1。
      */
     [[nodiscard]] int tileLayer(const std::string& tile) const;
+
+    /**
+     * tint 名字 → RGB 系数（0..255）。
+     *
+     * 图集在 `initialize()` 里按这个系数乘像素；客户端画 HUD 物品图标时也要用
+     * 同一套系数，否则草方块/树叶这类灰阶贴图会显示成白色。
+     */
+    [[nodiscard]] static glm::vec3 tintFactor(std::string_view tint);
 
     /**
      * 丢弃全部已上传的网格，保留管线与图集。
