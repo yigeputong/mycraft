@@ -1474,6 +1474,8 @@ int App::run() const {
         bool request_drop_all = false;
         // 联机状态包按 20Hz 发，而不是每帧发。
         float net_state_timer = 0.0F;
+        // 挥手动画的剩余量：挖/放时置 1，按每秒 4 段衰减到 0。
+        float hand_swing = 0.0F;
 
         window.setEventHandler([&running, &player, &player_input, &key_forward, &key_back, &key_left, &key_right,
                                 &key_jump, &key_crouch, &key_sprint, &request_break, &request_place, &request_drop,
@@ -1553,6 +1555,20 @@ int App::run() const {
                             } else {
                                 state.paused = !state.paused;
                             }
+                        }
+                        return true;
+                    case mc::Key::F3:
+                        // F3 开关调试 HUD（旧客户端同键）。
+                        if (down) {
+                            state.show_debug = !state.show_debug;
+                        }
+                        return true;
+                    case mc::Key::F11:
+                        // F11 全屏切换：与设置里的启动全屏共用 SDL 窗口标志。
+                        if (down) {
+                            const bool fullscreen =
+                                (SDL_GetWindowFlags(window.nativeHandle()) & SDL_WINDOW_FULLSCREEN) != 0;
+                            SDL_SetWindowFullscreen(window.nativeHandle(), !fullscreen);
                         }
                         return true;
                     default:
@@ -1682,6 +1698,8 @@ int App::run() const {
                 }
                 player_input.look_dx = 0.0F;
                 player_input.look_dy = 0.0F;
+                // 挥手按固定 4 段/秒收回去，挖放频率再高也不会叠加快动作。
+                hand_swing = std::max(0.0F, hand_swing - dt * 4.0F);
 
                 player_chunk_x =
                     game::world::worldToChunk(static_cast<int>(std::floor(player.position.x)), game::CHUNK_SIZE_X);
@@ -1733,6 +1751,10 @@ int App::run() const {
                     if (!hit.hit) {
                         g_log.info("射线未命中（eye {:.2f},{:.2f},{:.2f} dir {:.2f},{:.2f},{:.2f}）", origin.x,
                                    origin.y, origin.z, direction.x, direction.y, direction.z);
+                    }
+                    // 有目标就挥一下手（旧客户端也是点左/右键才有动作）。
+                    if (request_break || request_place) {
+                        hand_swing = 1.0F;
                     }
                     if (hit.hit) {
                         if (request_break) {
@@ -2078,7 +2100,10 @@ int App::run() const {
                     const int layer = terrain.tileLayer(data.Get(hand_block).render.ForTop().tile);
                     if (layer >= 0) {
                         glm::mat4 hand(1.0F);
-                        hand = glm::translate(hand, glm::vec3(0.45F, -0.30F, -0.85F));
+                        // 0→1→0 的正弦下沉，模拟旧客户端每次点击的挥动。
+                        const float swing =
+                            std::sin((1.0F - hand_swing) * 3.14159265F) * hand_swing * 0.12F;
+                        hand = glm::translate(hand, glm::vec3(0.45F, -0.30F - swing, -0.85F - swing * 0.5F));
                         hand = glm::rotate(hand, glm::radians(35.0F), glm::vec3(0.0F, 1.0F, 0.0F));
                         hand = glm::rotate(hand, glm::radians(20.0F), glm::vec3(1.0F, 0.0F, 0.0F));
                         hand = glm::scale(hand, glm::vec3(0.3F));
