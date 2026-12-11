@@ -74,6 +74,7 @@ else()
         add_executable(mycraft-next
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/Ui.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/entity/EntityWorld.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/ChunkMesher.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/TerrainView.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/TerrainWorld.cpp
@@ -179,4 +180,21 @@ if(NOT ANDROID AND MYCRAFT_BUILD_TESTS AND MYCRAFT_BUILD_UNIT_TESTS)
         MC_GAME_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
     )
     add_test(NAME world COMMAND mc-test-world)
+
+    # 实体层：掉落物的物理与拾取。只依赖 TerrainWorld 的方块查询，不碰 GPU。
+    add_executable(mc-test-entity
+        tests/entity_tests.cpp
+        src/entity/EntityWorld.cpp
+        src/world/TerrainWorld.cpp
+        src/server/WorldGenerator.cpp
+        src/server/DensityFunctionJson.cpp
+    )
+    target_include_directories(mc-test-entity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-entity PRIVATE
+        mc doctest::doctest nlohmann_json::nlohmann_json project_options project_sanitizer
+    )
+    target_compile_definitions(mc-test-entity PRIVATE
+        MC_GAME_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+    )
+    add_test(NAME entity COMMAND mc-test-entity)
 endif()

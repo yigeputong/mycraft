@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -110,6 +111,29 @@ public:
     void addPackets(mc::RenderPass& pass, const glm::mat4& view_projection, float animation_time_seconds,
                     const ViewCull& cull) const;
 
+    /**
+     * 一帧里要画的小方块（掉落物）。
+     *
+     * 复用不透明地形管线与图集：立方体用的是地形顶点格式，只是层号来自物品。
+     * 不另起管线是刻意的——掉落物数量少，多一条管线只会多一份 shader 与状态。
+     */
+    struct ItemBox {
+        glm::vec3 position{0.0F};                     /**< 底心（世界坐标）。 */
+        int layer = 0;                                /**< 图集层号。 */
+        glm::vec4 light{1.0F, 0.0F, 0.0F, 0.0F};      /**< (天光, 方块光, 0, 0)，0..15。 */
+    };
+
+    /**
+     * 追加上一帧的全部小方块；没有方块时什么也不做。
+     *
+     * \param pass 世界 pass。
+     * \param view_projection 视图投影矩阵。
+     * \param animation_time_seconds 水面动画时间（同一份 push constant）。
+     * \param boxes 小方块列表（数量少，逐帧重建顶点缓冲）。
+     */
+    void addItemBoxes(mc::RenderPass& pass, const glm::mat4& view_projection, float animation_time_seconds,
+                      std::span<const ItemBox> boxes);
+
     /** \returns 是否初始化成功。 */
     [[nodiscard]] bool ready() const noexcept { return m_ready; }
 
@@ -121,6 +145,12 @@ public:
 
     /** \returns 已上传的顶点总数。 */
     [[nodiscard]] std::size_t vertexCount() const noexcept { return m_vertex_total; }
+
+    /**
+     * \param tile 贴图名（`BlockFaceTex::tile`，不带路径与扩展名）。
+     * \returns 图集层号；未初始化或名字不存在返回 -1。
+     */
+    [[nodiscard]] int tileLayer(const std::string& tile) const;
 
     /**
      * 丢弃全部已上传的网格，保留管线与图集。
@@ -164,6 +194,11 @@ private:
     mc::TextureRef m_depth{};
     std::unique_ptr<LayerTable> m_layers;
     std::unordered_map<std::uint64_t, ChunkGpu> m_chunks;
+    // 掉落物用的动态缓冲：容量按需翻倍，不随区块生命周期走。
+    mc::BufferRef m_item_vertex_buffer{};
+    mc::BufferRef m_item_index_buffer{};
+    std::uint32_t m_item_capacity_vertices = 0;
+    std::uint32_t m_item_capacity_indices = 0;
     std::uint32_t m_depth_width = 0;
     std::uint32_t m_depth_height = 0;
     std::size_t m_vertex_total = 0;

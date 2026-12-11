@@ -483,6 +483,148 @@ void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_project
     }
 }
 
+void TerrainView::addItemBoxes(mc::RenderPass& pass, const glm::mat4& view_projection,
+                               float animation_time_seconds, std::span<const ItemBox> boxes) {
+    if (!m_ready || m_device == nullptr || !m_pipeline.valid() || !m_atlas.valid() || boxes.empty()) {
+        return;
+    }
+
+    constexpr std::uint32_t kVerticesPerBox = 24;
+    constexpr std::uint32_t kIndicesPerBox = 36;
+    const std::uint32_t vertex_count = static_cast<std::uint32_t>(boxes.size()) * kVerticesPerBox;
+    const std::uint32_t index_count = static_cast<std::uint32_t>(boxes.size()) * kIndicesPerBox;
+
+    // 容量不够就按 2 的幂重建。掉落物通常只有个位数，这个分支很少走到。
+    if (vertex_count > m_item_capacity_vertices || index_count > m_item_capacity_indices) {
+        std::uint32_t new_vertices = 1024;
+        while (new_vertices < vertex_count) {
+            new_vertices *= 2;
+        }
+        std::uint32_t new_indices = 1536;
+        while (new_indices < index_count) {
+            new_indices *= 2;
+        }
+        m_item_vertex_buffer.reset();
+        m_item_index_buffer.reset();
+        m_item_vertex_buffer = m_device->createBuffer(mc::BufferDesc{
+            .size = static_cast<std::uint64_t>(new_vertices) * sizeof(TerrainVertex),
+            .usage = mc::BufferUsage::Vertex,
+            .dynamic = true,
+            .debug_name = "dropped-item-vertices",
+        });
+        m_item_index_buffer = m_device->createBuffer(mc::BufferDesc{
+            .size = static_cast<std::uint64_t>(new_indices) * sizeof(std::uint32_t),
+            .usage = mc::BufferUsage::Index,
+            .dynamic = true,
+            .debug_name = "dropped-item-indices",
+        });
+        if (!m_item_vertex_buffer.valid() || !m_item_index_buffer.valid()) {
+            log.error("掉落物缓冲创建失败");
+            m_item_capacity_vertices = 0;
+            m_item_capacity_indices = 0;
+            return;
+        }
+        m_item_capacity_vertices = new_vertices;
+        m_item_capacity_indices = new_indices;
+    }
+
+    std::vector<TerrainVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    vertices.reserve(vertex_count);
+    indices.reserve(index_count);
+
+    constexpr float kHalf = 0.125F;
+    // 六个面：法线 + 两个切向。切向决定 uv 的朝向；这里不追求方块纹理完全
+    // 对齐——掉落物只有 0.25 大小，能看出颜色与明暗就够了。
+    struct Face {
+        glm::vec3 normal;
+        glm::vec3 u;
+        glm::vec3 v;
+    };
+    constexpr Face faces[6] = {
+        {glm::vec3(0.0F, 1.0F, 0.0F), glm::vec3(1.0F, 0.0F, 0.0F), glm::vec3(0.0F, 0.0F, 1.0F)},
+        {glm::vec3(0.0F, -1.0F, 0.0F), glm::vec3(1.0F, 0.0F, 0.0F), glm::vec3(0.0F, 0.0F, 1.0F)},
+        {glm::vec3(1.0F, 0.0F, 0.0F), glm::vec3(0.0F, 0.0F, 1.0F), glm::vec3(0.0F, 1.0F, 0.0F)},
+        {glm::vec3(-1.0F, 0.0F, 0.0F), glm::vec3(0.0F, 0.0F, 1.0F), glm::vec3(0.0F, 1.0F, 0.0F)},
+        {glm::vec3(0.0F, 0.0F, 1.0F), glm::vec3(1.0F, 0.0F, 0.0F), glm::vec3(0.0F, 1.0F, 0.0F)},
+        {glm::vec3(0.0F, 0.0F, -1.0F), glm::vec3(1.0F, 0.0F, 0.0F), glm::vec3(0.0F, 1.0F, 0.0F)},
+    };
+
+    for (const ItemBox& box : boxes) {
+        const glm::vec3 center = box.position + glm::vec3(0.0F, kHalf, 0.0F);
+        const auto base = static_cast<std::uint32_t>(vertices.size());
+        for (const Face& face : faces) {
+            const glm::vec3 offset = face.normal * kHalf;
+            const glm::vec3 u = face.u * kHalf;
+            const glm::vec3 v = face.v * kHalf;
+            TerrainVertex v0{};
+            v0.position = center + offset - u - v;
+            v0.normal = face.normal;
+            v0.uv = {0.0F, 1.0F};
+            TerrainVertex v1{};
+            v1.position = center + offset + u - v;
+            v1.normal = face.normal;
+            v1.uv = {1.0F, 1.0F};
+            TerrainVertex v2{};
+            v2.position = center + offset + u + v;
+            v2.normal = face.normal;
+            v2.uv = {1.0F, 0.0F};
+            TerrainVertex v3{};
+            v3.position = center + offset - u + v;
+            v3.normal = face.normal;
+            v3.uv = {0.0F, 0.0F};
+            for (TerrainVertex* vertex : {&v0, &v1, &v2, &v3}) {
+                vertex->layer = static_cast<float>(box.layer);
+                vertex->ao = 1.0F;
+                vertex->light = box.light;
+            }
+            vertices.push_back(v0);
+            vertices.push_back(v1);
+            vertices.push_back(v2);
+            vertices.push_back(v3);
+        }
+        // 每面 (0,1,2)(0,2,3)。精灵管线不剔除，绕序无所谓；仍按逆时针给，
+        // 将来若改回不透明管线也不会整块消失。
+        for (std::uint32_t face = 0; face < 6; ++face) {
+            const std::uint32_t first = base + (face * 4);
+            indices.push_back(first + 0);
+            indices.push_back(first + 1);
+            indices.push_back(first + 2);
+            indices.push_back(first + 0);
+            indices.push_back(first + 2);
+            indices.push_back(first + 3);
+        }
+    }
+    const std::span<const std::byte> vertex_bytes{
+        reinterpret_cast<const std::byte*>(vertices.data()), vertices.size() * sizeof(TerrainVertex)};
+    const std::span<const std::byte> index_bytes{reinterpret_cast<const std::byte*>(indices.data()),
+                                                 indices.size() * sizeof(std::uint32_t)};
+    m_device->updateBuffer(m_item_vertex_buffer.handle(), 0, vertex_bytes);
+    m_device->updateBuffer(m_item_index_buffer.handle(), 0, index_bytes);
+
+    PushConstants push;
+    push.view_projection = view_projection;
+    push.time.x = animation_time_seconds;
+
+    // 用精灵管线（不剔除）：掉落物是自由摆放的小方块，复用不透明管线时
+    // 任何一处绕序反了都会让某个面整块消失，不值得为这点性能冒险。
+    mc::RenderPacket& packet = pass.append();
+    packet.pipeline = m_sprite_pipeline.valid() ? m_sprite_pipeline.handle() : m_pipeline.handle();
+    packet.vertex_buffer = m_item_vertex_buffer.handle();
+    packet.index_buffer = m_item_index_buffer.handle();
+    packet.index_count = index_count;
+    packet.wide_indices = true;
+    packet.texture_count = 1;
+    packet.textures[0] = m_atlas.handle();
+    packet.push_size = static_cast<std::uint32_t>(sizeof(PushConstants));
+    std::memcpy(packet.push_constants, &push, sizeof(PushConstants));
+    packet.has_bounds = false;
+}
+
+int TerrainView::tileLayer(const std::string& tile) const {
+    return m_layers != nullptr ? m_layers->layer(tile) : -1;
+}
+
 void TerrainView::clearChunks() {
     m_chunks.clear();
     m_vertex_total = 0;
@@ -491,6 +633,10 @@ void TerrainView::clearChunks() {
 
 void TerrainView::shutdown() {
     m_chunks.clear();
+    m_item_vertex_buffer.reset();
+    m_item_index_buffer.reset();
+    m_item_capacity_vertices = 0;
+    m_item_capacity_indices = 0;
     m_pipeline.reset();
     m_sprite_pipeline.reset();
     m_water_pipeline.reset();

@@ -38,6 +38,7 @@
 #include <string_view>
 #include <vector>
 
+#include "game/entity/EntityWorld.h"
 #include "game/player/Player.h"
 #include "game/server/WorldGenerator.h"
 #include "game/ui/Ui.h"
@@ -837,6 +838,8 @@ int App::run() const {
         const Radii initial_radii = makeRadii(m_options, settings.render_distance);
 
         game::player::State player;
+        // 掉落物：物理、拾取都在这个容器里，渲染时翻译成小方块。
+        game::entity::EntityWorld entity_world;
         // 挖/放用的方块调色板与能及距离。数字键 1..9 选择要放的方块。
         const std::array<const char*, 9> kPaletteNames{"mycraft:stone",      "mycraft:dirt",    "mycraft:grass_block",
                                                        "mycraft:sand",       "mycraft:oak_log", "mycraft:oak_planks",
@@ -872,6 +875,8 @@ int App::run() const {
             terrain_world.setEdits(loadBlocks(current_world_dir));
             last_saved_revision = terrain_world.revision();
             world_active = false;
+            // 上一个世界的掉落物不属于这里，进世界先清空。
+            entity_world.clear();
 
             if (const auto saved = loadPlayer(current_world_dir, data)) {
                 player = saved->player;
@@ -1185,7 +1190,7 @@ int App::run() const {
             return false;
         };
         actions.enter_game = [&state]() { state.state = game::ui::GameState::Playing; };
-        actions.back_to_menu = [&state, &world_active, &current_world_dir, &player, &terrain_world]() {
+        actions.back_to_menu = [&state, &world_active, &current_world_dir, &player, &terrain_world, &entity_world]() {
             // 先落盘再回菜单：返回菜单后 UI 里的玩家状态会被清掉，晚了就没得存。
             if (world_active && !current_world_dir.empty()) {
                 saveBlocks(current_world_dir, terrain_world);
@@ -1193,6 +1198,7 @@ int App::run() const {
                 touchWorld(current_world_dir);
                 world_active = false;
             }
+            entity_world.clear();
             state.ray_hit = decltype(state.ray_hit){};
             state.has_local_player = false;
             state.inventory.fill(mc::ItemStack{});
@@ -1475,8 +1481,19 @@ int App::run() const {
                     }
                     if (hit.hit) {
                         if (request_break) {
+                            const mc::BlockId broken =
+                                terrain_world.blockAt(hit.block.x, hit.block.y, hit.block.z);
                             g_log.info("挖掉 ({}, {}, {})", hit.block.x, hit.block.y, hit.block.z);
                             terrain_world.setBlock(hit.block.x, hit.block.y, hit.block.z, mc::AIR_ID);
+                            // 掉落物：方块对应的物品掉在原地。底心放在方块上表面，
+                            // 物品自己会先弹一下再落定。
+                            const mc::ItemId dropped = data.GetItemForBlock(broken);
+                            if (dropped != mc::NO_ITEM) {
+                                entity_world.spawnItem(glm::vec3(hit.block) + glm::vec3(0.5F, 0.0F, 0.5F),
+                                                       mc::MakeItemStack(data, dropped, 1));
+                                g_log.info("dropped : {}（场上 {} 件掉落物）", data.DisplayNameForItem(dropped),
+                                           entity_world.items().size());
+                            }
                         } else {
                             const glm::ivec3 target = hit.block + hit.normal;
                             // 放置的内容来自快捷栏那一格：物品的 placeBlock 才是方块 id。
@@ -1506,6 +1523,16 @@ int App::run() const {
 
                 terrain.sync(*device, terrain_world);
                 terrain_world.clearDirty();
+
+                // 掉落物：先推进物理，再从眼睛位置拾取。放在 sync 之后，
+                // 这样本帧刚挖出来的掉落物第一帧就会往下落。
+                entity_world.update(dt, terrain_world);
+                const std::size_t picked =
+                    entity_world.pickupInto(game::player::eye(player), state.inventory.data(),
+                                            state.inventory.size(), data);
+                if (picked > 0) {
+                    g_log.info("pickup  : {} 件物品入包（剩 {} 件掉落物）", picked, entity_world.items().size());
+                }
             }
 
             // 自动落盘：只在有改动时写，崩溃最多丢 10 秒的挖放。写在 beginFrame 后、
@@ -1579,6 +1606,35 @@ int App::run() const {
                                    .center_chunk_z = player_chunk_z,
                                    .radius_chunks = radii.view,
                                });
+
+            // 掉落物：每个物品画成 0.25 的小方块，层号取方块顶面贴图；光照直接
+            // 采样物品所在格，和周围的方块亮度一致。复用精灵管线（不剔除）。
+            {
+                std::vector<game::world::TerrainView::ItemBox> item_boxes;
+                item_boxes.reserve(entity_world.items().size());
+                for (const game::entity::DroppedItem& item : entity_world.items()) {
+                    const mc::BlockId block = data.GetItem(item.stack.type).placeBlock;
+                    if (block == mc::AIR_ID || block == mc::UNKNOWN_ID) {
+                        continue;
+                    }
+                    const int layer = terrain.tileLayer(data.Get(block).render.ForTop().tile);
+                    if (layer < 0) {
+                        continue;
+                    }
+                    const int ix = static_cast<int>(std::floor(item.position.x));
+                    const int iy = static_cast<int>(std::floor(item.position.y + 0.25F));
+                    const int iz = static_cast<int>(std::floor(item.position.z));
+                    item_boxes.push_back(game::world::TerrainView::ItemBox{
+                        .position = item.position,
+                        .layer = layer,
+                        .light = glm::vec4(static_cast<float>(terrain_world.skyAt(ix, iy, iz)),
+                                           static_cast<float>(terrain_world.blockLightAt(ix, iy, iz)), 0.0F, 0.0F),
+                    });
+                }
+                if (!item_boxes.empty()) {
+                    terrain.addItemBoxes(world, projection * view, animation_time_seconds, item_boxes);
+                }
+            }
 
             mc::imgui::newFrame();
             if (frame_index == 0) {
