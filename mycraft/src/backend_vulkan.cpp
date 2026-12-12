@@ -326,6 +326,7 @@ struct TextureSlot {
     std::optional<detail::VmaImage> owner;
     VkImage image = VK_NULL_HANDLE;
     VmaAllocation allocation = nullptr;
+    std::optional<vk::raii::ImageView> view_owner;
     VkImageView view = VK_NULL_HANDLE;
     std::optional<vk::raii::Sampler> sampler_owner;
     VkSampler sampler = VK_NULL_HANDLE;
@@ -656,6 +657,7 @@ private:
     vk::raii::Context m_vk_context;
     std::optional<vk::raii::Instance> m_instance_owner;
     VkDebugUtilsMessengerEXT m_debug_messenger = VK_NULL_HANDLE;
+    std::optional<vk::raii::SurfaceKHR> m_surface_owner;
     VkSurfaceKHR m_surface = VK_NULL_HANDLE;
     VkPhysicalDevice m_physical = VK_NULL_HANDLE;
     VkDevice m_device = VK_NULL_HANDLE;
@@ -677,6 +679,7 @@ private:
     std::optional<detail::VmaImage> m_depth_owner;
     VkImage m_depth_image = VK_NULL_HANDLE;
     VmaAllocation m_depth_allocation = nullptr;
+    std::optional<vk::raii::ImageView> m_depth_view_owner;
     VkImageView m_depth_view = VK_NULL_HANDLE;
 
     VkDescriptorSetLayout m_set_layouts[3]{};
@@ -718,6 +721,7 @@ private:
     std::optional<detail::VmaImage> m_white_owner;
     VkImage m_white_image = VK_NULL_HANDLE;
     VmaAllocation m_white_allocation = nullptr;
+    std::optional<vk::raii::ImageView> m_white_view_owner;
     VkImageView m_white_view = VK_NULL_HANDLE;
     std::optional<vk::raii::Sampler> m_white_sampler_owner;
     VkSampler m_white_sampler = VK_NULL_HANDLE;
@@ -1445,9 +1449,9 @@ VkDeviceImpl::~VkDeviceImpl() {
 
     m_white_sampler_owner.reset();
     m_white_sampler = VK_NULL_HANDLE;
-    if (m_white_view != VK_NULL_HANDLE) {
-        vkDestroyImageView(m_device, m_white_view, nullptr);
-    }
+    // 白色占位 view 由 raii 持有。
+    m_white_view_owner.reset();
+    m_white_view = VK_NULL_HANDLE;
     m_white_owner.reset();
     m_white_image = VK_NULL_HANDLE;
     m_white_allocation = nullptr;
@@ -1491,9 +1495,9 @@ VkDeviceImpl::~VkDeviceImpl() {
     }
 m_device_owner.reset();
     m_device = VK_NULL_HANDLE;
-    if (m_surface != VK_NULL_HANDLE) {
-        vkDestroySurfaceKHR(m_instance, m_surface, nullptr);
-    }
+    // surface 的所有权也在 raii；必须在 instance 释放前销毁。
+    m_surface_owner.reset();
+    m_surface = VK_NULL_HANDLE;
     if (m_debug_messenger != VK_NULL_HANDLE) {
         auto destroy_messenger = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
             vkGetInstanceProcAddr(m_instance, "vkDestroyDebugUtilsMessengerEXT"));
@@ -1607,7 +1611,9 @@ void VkDeviceImpl::createSurface() {
     }
     if (!SDL_Vulkan_CreateSurface(m_window->nativeHandle(), m_instance, nullptr, &m_surface)) {
         vkLog().debug("SDL_Vulkan_CreateSurface failed: {}", SDL_GetError());
+        return;
     }
+    m_surface_owner = vk::raii::SurfaceKHR( *m_instance_owner, vk::SurfaceKHR( m_surface ) );
 }
 
 void VkDeviceImpl::pickPhysicalDevice() {
@@ -1898,19 +1904,23 @@ void VkDeviceImpl::createDepthResources() {
     m_depth_image = m_depth_owner->get();
     m_depth_allocation = m_depth_owner->allocation();
 
-    VkImageViewCreateInfo view{};
-    view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    view.image = m_depth_image;
-    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    view.format = kDepthFormat;
-    view.subresourceRange = {
-        .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT,
-        .baseMipLevel = 0,
-        .levelCount = 1,
-        .baseArrayLayer = 0,
-        .layerCount = 1,
-    };
-    check(vkCreateImageView(m_device, &view, nullptr, &m_depth_view), "vkCreateImageView(depth)");
+    vk::ImageViewCreateInfo view{};
+    view.image = vk::Image( m_depth_image );
+    view.viewType = vk::ImageViewType::e2D;
+    view.format = static_cast<vk::Format>( kDepthFormat );
+    view.subresourceRange = vk::ImageSubresourceRange{}
+                                .setAspectMask( vk::ImageAspectFlagBits::eDepth )
+                                .setBaseMipLevel( 0 )
+                                .setLevelCount( 1 )
+                                .setBaseArrayLayer( 0 )
+                                .setLayerCount( 1 );
+    auto depth_view_owner = m_device_owner->createImageView( view );
+    if ( !depth_view_owner ) {
+        vkLog().debug( "vkCreateImageView(depth) 失败" );
+        return;
+    }
+    m_depth_view_owner = std::move( *depth_view_owner );
+    m_depth_view = static_cast<VkImageView>( **m_depth_view_owner );
 }
 
 void VkDeviceImpl::createDescriptorLayouts() {
@@ -2092,19 +2102,23 @@ void VkDeviceImpl::createFallbackResources() {
     m_white_image = m_white_owner->get();
     m_white_allocation = m_white_owner->allocation();
 
-    VkImageViewCreateInfo view{};
-    view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    view.image = m_white_image;
-    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    view.format = VK_FORMAT_R8G8B8A8_UNORM;
-    view.subresourceRange = {
-        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-        .baseMipLevel = 0,
-        .levelCount = 1,
-        .baseArrayLayer = 0,
-        .layerCount = 1,
-    };
-    check(vkCreateImageView(m_device, &view, nullptr, &m_white_view), "vkCreateImageView(white)");
+    vk::ImageViewCreateInfo view{};
+    view.image = vk::Image( m_white_image );
+    view.viewType = vk::ImageViewType::e2D;
+    view.format = vk::Format::eR8G8B8A8Unorm;
+    view.subresourceRange = vk::ImageSubresourceRange{}
+                                .setAspectMask( vk::ImageAspectFlagBits::eColor )
+                                .setBaseMipLevel( 0 )
+                                .setLevelCount( 1 )
+                                .setBaseArrayLayer( 0 )
+                                .setLayerCount( 1 );
+    auto white_view_owner = m_device_owner->createImageView( view );
+    if ( !white_view_owner ) {
+        vkLog().error( "vkCreateImageView(white) 失败" );
+        return;
+    }
+    m_white_view_owner = std::move( *white_view_owner );
+    m_white_view = static_cast<VkImageView>( **m_white_view_owner );
 
     vk::SamplerCreateInfo white_sampler_info{};
     white_sampler_info.magFilter = vk::Filter::eLinear;
@@ -2252,10 +2266,9 @@ void VkDeviceImpl::destroySwapchain() {
     m_swap_views.clear();
     m_swap_images.clear();
 
-    if (m_depth_view != VK_NULL_HANDLE) {
-        vkDestroyImageView(m_device, m_depth_view, nullptr);
-        m_depth_view = VK_NULL_HANDLE;
-    }
+    // 深度 view 由 raii 持有。
+    m_depth_view_owner.reset();
+    m_depth_view = VK_NULL_HANDLE;
     m_depth_owner.reset();
     m_depth_image = VK_NULL_HANDLE;
     m_depth_allocation = nullptr;
@@ -2382,21 +2395,25 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
     slot.image = slot.owner->get();
     slot.allocation = slot.owner->allocation();
 
-    VkImageViewCreateInfo view{};
-    view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    view.image = slot.image;
+    vk::ImageViewCreateInfo view{};
+    view.image = vk::Image( slot.image );
     // 视图类型跟着引擎的约定走：贴图一律按 2D 数组暴露（层数 1 也是数组），
     // 这样 sampler2DArray 在两边的语义完全一致。
-    view.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-    view.format = toVkFormat(desc.format);
-    view.subresourceRange = {
-        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-        .baseMipLevel = 0,
-        .levelCount = slot.mips,
-        .baseArrayLayer = 0,
-        .layerCount = slot.layers,
-    };
-    vkCreateImageView(m_device, &view, nullptr, &slot.view);
+    view.viewType = vk::ImageViewType::e2DArray;
+    view.format = static_cast<vk::Format>( toVkFormat( desc.format ) );
+    view.subresourceRange = vk::ImageSubresourceRange{}
+                                .setAspectMask( vk::ImageAspectFlagBits::eColor )
+                                .setBaseMipLevel( 0 )
+                                .setLevelCount( slot.mips )
+                                .setBaseArrayLayer( 0 )
+                                .setLayerCount( slot.layers );
+    auto view_owner = m_device_owner->createImageView( view );
+    if ( !view_owner ) {
+        vkLog().error( "vkCreateImageView(texture) 失败" );
+        return TextureRef{};
+    }
+    slot.view_owner = std::move( *view_owner );
+    slot.view = static_cast<VkImageView>( **slot.view_owner );
 
     vk::SamplerCreateInfo sampler_info{};
     sampler_info.magFilter = static_cast<vk::Filter>( toVkFilter( desc.sampler.mag_filter ) );
@@ -2409,9 +2426,8 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
     auto sampler_owner = m_device_owner->createSampler( sampler_info );
     if ( !sampler_owner ) {
         vkLog().error( "vkCreateSampler 失败（{}）", desc.debug_name );
-        if ( slot.view != VK_NULL_HANDLE ) {
-            vkDestroyImageView( m_device, slot.view, nullptr );
-        }
+        slot.view_owner.reset();
+        slot.view = VK_NULL_HANDLE;
         return {};
     }
     slot.sampler_owner = std::move( *sampler_owner );
@@ -2754,9 +2770,9 @@ void VkDeviceImpl::destroyTexture(TextureHandle handle) {
         return;
     }
 
-    if (slot->view != VK_NULL_HANDLE) {
-        vkDestroyImageView(m_device, slot->view, nullptr);
-    }
+    // 视图由 raii 持有。
+    slot->view_owner.reset();
+    slot->view = VK_NULL_HANDLE;
     slot->owner.reset();
     slot->image = VK_NULL_HANDLE;
     slot->allocation = nullptr;
