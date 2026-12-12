@@ -3,6 +3,18 @@
 // 现在只做两件事：按 layer 采样图集、按法线打一盏方向光。AO 与方块光已经
 // 从顶点传进来了，但暂时按 1 处理——旧实现里那是一整套光照传播，先让画面出来。
 
+struct PushConstantsData {
+    float4x4 view_projection;
+    float4 time;
+    float4 params;  // .x = AO 强度
+};
+
+#ifdef USE_OPENGL
+ConstantBuffer<PushConstantsData> push_constants : register(b2, space0);
+#else
+[[vk::push_constant]] ConstantBuffer<PushConstantsData> push_constants;
+#endif
+
 struct PSInput {
     [[vk::location(0)]] float2 uv : TEXCOORD0;
     [[vk::location(1)]] float layer : TEXCOORD1;
@@ -35,7 +47,9 @@ float4 main(PSInput input) : SV_Target {
     const float shade = 0.65F + (0.45F * lambert);
 
     // 顶点遮蔽：角落被挡住时压暗，但不压到全黑（0.55 的下限）。
-    const float occlusion = lerp(0.55F, 1.0F, saturate(input.ao));
+    // AO 强度来自设置：0 = 完全关掉，1 = 满强度（0.55 下限）。
+    const float ao_strength = saturate(push_constants.params.x);
+    const float occlusion = lerp(1.0F - 0.45F * ao_strength, 1.0F, saturate(input.ao));
     // 天光：0 是洞里，1 是头顶直通天顶。留 0.15 的下限，否则洞里只剩剪影。
     const float sky = max(saturate(input.sky), 0.15F);
     const float block = saturate(input.block);

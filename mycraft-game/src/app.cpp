@@ -76,6 +76,12 @@ struct Settings {
     int lod_render_distance = 8;
     bool enable_lod = false;
     float fov = 75.0F;
+    // 画质项：AO 强度走 push constant；mipmap_levels 是「额外降采样次数」
+    // （0 = 不生成），anisotropic 打开时用 max_anisotropy（1..16）。
+    float ao_strength = 1.0F;
+    int mipmap_levels = 0;
+    bool anisotropic = false;
+    float max_anisotropy = 1.0F;
     bool vsync = false;
     bool fullscreen = false;
     int api = 0;           // 0 = default, 1 = OpenGL, 2 = Vulkan
@@ -126,6 +132,10 @@ constexpr int kMaxViewDistance = kMaxStreamRadius - kStreamMargin;
         settings.lod_render_distance = json.value("lod_render_distance", settings.lod_render_distance);
         settings.enable_lod = json.value("enable_lod", settings.enable_lod);
         settings.fov = json.value("fov", settings.fov);
+        settings.ao_strength = json.value("ao_strength", settings.ao_strength);
+        settings.mipmap_levels = json.value("mipmap_levels", settings.mipmap_levels);
+        settings.anisotropic = json.value("anisotropic", settings.anisotropic);
+        settings.max_anisotropy = json.value("max_anisotropy", settings.max_anisotropy);
         settings.vsync = json.value("vsync", settings.vsync);
         settings.fullscreen = json.value("fullscreen", settings.fullscreen);
         settings.api = json.value("api", settings.api);
@@ -143,6 +153,10 @@ void saveSettings(const Settings& settings) {
     json["lod_render_distance"] = settings.lod_render_distance;
     json["enable_lod"] = settings.enable_lod;
     json["fov"] = settings.fov;
+    json["ao_strength"] = settings.ao_strength;
+    json["mipmap_levels"] = settings.mipmap_levels;
+    json["anisotropic"] = settings.anisotropic;
+    json["max_anisotropy"] = settings.max_anisotropy;
     json["vsync"] = settings.vsync;
     json["fullscreen"] = settings.fullscreen;
     json["api"] = settings.api;
@@ -1361,7 +1375,12 @@ int App::run() const {
         }
         g_log.info("terrain  : 出生点 ({:.1f}, {:.1f}, {:.1f})，区块 {} 个", player.position.x, player.position.y,
                    player.position.z, terrain_world.chunks().size());
-        if (!terrain.initialize(*device, data)) {
+        game::world::TerrainViewSettings terrain_settings;
+        // mipmap_levels 存的是"额外级数"（0..4），图集是 16px，所以总级数 = +1；各向异性关闭时按 1 倍。
+        terrain_settings.mipmap_levels = static_cast<std::uint32_t>(std::clamp(settings.mipmap_levels, 0, 4)) + 1U;
+        terrain_settings.anisotropy = settings.anisotropic ? std::max(settings.max_anisotropy, 1.0F) : 1.0F;
+        terrain_settings.ao_strength = settings.ao_strength;
+        if (!terrain.initialize(*device, data, terrain_settings)) {
             g_log.error("terrain  : 渲染初始化失败");
         }
         // 天空只是背景层：初始化失败就退回纯色清屏，不影响地形/交互。
@@ -1432,6 +1451,10 @@ int App::run() const {
         frame.width = device->frameWidth();
         frame.height = device->frameHeight();
         frame.render.fov = settings.fov;
+        frame.render.m_aoStrength = settings.ao_strength;
+        frame.render.mipmapLevels = settings.mipmap_levels;
+        frame.render.enableAnisotropic = settings.anisotropic;
+        frame.render.maxAnisotropy = settings.max_anisotropy;
         frame.window.vsync = settings.vsync;
         frame.window.fullscreen = settings.fullscreen;
         frame.window.apitype = static_cast<game::ui::RenderApi>(settings.api);
@@ -1525,6 +1548,10 @@ int App::run() const {
             next.lod_render_distance = state.lod_render_distance;
             next.enable_lod = state.enable_lod;
             next.fov = frame.render.fov;
+            next.ao_strength = frame.render.m_aoStrength;
+            next.mipmap_levels = frame.render.mipmapLevels;
+            next.anisotropic = frame.render.enableAnisotropic;
+            next.max_anisotropy = frame.render.maxAnisotropy;
             next.vsync = frame.window.vsync;
             next.fullscreen = frame.window.fullscreen;
             next.api = static_cast<int>(frame.window.apitype);
@@ -2229,6 +2256,15 @@ int App::run() const {
             }
             if (state.apply_pending) {
                 state.apply_pending = false;
+                // 画质项即时生效：AO 只改 push constant；mipmap/各向异性要重建图集纹理
+                // （16px 图集最多 5 级），重建失败就保持旧的。
+                terrain.setAoStrength(frame.render.m_aoStrength);
+                const auto mip_levels = static_cast<std::uint32_t>(std::clamp(frame.render.mipmapLevels, 0, 4)) + 1U;
+                const float anisotropy =
+                    frame.render.enableAnisotropic ? std::max(frame.render.maxAnisotropy, 1.0F) : 1.0F;
+                if (!terrain.setAtlasSampling(*device, mip_levels, anisotropy)) {
+                    g_log.warn("terrain  : 图集采样重建失败（mip {}，各向异性 {}×）", mip_levels, anisotropy);
+                }
                 if (actions.save_settings) {
                     actions.save_settings();
                 }

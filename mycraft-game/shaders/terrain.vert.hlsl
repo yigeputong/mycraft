@@ -12,7 +12,8 @@
 
 struct PushConstantsData {
     float4x4 view_projection;
-    float4 time;  // .x = 秒，水面片元拿它做波纹
+    float4 time;    // .x = 秒，水面片元拿它做波纹
+    float4 params;  // .x = AO 强度（片元用），其余留给后续画质项
 };
 
 #ifdef USE_OPENGL

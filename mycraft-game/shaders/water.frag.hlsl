@@ -9,7 +9,8 @@
 
 struct PushConstantsData {
     float4x4 view_projection;
-    float4 time;  // .x = 秒；yzw 留空
+    float4 time;    // .x = 秒；yzw 留空
+    float4 params;  // .x = AO 强度，与地形共用布局
 };
 
 #ifdef USE_OPENGL

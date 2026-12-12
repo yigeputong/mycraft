@@ -940,59 +940,55 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
             ImGui::Separator();
             ImGui::Spacing();
 
-            // AO 强度目前只存在配置里：网格化没用它，先标灰。
-            ImGui::BeginDisabled(true);
+            // AO 强度：改的是地形片元的 push constant，不用重建网格。
             ImGui::TextUnformatted(tr(data, "options.video.ambient_occlusion"));
             ImGui::SameLine(textOffset);
-            bool ao = rcfg.m_aoStrength > 0.5f;
-            ImGui::Checkbox("##ao", &ao);
-            ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("%s", tr(data, "options.video.not_implemented"));
+            {
+                bool ao = rcfg.m_aoStrength > 0.5f;
+                if (ImGui::Checkbox("##ao", &ao)) {
+                    rcfg.m_aoStrength = ao ? 1.0f : 0.0f;
+                    state.apply_pending = true;
+                }
+            }
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
 
-            // mipmap 与各向异性在 0.5.0 的图集/纹理创建路径里还没有入口。
-            ImGui::BeginDisabled(true);
+            // mipmap：0 = 不生成，1..4 = 逐级降采样；改完重建图集纹理
+            // （图集保持 16px，最多 5 级）。
             ImGui::TextUnformatted(tr(data, "options.video.mipmap_levels"));
             ImGui::SameLine(textOffset);
             ImGui::SetNextItemWidth(controlWidth);
-            ImGui::SliderInt("##mipmap", &rcfg.mipmapLevels, 0, 4, "%d");
-            ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("%s", tr(data, "options.video.not_implemented"));
+            if (ImGui::SliderInt("##mipmap", &rcfg.mipmapLevels, 0, 4, "%d")) {
+                state.apply_pending = true;
+            }
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
 
-            ImGui::BeginDisabled(true);
+            // 各向异性：与 mipmap 一样只重建图集；1x 等价于关闭。
             ImGui::TextUnformatted(tr(data, "options.video.anisotropic"));
             ImGui::SameLine(textOffset);
-            ImGui::Checkbox("##aniso", &rcfg.enableAnisotropic);
-            ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("%s", tr(data, "options.video.not_implemented"));
+            if (ImGui::Checkbox("##aniso", &rcfg.enableAnisotropic)) {
+                state.apply_pending = true;
+            }
             if (rcfg.enableAnisotropic) {
-                ImGui::BeginDisabled(true);
                 ImGui::TextUnformatted(tr(data, "options.video.aniso_level"));
                 ImGui::SameLine(textOffset);
                 ImGui::SetNextItemWidth(controlWidth);
-                const char* anisoItems[] = {"1x", "2x", "4x", "8x", "16x"};
-                int anisoIndex = 4;
-                if (rcfg.maxAnisotropy <= 1.0f)
+                const char* anisoItems[] = {"2x", "4x", "8x", "16x"};
+                int anisoIndex = 3;
+                if (rcfg.maxAnisotropy <= 2.0f)
                     anisoIndex = 0;
-                else if (rcfg.maxAnisotropy <= 2.0f)
-                    anisoIndex = 1;
                 else if (rcfg.maxAnisotropy <= 4.0f)
-                    anisoIndex = 2;
+                    anisoIndex = 1;
                 else if (rcfg.maxAnisotropy <= 8.0f)
-                    anisoIndex = 3;
+                    anisoIndex = 2;
                 if (ImGui::Combo("##anisolevel", &anisoIndex, anisoItems, IM_ARRAYSIZE(anisoItems))) {
-                    static constexpr float anisoValues[] = {1.0f, 2.0f, 4.0f, 8.0f, 16.0f};
+                    static constexpr float anisoValues[] = {2.0f, 4.0f, 8.0f, 16.0f};
                     rcfg.maxAnisotropy = anisoValues[anisoIndex];
+                    state.apply_pending = true;
                 }
-                ImGui::EndDisabled();
             }
 
             ImGui::Spacing();

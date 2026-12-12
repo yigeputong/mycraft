@@ -29,6 +29,7 @@
 
 #include <glm/glm.hpp>
 
+#include <MyCraft/asset.hpp>
 #include <MyCraft/data.hpp>
 #include <MyCraft/rhi.hpp>
 #include <MyCraft/scene.hpp>
@@ -56,6 +57,18 @@ struct ViewCull {
 };
 
 /**
+ * 地形渲染的画质设置：图集采样与 AO 强度。
+ *
+ * 这三项只影响"怎么采样/怎么压暗"，不影响网格数据；所以改它们不需要重新
+ * 网格化，只重建图集纹理即可。
+ */
+struct TerrainViewSettings {
+    std::uint32_t mipmap_levels = 1;  /**< 图集 mip 级数；1 表示不生成。 */
+    float anisotropy = 1.0F;          /**< 各向异性倍数；1 表示关闭。 */
+    float ao_strength = 1.0F;         /**< 顶点 AO 强度，0 = 不压暗，1 = 全强度。 */
+};
+
+/**
  * 一片地形的渲染侧：图集、管线、每区块的网格，以及它们的深度目标。
  *
  * 生命周期：`initialize()` 之后才能用；`shutdown()` 或析构必须在设备销毁**之前**。
@@ -75,9 +88,30 @@ public:
      *
      * \param device 设备。
      * \param data 方块与物品数据。
+     * \param settings 图集采样与 AO 强度（mipmap/各向异性/AO）。
      * \returns 是否成功；失败时已经把原因写进日志。
      */
-    bool initialize(mc::IDevice& device, const mc::GameData& data);
+    bool initialize(mc::IDevice& device, const mc::GameData& data, const TerrainViewSettings& settings = {});
+
+    /**
+     * 只换采样参数（mip 级数 / 各向异性），重建图集纹理。
+     *
+     * 网格里的层号与顶点都不变，所以不重新网格化；旧图集在调用前必须没有
+     * 正在录制的帧引用它（调用点在两帧之间）。
+     *
+     * \param device 设备。
+     * \param mipmap_levels mip 级数（1 表示不生成）。
+     * \param anisotropy 各向异性倍数（1 表示关闭）。
+     * \returns 是否成功。
+     */
+    bool setAtlasSampling(mc::IDevice& device, std::uint32_t mipmap_levels, float anisotropy);
+
+    /**
+     * 改 AO 强度；下一帧起生效（走 push constant，不改网格）。
+     *
+     * \param strength 0..1，超出会被夹取。
+     */
+    void setAoStrength(float strength) noexcept;
 
     /**
      * 让 GPU 侧的网格跟上世界的区块表。
@@ -178,6 +212,9 @@ public:
     void shutdown();
 
 private:
+    /** 用缓存的图集像素重建纹理（改 mipmap/各向异性时用）。 */
+    bool rebuildAtlas(mc::IDevice& device, std::uint32_t mipmap_levels, float anisotropy);
+
     /** 一块区块在 GPU 上的部分。 */
     struct ChunkGpu {
         mc::BufferRef vertex_buffer{};
@@ -200,6 +237,11 @@ private:
 
     mc::IDevice* m_device = nullptr;
     mc::TextureRef m_atlas{};
+    // 图集原始像素留一份：改 mipmap/各向异性时只重建纹理，不用重新解码贴图。
+    std::vector<mc::Image> m_atlas_images;
+    std::uint32_t m_atlas_mip_levels = 1;
+    float m_atlas_anisotropy = 1.0F;
+    float m_ao_strength = 1.0F;
     mc::PipelineRef m_pipeline{};
     mc::PipelineRef m_sprite_pipeline{};
     mc::PipelineRef m_water_pipeline{};

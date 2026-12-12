@@ -44,8 +44,9 @@ constexpr int kTileSize = 16;
 struct PushConstants {
     glm::mat4 view_projection{};
     glm::vec4 time{0.0F};
+    glm::vec4 params{0.0F};  // .x = AO 强度，其余留给后续画质项
 };
-static_assert(sizeof(PushConstants) == 80, "push constant 必须与着色器中的布局一致");
+static_assert(sizeof(PushConstants) == 96, "push constant 必须与着色器中的布局一致");
 
 /** 把 tint 名字折成 RGB 系数；与旧 `TextureArray.cpp` 的常量一致。 */
 [[nodiscard]] glm::vec3 tintFactorOf(std::string_view tint) {
@@ -125,7 +126,58 @@ TerrainView::~TerrainView() { shutdown(); }
 
 glm::vec3 TerrainView::tintFactor(std::string_view tint) { return tintFactorOf(tint); }
 
-bool TerrainView::initialize(mc::IDevice& device, const mc::GameData& data) {
+bool TerrainView::rebuildAtlas(mc::IDevice& device, std::uint32_t mipmap_levels, float anisotropy) {
+    if (m_atlas_images.empty()) {
+        return false;
+    }
+
+    // 16×16 的方块图集最多 5 级 mip（16→1）。UI 里 0..4 表示“额外降采样几次”，
+    // 到这边换算成级数后再按纹理尺寸夹一次，避免向设备申请不存在的级数。
+    std::uint32_t max_levels = 1;
+    for (std::uint32_t size = std::max(m_atlas_images.front().width, m_atlas_images.front().height);
+         size > 1; size >>= 1) {
+        ++max_levels;
+    }
+    mipmap_levels = std::clamp(mipmap_levels, 1U, max_levels);
+    anisotropy = std::clamp(anisotropy, 1.0F, 16.0F);
+
+    mc::SamplerDesc sampler;
+    // 放大永远是硬边（像素风）。缩小在没有 mip、没有各向异性时也用最近邻，
+    // 否则远处贴图会闪；开了任意一项就必须线性缩小——GL 的各向异性只作用于
+    // 线性过滤，配 Nearest 等于没开。
+    sampler.mag_filter = mc::Filter::Nearest;
+    sampler.min_filter = (mipmap_levels > 1 || anisotropy > 1.0F) ? mc::Filter::Linear : mc::Filter::Nearest;
+    sampler.mipmap_filter = mipmap_levels > 1 ? mc::Filter::Linear : mc::Filter::Nearest;
+    sampler.wrap_u = mc::WrapMode::Repeat;
+    sampler.wrap_v = mc::WrapMode::Repeat;
+    sampler.anisotropy = anisotropy;
+
+    auto atlas = mc::createTextureArray(device, m_atlas_images, mipmap_levels, sampler);
+    if (!atlas.has_value()) {
+        log.error("图集创建失败：{}", atlas.error().message);
+        return false;
+    }
+    m_atlas = std::move(*atlas);
+    m_atlas_mip_levels = mipmap_levels;
+    m_atlas_anisotropy = anisotropy;
+    return true;
+}
+
+bool TerrainView::setAtlasSampling(mc::IDevice& device, std::uint32_t mipmap_levels, float anisotropy) {
+    if (!m_atlas.valid() || m_atlas_images.empty()) {
+        return false;
+    }
+    if (mipmap_levels == m_atlas_mip_levels && anisotropy == m_atlas_anisotropy) {
+        return true;
+    }
+    return rebuildAtlas(device, mipmap_levels, anisotropy);
+}
+
+void TerrainView::setAoStrength(float strength) noexcept {
+    m_ao_strength = std::clamp(strength, 0.0F, 1.0F);
+}
+
+bool TerrainView::initialize(mc::IDevice& device, const mc::GameData& data, const TerrainViewSettings& settings) {
     m_device = &device;
     m_layers = std::make_unique<LayerTable>(data);
 
@@ -155,19 +207,13 @@ bool TerrainView::initialize(mc::IDevice& device, const mc::GameData& data) {
         images.push_back(std::move(image));
     }
 
-    mc::SamplerDesc sampler;
-    sampler.min_filter = mc::Filter::Nearest;
-    sampler.mag_filter = mc::Filter::Nearest;
-    sampler.mipmap_filter = mc::Filter::Nearest;
-    sampler.wrap_u = mc::WrapMode::Repeat;
-    sampler.wrap_v = mc::WrapMode::Repeat;
-
-    auto atlas = mc::createTextureArray(device, images, 1U, sampler);
-    if (!atlas.has_value()) {
-        log.error("图集创建失败：{}", atlas.error().message);
+    m_atlas_images = images;
+    m_ao_strength = std::clamp(settings.ao_strength, 0.0F, 1.0F);
+    if (!rebuildAtlas(device, settings.mipmap_levels, settings.anisotropy)) {
         return false;
     }
-    m_atlas = std::move(*atlas);
+    log.info("画质：AO {:.2f}，mip {} 级，各向异性 {:.0f}×", m_ao_strength, m_atlas_mip_levels,
+             m_atlas_anisotropy);
 
     // ---- 2. 着色器与管线 ----
     const mc::Backend backend = device.backend();
@@ -395,6 +441,7 @@ void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_project
     PushConstants push;
     push.view_projection = view_projection;
     push.time.x = animation_time_seconds;
+    push.params.x = m_ao_strength;
 
     // 网格是全量缓存的（数据层备得比看得远），这里只数一下真正要提交的。
     m_visible_chunks = 0;
@@ -610,6 +657,7 @@ void TerrainView::addItemBoxes(mc::RenderPass& pass, const glm::mat4& view_proje
     PushConstants push;
     push.view_projection = view_projection;
     push.time.x = animation_time_seconds;
+    push.params.x = m_ao_strength;
 
     // 用精灵管线（不剔除）：掉落物是自由摆放的小方块，复用不透明管线时
     // 任何一处绕序反了都会让某个面整块消失，不值得为这点性能冒险。
