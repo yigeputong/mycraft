@@ -6,7 +6,7 @@
 # 输出：dist\mycraft-v<版本>-win64.zip
 # ============================================================
 param(
-    [string]$Configuration = "RelWithDebInfo",
+    [string]$Configuration = "Release",
     [string]$BuildDir = "build\clang"
 )
 $ErrorActionPreference = "Stop"
@@ -39,8 +39,14 @@ if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
 if (-not (Test-Path $DistDir)) { New-Item -ItemType Directory -Path $DistDir | Out-Null }
 New-Item -ItemType Directory -Path $StageDir | Out-Null
 
-# ---- 拷可执行文件（新客户端；旧 mycraft/mycraft-server 不再打包） ----
+# ---- 拷可执行文件（客户端 + 专用服务端） ----
 Copy-Item $ClientExe $StageDir
+$ServerExe = Join-Path $SourceDir "mycraft-server.exe"
+if (Test-Path $ServerExe) {
+    Copy-Item $ServerExe $StageDir
+} else {
+    Write-Warning "没找到 mycraft-server.exe（只打包客户端）：先构建 --target mycraft-server"
+}
 
 # ---- 拷所有运行期 DLL ----
 Get-ChildItem (Join-Path $SourceDir "*.dll") -ErrorAction SilentlyContinue | ForEach-Object {

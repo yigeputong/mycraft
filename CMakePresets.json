@@ -23,9 +23,9 @@
         "rhs": "Windows"
       },
       "cacheVariables": {
-        "VCPKG_TARGET_TRIPLET": "x64-windows-static-md",
+        "VCPKG_TARGET_TRIPLET": "x64-windows-static",
         "VCPKG_MANIFEST_FEATURES": "image;graphics-gl;graphics-vk;net",
-        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL"
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>"
       }
     },
     {
@@ -65,22 +65,29 @@
       "displayName": "macOS AppleClang Debug",
       "inherits": "macos-appleclang",
       "binaryDir": "${sourceDir}/build/appleclang-debug",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
     },
     {
       "name": "macos-appleclang-relwithdebinfo",
       "displayName": "macOS AppleClang RelWithDebInfo",
       "inherits": "macos-appleclang",
       "binaryDir": "${sourceDir}/build/appleclang-relwithdebinfo",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
     },
     {
       "name": "macos-appleclang-release",
       "displayName": "macOS AppleClang Release",
       "inherits": "macos-appleclang",
       "binaryDir": "${sourceDir}/build/appleclang-release",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
-    },    {
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
       "name": "windows-msvc",
       "displayName": "Windows MSVC (Static)",
       "inherits": "windows-base",
@@ -177,6 +184,15 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
+      "name": "linux-musl",
+      "displayName": "Linux musl (完全静态；需 musl-tools 或 MUSL_CROSS_ROOT)",
+      "inherits": "linux-base",
+      "binaryDir": "${sourceDir}/build/musl",
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x64-linux-musl-static"
       }
     }
   ],
@@ -299,6 +315,12 @@
       "name": "macos-appleclang-release",
       "displayName": "macOS AppleClang Release",
       "configurePreset": "macos-appleclang",
+      "configuration": "Release"
+    },
+    {
+      "name": "linux-musl-release",
+      "displayName": "Linux musl Release（全静态）",
+      "configurePreset": "linux-musl",
       "configuration": "Release"
     }
   ]

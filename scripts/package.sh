@@ -2,14 +2,14 @@
 # Mycraft 的 Linux/macOS 打包脚本（对应 scripts/package.ps1 的 Windows 版）。
 #
 # 用法：./scripts/package.sh [构建目录] [构建配置]
-#   ./scripts/package.sh                       # 默认 build/clang + RelWithDebInfo
+#   ./scripts/package.sh                       # 默认 build/clang + Release
 #   ./scripts/package.sh build/appleclang Release
 #
 # 产物：dist/mycraft-v<版本>-<os>-<arch>.tar.gz
 set -eu
 
 BUILD_DIR="${1:-build/clang}"
-CONFIG="${2:-RelWithDebInfo}"
+CONFIG="${2:-Release}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 

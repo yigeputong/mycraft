@@ -22,10 +22,10 @@
 cmake --preset windows-clang
 
 # 构建新客户端与冒烟测试
-cmake --build build\clang --config RelWithDebInfo --target mycraft
+cmake --build build\clang --config Release --target mycraft
 
 # 单元测试（doctest + CTest，按模块拆分）
-ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure
+ctest --test-dir build\clang -C Release --output-on-failure
 ```
 
 **注意**：只构建 `mycraft` 不会刷新它旁边的 `assets/`；语言表/方块数据有改动时同时构建 `copy_assets`（现在已挂在 `mycraft` 的 POST_BUILD 上）。
@@ -36,7 +36,7 @@ ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure
 但还没有 CI 验证——前置条件、各平台命令与已知未覆盖项见 [docs/PLATFORMS.md](docs/PLATFORMS.md)。
 
 ```powershell
-cd build\clang\RelWithDebInfo
+cd build\clang\Release
 .\mycraft.exe                      # 主菜单
 .\mycraft.exe --play --headless    # 无窗口跑 8 帧自检
 .\mycraft.exe --play --headless --vulkan   # Vulkan 后端
@@ -63,8 +63,8 @@ cd build\clang\RelWithDebInfo
 `mycraft-server` 是不开窗口的独立主机：自己加载世界、跑玩家/方块/掉落物/猪的权威逻辑，客户端用 `--connect` 连入。
 
 ```powershell
-build\clang\RelWithDebInfo\mycraft-server.exe --world <世界目录名> --port 47811 --name Server
-build\clang\RelWithDebInfo\mycraft.exe --play --connect 127.0.0.1
+build\clang\Release\mycraft-server.exe --world <世界目录名> --port 47811 --name Server
+build\clang\Release\mycraft.exe --play --connect 127.0.0.1
 ```
 
 `--host` 仍保留（客户端兼任主机，适合快速联机）；两者的协议与权威逻辑是同一套 `NetSession`。
