@@ -729,7 +729,8 @@ void GameApp::update(float seconds) {
     updatePlayer(dt);
     updateTerrain(dt);
     updateInteraction();
-    // 下一步：updateEntities(dt)（掉落物/猪/拾取）与 syncNetwork(dt)（联机收发）。
+    updateEntities(dt);
+    syncNetwork(dt);
     ++m_frame_index;
 }
 
@@ -1023,4 +1024,431 @@ bool GameApp::damagePig(std::size_t index, glm::vec3 direction) {
     return true;
 }
 
+
+void GameApp::updateEntities(float dt) {
+    if (!m_terrain_world.ready()) {
+        return;
+    }
+    // 掉落物：先推进物理，再从眼睛位置拾取。放在 sync 之后，
+    // 这样本帧刚挖出来的掉落物第一帧就会往下落。
+    m_entity_world.update(dt, m_terrain_world);
+    // 猪也一样：物理与 AI 都依赖已就绪的区块，放在 clearDirty 之后。
+    m_pig_world.update(dt, m_terrain_world);
+
+    // host 的猪要先广播"出现"，之后才轮得到状态；客户端不发。
+    if (m_net_server != nullptr && m_net_server->running()) {
+        for (game::entity::PigWorld::Pig& pig : m_pig_world.pigsMutable()) {
+            if (pig.net_id == 0U) {
+                pig.net_id = m_next_pig_id++;
+            }
+            if (m_announced_pigs.insert(pig.net_id).second) {
+                const auto payload = game::net::encodePigSpawn(
+                    pig.net_id, pig.position.x, pig.position.y, pig.position.z, pig.yaw_degrees);
+                m_net_server->broadcast(payload);
+                g_log.info("猪      : 同步 id {}（场上 {} 只）", pig.net_id, m_pig_world.pigs().size());
+            }
+        }
+    }
+
+    // --hit-pig：等 AI 跑两帧（位置稳定）后一次性结算 N 下，方便截图看闪红与掉落。
+    if (m_options.hit_pig > 0 && m_frame_index == 2U) {
+        for (int i = 0; i < m_options.hit_pig && !m_pig_world.pigs().empty(); ++i) {
+            damagePig(0, glm::vec3(0.0F, 0.0F, 1.0F));
+        }
+    }
+
+    // --spawn-item：在玩家侧边生成一件物品并广播（仅 host/单机，客户端没有实体权威）。
+    if (!m_options.spawn_item.empty() && !m_net_client.connected() && m_frame_index == 2U) {
+        if (const mc::ItemDefinition* def = m_data.FindItem(m_options.spawn_item)) {
+            const glm::vec3 at = m_player.position + glm::vec3(3.0F, 1.0F, 0.0F);
+            const mc::ItemStack stack = mc::MakeItemStack(m_data, def->id, 1);
+            const std::uint16_t id = m_entity_world.spawnItem(at, stack);
+            if (id != 0U) {
+                const auto payload = game::net::encodeItemSpawn(
+                    id, at.x, at.y, at.z, stack.type, static_cast<std::uint16_t>(stack.count));
+                broadcast(payload);
+            }
+            g_log.info("spawn   : {} ×1（id {}，场上 {} 件）", m_data.DisplayNameForItem(def->id), id,
+                       m_entity_world.items().size());
+        } else {
+            g_log.warn("spawn   : 找不到物品 {}", m_options.spawn_item);
+        }
+    }
+
+    const glm::vec3 eye = game::player::eye(m_player);
+    if (m_net_client.connected()) {
+        // 客户端不自己拾取：发请求，等 host 判定后回 ItemTaken 再入包。
+        for (const game::entity::DroppedItem& item : m_entity_world.items()) {
+            if (item.age < game::entity::EntityWorld::kPickupDelay) {
+                continue;
+            }
+            if (glm::length(item.position - eye) > game::entity::EntityWorld::kPickupRadius) {
+                continue;
+            }
+            if (!m_pending_pickups.insert(item.id).second) {
+                continue;  // 这件已经请求过，别每帧刷屏。
+            }
+            m_net_client.requestPickup(item.id);
+            g_log.info("掉落物  : 请求拾取 id {}（距离 {:.2f}）", item.id,
+                       glm::length(item.position - eye));
+            break;
+        }
+    } else {
+        // 单机或 host：本地拾取，host 把被拾走的 id 广播给客户端删镜像。
+        std::vector<std::uint16_t> before;
+        before.reserve(m_entity_world.items().size());
+        for (const game::entity::DroppedItem& item : m_entity_world.items()) {
+            before.push_back(item.id);
+        }
+        const std::size_t picked = m_entity_world.pickupInto(
+            eye, m_state.inventory.data(), m_state.inventory.size(), m_data);
+        if (picked > 0U) {
+            for (const std::uint16_t id : before) {
+                if (m_entity_world.findItem(id) == nullptr) {
+                    const auto payload = game::net::encodeItemDespawn(id);
+                    broadcast(payload);
+                }
+            }
+            g_log.info("pickup  : {} 件物品入包（剩 {} 件掉落物）", picked, m_entity_world.items().size());
+        }
+    }
+
+    // 远端猪的动画相位本地推进：位置/朝向跟 host，但走路动画不必等网络。
+    if (m_net_client.connected()) {
+        for (auto& [id, view] : m_remote_pigs) {
+            view.animation_seconds += dt;
+        }
+    }
+
+    if (m_options.headless && m_frame_index < 2U) {
+        g_log.info("player  : ({:.2f}, {:.2f}, {:.2f}) ground={} 区块 {}", m_player.position.x,
+                   m_player.position.y, m_player.position.z, m_player.on_ground,
+                   m_terrain_world.chunks().size());
+    }
+
+    // HUD 与准星高亮都从这里的数据源读：has_local_player 不置 true 时 UI 会
+    // 一律按 0 画（HUD 的 XYZ/Yaw 就是这么一直显示 0 的）。射线每帧重打一次，
+    // 开销最多 6 格体素，比让 UI 自己持有世界引用干净。
+    m_state.has_local_player = true;
+    m_state.world_chunk_count = static_cast<int>(m_terrain_world.chunks().size());
+    m_state.lod_unit_count = m_lod_renderer.unitCount();
+    const game::world::RayHit hud_hit =
+        game::world::raycastBlocks(m_terrain_world, eye, game::player::forward(m_player), kReachDistance);
+    m_state.ray_hit.hit = hud_hit.hit;
+    if (hud_hit.hit) {
+        m_state.ray_hit.bx = hud_hit.block.x;
+        m_state.ray_hit.by = hud_hit.block.y;
+        m_state.ray_hit.bz = hud_hit.block.z;
+        m_state.ray_hit.nx = hud_hit.normal.x;
+        m_state.ray_hit.ny = hud_hit.normal.y;
+        m_state.ray_hit.nz = hud_hit.normal.z;
+        m_state.ray_hit.dist = glm::length(glm::vec3(hud_hit.block) - eye);
+        m_state.ray_target_block = m_terrain_world.blockAt(hud_hit.block.x, hud_hit.block.y, hud_hit.block.z);
+    } else {
+        m_state.ray_hit = decltype(m_state.ray_hit){};
+        m_state.ray_target_block = mc::AIR_ID;
+    }
+}
+
+void GameApp::syncNetwork(float dt) {
+    if (m_net_server != nullptr && m_net_server->running()) {
+        game::net::ServerEvents events;
+        m_net_server->pump(dt, events);
+        for (const game::net::RemotePlayerState& remote : events.states) {
+            m_remote_players[remote.id] = remote;
+            // 新状态到达时把插值起点推到"当前显示点"，避免远端玩家瞬移。
+            RemotePlayerView& view = m_remote_views[remote.id];
+            if (!view.has_position) {
+                view.from = glm::vec3(remote.x, remote.y, remote.z);
+                view.has_position = true;
+            } else {
+                view.from = view.to;
+            }
+            view.to = glm::vec3(remote.x, remote.y, remote.z);
+            view.from_yaw = view.to_yaw;
+            view.to_yaw = remote.yaw_degrees;
+            view.t = 0.0F;
+        }
+        for (const std::uint16_t left : events.left) {
+            m_remote_players.erase(left);
+            m_remote_views.erase(left);
+            m_player_names.erase(left);
+        }
+        for (const game::net::PlayerJoined& joined : events.joined) {
+            m_remote_players[joined.id] = game::net::RemotePlayerState{};
+            m_remote_players[joined.id].id = joined.id;
+            m_player_names[joined.id] = joined.name;
+            g_log.info("net     : {} 加入（在线 {}）", joined.name, m_net_server->peerCount());
+            // 晚加入的客户端没有历史改动：把 host 世界里的覆盖层补发一遍，
+            // 否则它看到的挖/放与其他人不一致。
+            std::size_t sent = 0;
+            for (const game::world::TerrainWorld::BlockEdit& edit : m_terrain_world.edits()) {
+                if (m_net_server->sendTo(joined.id,
+                                         game::net::encodeBlockEdit(edit.x, edit.y, edit.z, edit.id))) {
+                    ++sent;
+                }
+            }
+            if (sent > 0U) {
+                g_log.info("net     : 向 {} 补发 {} 处方块改动", joined.name, sent);
+            }
+            // 掉落物也要补：晚加入的人否则看不到地上已有的东西。
+            std::size_t items_sent = 0;
+            for (const game::entity::DroppedItem& item : m_entity_world.items()) {
+                const auto payload = game::net::encodeItemSpawn(
+                    item.id, item.position.x, item.position.y, item.position.z, item.stack.type,
+                    static_cast<std::uint16_t>(item.stack.count));
+                if (m_net_server->sendTo(joined.id, payload)) {
+                    ++items_sent;
+                }
+            }
+            if (items_sent > 0U) {
+                g_log.info("net     : 向 {} 补发 {} 件掉落物", joined.name, items_sent);
+            }
+            // 猪也要补：客户端不生成本地猪，晚加入者得先拿到 host 的猪列表。
+            std::size_t pigs_sent = 0;
+            for (game::entity::PigWorld::Pig& pig : m_pig_world.pigsMutable()) {
+                if (pig.net_id == 0U) {
+                    pig.net_id = m_next_pig_id++;
+                    const auto payload = game::net::encodePigSpawn(
+                        pig.net_id, pig.position.x, pig.position.y, pig.position.z, pig.yaw_degrees);
+                    m_net_server->broadcast(payload);
+                }
+                const auto payload = game::net::encodePigSpawn(
+                    pig.net_id, pig.position.x, pig.position.y, pig.position.z, pig.yaw_degrees);
+                if (m_net_server->sendTo(joined.id, payload)) {
+                    ++pigs_sent;
+                }
+            }
+            if (pigs_sent > 0U) {
+                g_log.info("net     : 向 {} 补发 {} 只猪", joined.name, pigs_sent);
+            }
+        }
+        for (const game::net::BlockEditRequest& request : events.edits) {
+            // 只接受离该玩家上报位置 8 格内的改动，挡住越权/手滑。
+            const auto peer = m_remote_players.find(request.player_id);
+            const glm::vec3 reference = peer != m_remote_players.end()
+                                            ? glm::vec3(peer->second.x, peer->second.y, peer->second.z)
+                                            : m_player.position;
+            const glm::vec3 target(static_cast<float>(request.x), static_cast<float>(request.y),
+                                   static_cast<float>(request.z));
+            if (glm::length(target - reference) > 8.0F) {
+                continue;
+            }
+            const mc::BlockId block =
+                request.action == game::net::EditAction::Break ? mc::AIR_ID : request.block;
+            if (!m_terrain_world.setBlock(request.x, request.y, request.z, block)) {
+                continue;
+            }
+            // 权威结果广播给所有人（包括请求者：它要等回显才写本地世界）。
+            const auto payload = game::net::encodeBlockEdit(request.x, request.y, request.z, block);
+            m_net_server->broadcast(payload);
+        }
+        // 掉落物拾取请求：host 判定距离后删实体，请求者收 ItemTaken 入包，其余人收 ItemDespawn。
+        for (const game::net::ItemPickupRequest& request : events.item_requests) {
+            const game::entity::DroppedItem* item = m_entity_world.findItem(request.id);
+            if (item == nullptr) {
+                continue;
+            }
+            const auto peer = m_remote_players.find(request.player_id);
+            const glm::vec3 reference = peer != m_remote_players.end()
+                                            ? glm::vec3(peer->second.x, peer->second.y + 1.0F, peer->second.z)
+                                            : m_player.position;
+            if (glm::length(item->position - reference) >
+                game::entity::EntityWorld::kPickupRadius + 2.0F) {
+                continue;
+            }
+            const std::uint16_t type = item->stack.type;
+            const std::uint16_t count = static_cast<std::uint16_t>(item->stack.count);
+            if (!m_entity_world.removeItem(request.id)) {
+                continue;
+            }
+            m_net_server->sendTo(request.player_id, game::net::encodeItemTaken(request.id, type, count));
+            m_net_server->broadcastExcept(game::net::encodeItemDespawn(request.id), request.player_id);
+            g_log.info("net     : 玩家 {} 拾取 id {}（{} ×{}）", request.player_id, request.id,
+                       m_data.DisplayNameForItem(type), count);
+        }
+        // 客户端丢物品请求：同样按距离校验，由 host 生成实体并广播新 id。
+        for (const game::net::ItemDropRequest& request : events.item_drops) {
+            const auto peer = m_remote_players.find(request.player_id);
+            const glm::vec3 reference = peer != m_remote_players.end()
+                                            ? glm::vec3(peer->second.x, peer->second.y, peer->second.z)
+                                            : m_player.position;
+            const glm::vec3 at(request.x, request.y, request.z);
+            if (glm::length(at - reference) > 4.0F) {
+                continue;
+            }
+            const mc::ItemStack stack = mc::MakeItemStack(m_data, request.type, static_cast<int>(request.count));
+            const std::uint16_t item_id =
+                m_entity_world.spawnItem(at, stack, glm::vec3(request.vx, request.vy, request.vz));
+            if (item_id != 0U) {
+                const auto payload = game::net::encodeItemSpawn(item_id, at.x, at.y, at.z, stack.type,
+                                                                static_cast<std::uint16_t>(stack.count));
+                m_net_server->broadcast(payload);
+            }
+        }
+        // 猪的状态按 10Hz 广播；客户端不跑 AI，只把镜像相位往前推。
+        m_pig_state_timer += dt;
+        if (m_pig_state_timer >= kPigStateIntervalSeconds) {
+            m_pig_state_timer = 0.0F;
+            for (const game::entity::PigWorld::Pig& pig : m_pig_world.pigs()) {
+                if (pig.net_id == 0U) {
+                    continue;
+                }
+                const auto payload = game::net::encodePigState(
+                    pig.net_id, pig.position.x, pig.position.y, pig.position.z, pig.yaw_degrees);
+                m_net_server->broadcast(payload);
+            }
+        }
+    }
+
+    if (m_net_client.connected()) {
+        game::net::ClientEvents events;
+        m_net_client.pump(events);
+        for (const game::net::RemotePlayerState& remote : events.states) {
+            m_remote_players[remote.id] = remote;
+            RemotePlayerView& view = m_remote_views[remote.id];
+            if (!view.has_position) {
+                view.from = glm::vec3(remote.x, remote.y, remote.z);
+                view.has_position = true;
+            } else {
+                view.from = view.to;
+            }
+            view.to = glm::vec3(remote.x, remote.y, remote.z);
+            view.from_yaw = view.to_yaw;
+            view.to_yaw = remote.yaw_degrees;
+            view.t = 0.0F;
+        }
+        for (const std::uint16_t left : events.left) {
+            m_remote_players.erase(left);
+            m_remote_views.erase(left);
+            m_player_names.erase(left);
+        }
+        for (const game::net::PlayerJoined& joined : events.joined) {
+            m_remote_players[joined.id] = game::net::RemotePlayerState{};
+            m_remote_players[joined.id].id = joined.id;
+            m_player_names[joined.id] = joined.name;
+        }
+        for (const game::net::BlockEdit& edit : events.edits) {
+            // 远处还没加载的区块先记下来，等区块流式加载后再重试；
+            // 直接丢弃会让晚加入的客户端永久缺少历史改动。
+            if (!m_terrain_world.setBlock(edit.x, edit.y, edit.z, edit.block) &&
+                m_pending_edits.size() < 4096U) {
+                m_pending_edits.push_back(edit);
+            }
+        }
+        for (auto it = m_pending_edits.begin(); it != m_pending_edits.end();) {
+            if (m_terrain_world.setBlock(it->x, it->y, it->z, it->block)) {
+                it = m_pending_edits.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        // 掉落物镜像：spawn 用服务端 id，despawn/taken 时删本地镜像。
+        for (const game::net::ItemSpawn& spawn : events.item_spawns) {
+            const mc::ItemStack stack = mc::MakeItemStack(m_data, spawn.type, static_cast<int>(spawn.count));
+            if (m_entity_world.spawnItemWithId(spawn.id, glm::vec3(spawn.x, spawn.y, spawn.z), stack) != 0U) {
+                g_log.info("掉落物  : 镜像 id {} {} ×{}（场上 {}）", spawn.id,
+                           m_data.DisplayNameForItem(spawn.type), spawn.count,
+                           m_entity_world.items().size());
+            }
+        }
+        for (const std::uint16_t id : events.item_despawns) {
+            m_entity_world.removeItem(id);
+            m_pending_pickups.erase(id);
+        }
+        for (const game::net::ItemTaken& taken : events.item_taken) {
+            m_pending_pickups.erase(taken.id);
+            if (m_entity_world.giveItem(taken.id, m_state.inventory.data(), m_state.inventory.size(), m_data)) {
+                g_log.info("pickup  : 收到 {} ×{} 入包（剩 {} 件掉落物）", m_data.DisplayNameForItem(taken.type),
+                           taken.count, m_entity_world.items().size());
+            } else {
+                // 本地没有这件镜像（或背包满）：兜底补进背包，避免物品凭空消失。
+                const mc::ItemStack stack = mc::MakeItemStack(m_data, taken.type, taken.count);
+                std::size_t slot = m_state.inventory.size();
+                for (std::size_t i = 0; i < m_state.inventory.size(); ++i) {
+                    if (m_state.inventory[i].isEmpty()) {
+                        slot = i;
+                        break;
+                    }
+                }
+                if (slot < m_state.inventory.size()) {
+                    m_state.inventory[slot] = stack;
+                    g_log.info("pickup  : 兜底入包 {} ×{}", m_data.DisplayNameForItem(taken.type), taken.count);
+                }
+            }
+        }
+        for (const game::net::PigSpawn& spawn : events.pig_spawns) {
+            m_remote_pigs[spawn.id] =
+                RemotePigView{glm::vec3(spawn.x, spawn.y, spawn.z), spawn.yaw_degrees, 0.0F};
+            g_log.info("猪      : 镜像 id {}（场上 {} 只）", spawn.id, m_remote_pigs.size());
+        }
+        for (const game::net::PigState& state_msg : events.pig_states) {
+            const auto it = m_remote_pigs.find(state_msg.id);
+            if (it == m_remote_pigs.end()) {
+                continue;
+            }
+            // 位置直接跟：10Hz + 0.1 秒的视觉滞后在猪身上不明显，先不做插值。
+            it->second.position = glm::vec3(state_msg.x, state_msg.y, state_msg.z);
+            it->second.yaw_degrees = state_msg.yaw_degrees;
+        }
+        for (const std::uint16_t id : events.pig_despawns) {
+            m_remote_pigs.erase(id);
+        }
+        if (events.closed) {
+            g_log.warn("net     : 与服务器断开");
+            m_net_client.close();
+            m_remote_players.clear();
+            m_remote_views.clear();
+            m_player_names.clear();
+            m_pending_edits.clear();
+            m_pending_pickups.clear();
+            m_remote_pigs.clear();
+            m_announced_pigs.clear();
+        }
+    }
+
+    // 插值推进：0.1 秒内从 from 走到 to。
+    const float interp_step = dt / kRemoteInterpSeconds;
+    for (auto& [id, view] : m_remote_views) {
+        if (view.t < 1.0F) {
+            view.t = std::min(1.0F, view.t + interp_step);
+        }
+    }
+    // Tab 名单：自己 + 服务器上的其他人。
+    m_state.show_player_list = m_show_player_list;
+    if (m_show_player_list) {
+        m_state.online_players.clear();
+        m_state.online_players.push_back(m_options.player_name);
+        for (const auto& [id, name] : m_player_names) {
+            if (id != m_local_player_id) {
+                m_state.online_players.push_back(name);
+            }
+        }
+    }
+
+    // 20Hz 上报：服务端与客户端都按同一个节奏发，避免插值端忽快忽慢。
+    m_net_state_timer += dt;
+    if (m_net_state_timer >= game::net::kStateSendInterval) {
+        m_net_state_timer = 0.0F;
+        if ((m_net_server != nullptr && m_net_server->running()) || m_net_client.connected()) {
+            game::net::RemotePlayerState local_state;
+            local_state.id = m_local_player_id;
+            local_state.x = m_player.position.x;
+            local_state.y = m_player.position.y;
+            local_state.z = m_player.position.z;
+            local_state.yaw_degrees = glm::degrees(m_player.yaw);
+            local_state.pitch_degrees = glm::degrees(m_player.pitch);
+            local_state.flags = static_cast<std::uint8_t>(
+                (m_player.flying ? game::net::kStateFlagFlying : 0U) |
+                (m_player_input.forward || m_player_input.back || m_player_input.left || m_player_input.right
+                     ? game::net::kStateFlagWalking
+                     : 0U));
+            if (m_net_server != nullptr && m_net_server->running()) {
+                m_net_server->broadcast(game::net::encodePlayerState(local_state));
+            } else {
+                m_net_client.sendState(local_state);
+            }
+        }
+    }
+}
 }  // namespace game::app
