@@ -8,7 +8,23 @@
 
 #include "SDL3/SDL_filesystem.h"
 
+#if defined(SDL_PLATFORM_WINDOWS)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 namespace mc {
+
+void useUtf8Console() noexcept {
+#if defined(SDL_PLATFORM_WINDOWS)
+    // 控制台默认代码页跟随系统区域（简中常为 936），日志是 UTF-8 字节流；
+    // 不切成 65001，中文会显示成乱码。失败也不影响非控制台输出。
+    (void)SetConsoleCP(CP_UTF8);
+    (void)SetConsoleOutputCP(CP_UTF8);
+#endif
+}
 
 Platform currentPlatform() noexcept {
 #ifdef SDL_PLATFORM_ANDROID

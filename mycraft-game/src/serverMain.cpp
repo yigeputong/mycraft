@@ -70,6 +70,8 @@ void printUsage() {
 }  // namespace
 
 int main(int argc, char* argv[]) {
+    // 服务端日志同样固定 UTF-8；先把控制台代码页切到 65001。
+    mc::useUtf8Console();
     mc::addSink(std::make_shared<mc::ConsoleSink>(true));
 
     std::string world_id;

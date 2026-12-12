@@ -41,6 +41,9 @@ Status init(const Config& config) {
 
     g_config = config;
     g_core_log.setLevel(config.log_level);
+    // 日志固定写 UTF-8；Windows 控制台默认代码页可能是 936，先切到 65001，
+    // 否则中文在控制台里是乱码（必须在任何输出之前）。
+    useUtf8Console();
     // 资产根目录在这里落定：之后所有 assetPath() 都拼这一个根，
     // 不再有"shaders 相对 exe、textures 相对 assets"两套说法。
     setAssetsRoot(config.assets_root);

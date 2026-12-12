@@ -2,6 +2,7 @@
 // 引擎初始化、参数解析、帧循环与收尾。
 #include <MyCraft/core.hpp>
 #include <MyCraft/main.hpp>
+#include <MyCraft/platform.hpp>
 #include <memory>
 
 #include "game/app/AppOptions.h"
@@ -9,6 +10,8 @@
 #include "game/app/WorldStore.h"
 
 int main(int argc, char* argv[]) {
+    // --help/参数错误也要走这里：控制台默认代码页可能是 936，帮助文字是 UTF-8。
+    mc::useUtf8Console();
     mc::addSink(std::make_shared<mc::ConsoleSink>(true));
 
     const game::app::Options options = game::app::parseOptions(argc, argv);

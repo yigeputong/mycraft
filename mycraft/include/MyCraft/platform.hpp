@@ -103,6 +103,17 @@ enum class Platform : std::uint8_t {
 [[nodiscard]] std::string executableDirectory();
 
 /**
+ * 把控制台输入/输出代码页切到 UTF-8。
+ *
+ * Windows 控制台的默认代码页跟随系统区域（简体中文常是 936/GBK），而引擎日志
+ * 固定写 UTF-8 字节流；不切换就会把中文显示成乱码。非 Windows 终端默认就是
+ * UTF-8，此函数为空操作。
+ *
+ * 改的是进程级控制台状态，只在启动时（`mc::init` 里）调用一次即可。
+ */
+void useUtf8Console() noexcept;
+
+/**
  * 让当前线程休眠。
  *
  * \param milliseconds 休眠毫秒数。
