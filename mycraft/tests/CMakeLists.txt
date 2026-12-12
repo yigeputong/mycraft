@@ -5,7 +5,15 @@
 # 这里的测试全部是纯 CPU、无窗口的；需要 GPU 与交换链的部分留给 mc-smoke。
 # ============================================================
 
-find_package(doctest CONFIG REQUIRED)
+# Debian/Ubuntu 的 doctest-dev 只有头文件、不带 CMake 包配置（vcpkg 才带）。
+# 先按 CONFIG 找，找不到就退化为头文件 include 目录的 INTERFACE 目标。
+find_package(doctest CONFIG QUIET)
+if(NOT doctest_FOUND)
+    find_path(DOCTEST_INCLUDE_DIR doctest/doctest.h REQUIRED)
+    add_library(doctest::doctest INTERFACE IMPORTED)
+    set_target_properties(doctest::doctest PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES "${DOCTEST_INCLUDE_DIR}")
+endif()
 
 # 统一的构建规则：doctest 主函数由每个 .cpp 自己提供（DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN），
 # 这样模块之间不共享一个 main，也不会因为某个模块少链了东西而全部失败。

@@ -24,5 +24,12 @@
 
 #pragma once
 
+#if __has_include(<volk.h>)
 #include <volk.h>
+#elif __has_include(<volk/volk.h>)
+// Debian/Ubuntu 的 libvolk-dev 把头文件放在 volk/ 子目录，vcpkg/Vulkan SDK 放根上。
+#include <volk/volk.h>
+#else
+#error "找不到 volk.h：请安装 Vulkan SDK 或 libvolk-dev"
+#endif
 #include <vk_mem_alloc.h>

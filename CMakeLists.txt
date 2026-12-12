@@ -94,6 +94,12 @@ endif()
 add_library(project_options INTERFACE)
 target_compile_features(project_options INTERFACE cxx_std_23)
 target_link_libraries(project_options INTERFACE Threads::Threads)
+
+# Linux 上的"静态第三方库"三元组要求业务目标也静态链接 C++ 运行时，
+# 否则 exe 仍会依赖构建机的 libstdc++.so.6。
+if(UNIX AND NOT APPLE AND NOT ANDROID)
+    target_link_options(project_options INTERFACE -static-libstdc++ -static-libgcc)
+endif()
 # INTERFACE 库的属性必须带 INTERFACE_ 前缀才能向链接方传播
 set_target_properties(project_options PROPERTIES INTERFACE_CXX_EXTENSIONS OFF)
 target_compile_definitions(project_options INTERFACE

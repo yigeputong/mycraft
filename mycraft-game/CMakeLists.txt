@@ -88,7 +88,16 @@
 # 只编 TerrainWorld 和它依赖的生成器，不拖旧客户端；数据直接读 mycraft-game/assets。
 # 新客户端本身就是我的世界编辑层，方块持久化的契约值得每个改动跑一遍。
 if(NOT ANDROID AND MYCRAFT_BUILD_TESTS AND MYCRAFT_BUILD_UNIT_TESTS)
-    find_package(doctest CONFIG REQUIRED)
+    # 发行版 doctest 只有头文件（见 mycraft/tests/CMakeLists.txt 的同款处理）。
+if(NOT TARGET doctest::doctest)
+    find_package(doctest CONFIG QUIET)
+endif()
+if(NOT TARGET doctest::doctest)
+    find_path(DOCTEST_INCLUDE_DIR doctest/doctest.h REQUIRED)
+    add_library(doctest::doctest INTERFACE IMPORTED)
+    set_target_properties(doctest::doctest PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES "${DOCTEST_INCLUDE_DIR}")
+endif()
     add_executable(mc-test-world
         tests/world_tests.cpp
         src/world/TerrainWorld.cpp
