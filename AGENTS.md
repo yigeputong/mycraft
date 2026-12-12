@@ -15,8 +15,8 @@
 
 3. **逐步实施**：
    * 一次只解决一个明确的痛点或功能点，跑通并验证后再推进下一步。
-   * 用 `--headless` 自证（`mc-smoke` 十一组用例 + `mycraft --selftest --expect 0xaab6108e7bf29c8c`），
-   不要靠“看起来对了”。
+* 用 `--headless` 自证（`ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure` 全过
+  + `mc-smoke --headless` 十一组为 ok），不要靠"看起来对了"。
 
 ## 工具使用细则
 

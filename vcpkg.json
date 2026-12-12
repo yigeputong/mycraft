@@ -55,14 +55,8 @@
         }
       ]
     },
-    "game": {
-      "description": "旧引擎客户端（MYCRAFT_BUILD_LEGACY_CLIENT=ON）才需要的 assimp 模型导入；新客户端不读模型文件，默认不装",
-      "dependencies": [
-        "assimp"
-      ]
-    },
     "net": {
-      "description": "旧引擎的联网（mc-net，R7 删除；引擎新网络层将来自己实现）",
+      "description": "新引擎传输层的 SDL3_net（客户端联机/主机监听）",
       "dependencies": [
         "sdl3-net"
       ]

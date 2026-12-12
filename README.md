@@ -2,16 +2,15 @@
 
 一个用 C++23 从零写起的类 Minecraft 体素游戏：引擎在 `mycraft/`，游戏在新客户端在 `mycraft-game/`（`mycraft-next` 目标）。
 
-版本 **0.5.0** 对应新引擎的第一版可玩客户端（旧引擎客户端保留在 `mycraft-game/` 的旧目标里，计划在 0.6.0 前移除）。
+版本 **0.5.0** 对应新引擎的第一版可玩客户端。旧引擎、`mc-client`/`game-server` 与 `mycraft-android` 已在本版删除。
 
 ## 构成
 
 | 目录 | 内容 |
 | --- | --- |
 | `mycraft/` | 引擎：日志/文件/平台/时钟、数据加载（方块/物品/语言）、窗口、ImGui、RHI（OpenGL + Vulkan 双后端）、资源加载、场景渲染图、net、冒烟测试 `mc-smoke` 与单元测试 |
-| `mycraft-game/` | 游戏：新客户端 `mycraft-next`（地形流式、光照、水、挖放、存档、背包/暂停菜单、掉落物），以及待删除的旧客户端与 `game-server` |
+| `mycraft-game/` | 游戏：客户端 `mycraft-next`（地形流式 + LOD、光照、水、挖放、存档、背包/暂停菜单、掉落物、联机、猪与战斗）与 `mc-test-*` 单元测试 |
 | `docs/` | `DEVELOPMENT.md`（开发指南）、`ENGINE_API.md`（引擎 API 与后端约定）、`RELEASE_0.5.0.md`（发布检查单） |
-| `mycraft-android/` | 旧安卓工程（已过期，随旧引擎一起删除） |
 | `AI_CONTEXT.md` | 给 AI 协作者的上下文快照（进度、调试开关、已知问题） |
 
 ## 构建

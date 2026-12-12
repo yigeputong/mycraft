@@ -38,8 +38,7 @@
 `data.hpp` 只依赖 `core.hpp`；`ecs.hpp` 不依赖引擎内任何头；`scene.hpp` 依赖
 `rhi.hpp`，`rhi.hpp` 不反向依赖 `scene.hpp`——这条单向性是渲染分层的底线。数学用第三方 glm（内核依赖），不再有引擎自带的 `math.hpp`。
 
-**两世代共存**：仓库里还有旧引擎（`Engine.hpp` / `IGame.hpp`，命名空间 `Eng`）。
-新旧同名概念语义不同，同一个 TU 里不能同时用，R7 会整体拆掉旧的。
+**旧引擎**（`Engine.hpp` / `IGame.hpp`，命名空间 `Eng`）已在 0.5.0 删除；仓库里只剩本文描述的新引擎（`mc`）。
 
 ### 1.1 版本号
 

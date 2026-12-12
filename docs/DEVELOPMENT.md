@@ -17,10 +17,6 @@ cmake --preset windows-clang-headless
 cmake --build build\clang-headless --config RelWithDebInfo --target mce-data
 ```
 
-> **旧客户端（R7 遗留）默认不构建**：它需要的 assimp 只服务于旧客户端的 glTF 加载，
-> 打开它会让任何一次配置都去编 assimp 与 libiconv。要对照旧实现时：
-> `cmake -S . -B build\clang -DMYCRAFT_BUILD_LEGACY_CLIENT=ON -DVCPKG_MANIFEST_FEATURES="image;graphics-gl;graphics-vk;game;net"`。
-> 新客户端 `mycraft-next` 不需要这些，它的实体目前是程序化立方体；glTF 加载正在迁入新引擎。
 
 冒烟测试是"新引擎长什么样"的可运行样本，**改引擎之后先跑它**：
 
@@ -223,8 +219,7 @@ mc::shutdown()               ← 最后
 ### 3.3 SDL 的归属
 
 `mc::init()` 内部调用 `SDL_Init`，`mc::shutdown()` 调用 `SDL_Quit`。**全进程只允许一套**。
-旧引擎（`Eng::*`）也在自己的 `Init` 里初始化 SDL，所以两套并存期间必须只有一个在跑——
-R7 迁移时这一点要先定，否则会出现"看起来能跑，退出时偶发崩溃"。
+旧引擎已在 0.5.0 删除，仓库里只有这一套；外部接入时不要自己再初始化 SDL。
 
 ---
 
@@ -371,7 +366,7 @@ mc::Expected<mc::TextureRef> load(const std::string& path) {
 | sccache | 编译缓存（可选） | 缺了自动跳过 |
 
 **不用单独装的**：SDL3、SDL3_image、SDL3_net、volk、vulkan-headers、VMA、glm、
-nlohmann-json、glad、assimp —— 全部由 vcpkg 拉。
+nlohmann-json、glad —— 全部由 vcpkg 拉。
 
 两个环境变量：
 
@@ -411,7 +406,6 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
   | `image` | `sdl3-image[jpeg,png]` |
   | `graphics-gl` | `glad[extensions]` |
   | `graphics-vk` | `vulkan-headers`、`volk`、`vulkan-memory-allocator`、`sdl3[vulkan]` |
-  | `game` | `assimp`、`glm` |
   | `net` | `sdl3-net` |
 
   `headless` 预设用 `VCPKG_MANIFEST_NO_DEFAULT_FEATURES` 只装默认那一组，
@@ -442,7 +436,7 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
 ## 11. 还要做的事
 
 - `mce-net` 只有传输层，协议（握手、版本、断线）留在游戏侧。
-- 旧引擎（`mc-client`/`game-server`）与新客户端 `mycraft-next` 目前并存；新客户端已覆盖地形/光照/存档/挖放/背包/暂停菜单/掉落物/昼夜天空/模型与猪的行走 AI，设置里的假开关也已按"未实现"标灰。待补齐联机、生物行为与更多实体后按 `docs/RELEASE_0.5.0.md` 的清单删旧引擎（见 `AI_CONTEXT.md` 第 6 条）。
+- 旧引擎已在 0.5.0 删除（`mc-client`/`game-server`、`mycraft-android` 一并移除）；现在只剩 `mycraft-next` 一个客户端。
 - 打包用 `scripts/package.ps1`（版本从根 `CMakeLists.txt` 解析，只带 `mycraft-next` + DLL + `assets/`）。
 - 没有 `install()` / `export()`，所以现在还不能被外部项目 `find_package`。
 - 没有应用循环门面（`app.hpp`）——按约定，骨架照第 3 节自己写。
