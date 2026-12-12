@@ -42,11 +42,10 @@
       ]
     },
     "graphics-vk": {
-      "description": "Vulkan 后端：vulkan-headers + volk（loader 由 volk 负责）+ VMA",
+      "description": "Vulkan 后端：vulkan-headers + VMA（loader 用系统的 vulkan-1/libvulkan）",
       "dependencies": [
         "vulkan-headers",
-        "volk",
-        "vulkan-memory-allocator",
+          "vulkan-memory-allocator",
         {
           "name": "sdl3",
           "features": [

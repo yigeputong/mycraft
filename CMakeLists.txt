@@ -88,10 +88,8 @@ if(MC_ENABLE_RHI_GL)
     find_package(glad CONFIG REQUIRED)
 endif()
 if(MC_ENABLE_RHI_VK)
-    find_package(volk                      CONFIG REQUIRED)
-    # 只依赖 vulkan-headers，不依赖 vulkan-loader：加载器由 volk 在运行期自己找
-    # （vulkan-1.dll / libvulkan.so）。所以这里 QUIET，拿不到就完全不链 Vulkan::Vulkan。
-    find_package(Vulkan QUIET)
+    # Vulkan 后端直接链接 loader 符号（vulkan-1 / libvulkan），下面会 REQUIRED。
+    find_package(Vulkan REQUIRED)
     find_package(VulkanMemoryAllocator     CONFIG REQUIRED)
 endif()
 # Vulkan 加载器只用于链接（volk 运行期也会自己 dlopen）。没装 loader 时留空，
@@ -99,8 +97,11 @@ endif()
 if(TARGET Vulkan::Vulkan)
     set(MYCRAFT_VULKAN_LOADER Vulkan::Vulkan)
 else()
+    # Vulkan 后端直接链接 loader 符号，没有 loader 就编不过；提前给出明确报错。
     set(MYCRAFT_VULKAN_LOADER "")
-    message(STATUS "未找到 Vulkan 加载器：只链 volk，运行期由 volk 动态加载 vulkan-1.dll")
+    if(MC_ENABLE_RHI_VK)
+        message(FATAL_ERROR "找不到 Vulkan loader：请安装 Vulkan SDK（VULKAN_SDK）或 vulkan-loader")
+    endif()
 endif()
 # ---- 网络：传输层（SDL3_net）----------------------------------------
 # 拆成独立 feature 之后，headless 构建（关掉 MC_ENABLE_NET）不会拉它。

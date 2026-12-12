@@ -4,7 +4,7 @@
 
 
 # 为什么拆：静态库的链接单位是 .obj，`createDevice` 的 switch 同时引用两个后端工厂，
-# 所以哪怕只想要 OpenGL，Vulkan 的 .obj（连带 volk/VMA）也会被整份拉进来。
+# 所以哪怕只想要 OpenGL，Vulkan 的 .obj（连带 VMA）也会被整份拉进来。
 # 拆成独立 target 之后，"不链 = 不存在"，不需要在代码里写 #if。
 #
 # 默认值：所有可选模块 OFF。新消费者什么都不配，得到的就是最小内核 mc-core。
@@ -156,8 +156,7 @@ if(MC_ENABLE_RHI_VK)
     target_link_libraries(mc-rhi-vk
         PUBLIC mc-rhi-impl
         PRIVATE
-            volk::volk
-            ${MYCRAFT_VULKAN_LOADER}
+                    ${MYCRAFT_VULKAN_LOADER}
             GPUOpen::VulkanMemoryAllocator
             project_options
             project_sanitizer

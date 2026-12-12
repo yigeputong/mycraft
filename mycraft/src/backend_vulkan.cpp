@@ -1492,8 +1492,9 @@ void VkDeviceImpl::createInstance() {
         vkLog().debug("SDL_Vulkan_LoadLibrary failed: {}", SDL_GetError());
         return;
     }
-    if (volkInitialize() != VK_SUCCESS) {
-        vkLog().debug("volkInitialize failed: no Vulkan loader on this machine");
+    std::uint32_t probe_count = 0;
+    if (vkEnumerateInstanceExtensionProperties(nullptr, &probe_count, nullptr) != VK_SUCCESS) {
+        vkLog().debug("Vulkan loader 不可用：找不到 vulkan-1 / libvulkan");
         return;
     }
     VULKAN_HPP_DEFAULT_DISPATCHER.init(vkGetInstanceProcAddr);
@@ -1542,7 +1543,6 @@ void VkDeviceImpl::createInstance() {
         m_instance = *(*created);
         m_instance_owner = std::move(*created);
     }
-    volkLoadInstance(m_instance);
     // Vulkan-Hpp 的 dispatcher 直接复用 volk 取到的入口，避免二次加载 loader。
     // 这样后续迁移到 vk::raii 时，raii 对象可以直接用这套函数指针。
     VULKAN_HPP_DEFAULT_DISPATCHER.init(vkGetInstanceProcAddr);
@@ -1691,7 +1691,6 @@ void VkDeviceImpl::createDevice() {
     }
     m_device_owner = std::move(*device_owner);
     m_device = static_cast<VkDevice>(*(*m_device_owner));
-    volkLoadDevice(m_device);
     VULKAN_HPP_DEFAULT_DISPATCHER.init(m_instance, vkGetInstanceProcAddr, m_device, vkGetDeviceProcAddr);
     vkGetDeviceQueue(m_device, m_queue_family, 0, &m_queue);
 
@@ -3402,9 +3401,6 @@ bool VkDeviceImpl::setVsync(bool vsync) {
 }  // namespace
 
 bool isVulkanAvailable() noexcept {
-    if (volkInitialize() != VK_SUCCESS) {
-        return false;
-    }
     std::uint32_t count = 0;
     if (vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr) != VK_SUCCESS) {
         return false;
