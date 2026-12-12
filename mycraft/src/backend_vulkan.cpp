@@ -2160,14 +2160,17 @@ void VkDeviceImpl::createFallbackResources() {
             VkCommandBuffer cmd = beginSingleTime();
             transitionImage(cmd, m_white_image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                             VK_IMAGE_ASPECT_COLOR_BIT, 1, 1);
-            VkBufferImageCopy region{};
-            region.imageSubresource = {
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .mipLevel = 0,
-                .baseArrayLayer = 0,
-                .layerCount = 1,
+            const vk::BufferImageCopy region{
+                .bufferOffset = 0,
+                .bufferRowLength = 0,
+                .bufferImageHeight = 0,
+                .imageSubresource = vk::ImageSubresourceLayers{vk::ImageAspectFlagBits::eColor, 0, 0, 1},
+                .imageOffset = vk::Offset3D{0, 0, 0},
+                .imageExtent = vk::Extent3D{1, 1, 1},
             };
-            vkCmdCopyBufferToImage(cmd, staging, m_white_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+            const vk::CommandBuffer white_cb{ cmd };
+            white_cb.copyBufferToImage( vk::Buffer(staging), vk::Image(m_white_image),
+                                        vk::ImageLayout::eTransferDstOptimal, region );
             transitionImage(cmd, m_white_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1);
             endSingleTime(cmd);
@@ -2972,17 +2975,19 @@ void VkDeviceImpl::updateTexture(TextureHandle handle, std::uint32_t layer, std:
     transitionImage(cmd, slot->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     VK_IMAGE_ASPECT_COLOR_BIT, slot->layers, slot->mips);
 
-    VkBufferImageCopy region{};
-    region.imageSubresource = {
-        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-        .mipLevel = mip_level,
-        .baseArrayLayer = layer,
-        .layerCount = 1,
+    const vk::BufferImageCopy region{
+        .bufferOffset = 0,
+        .bufferRowLength = 0,
+        .bufferImageHeight = 0,
+        .imageSubresource = vk::ImageSubresourceLayers{vk::ImageAspectFlagBits::eColor, mip_level, layer, 1},
+        .imageOffset = vk::Offset3D{0, 0, 0},
+        // extent 必须显式给足，否则是 0×0×0 的空拷贝——命令合法、什么都不拷，
+        // 结果就是"上传成功但贴图全黑"，排查起来比崩溃还难受。
+        .imageExtent = vk::Extent3D{slot->width, slot->height, 1},
     };
-    // extent 必须显式给足，否则是 0×0×0 的空拷贝——命令合法、什么都不拷，
-    // 结果就是"上传成功但贴图全黑"，排查起来比崩溃还难受。
-    region.imageExtent = {.width = slot->width, .height = slot->height, .depth = 1};
-    vkCmdCopyBufferToImage(cmd, staging, slot->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    const vk::CommandBuffer upload_cb{ cmd };
+    upload_cb.copyBufferToImage( vk::Buffer(staging), vk::Image(slot->image),
+                                 vk::ImageLayout::eTransferDstOptimal, region );
 
     transitionImage(cmd, slot->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                     VK_IMAGE_ASPECT_COLOR_BIT, slot->layers, slot->mips);
@@ -3033,20 +3038,19 @@ void VkDeviceImpl::updateTextureRegion(TextureHandle handle, std::uint32_t layer
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, slot->layers,
                     slot->mips);
 
-    VkBufferImageCopy region{};
-    // bufferRowLength 的单位是纹素。传 0 表示"行宽 = 拷贝宽度"，
-    // 而 ImGui 给的是整张图集的跨度，所以必须显式填，否则图像会斜着错开。
-    region.bufferRowLength = row_pitch / 4U;
-    region.imageSubresource = {
-        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-        .mipLevel = 0,
-        .baseArrayLayer = layer,
-        .layerCount = 1,
+    const vk::BufferImageCopy region{
+        .bufferOffset = 0,
+        // bufferRowLength 的单位是纹素。传 0 表示"行宽 = 拷贝宽度"，
+        // 而 ImGui 给的是整张图集的跨度，所以必须显式填，否则图像会斜着错开。
+        .bufferRowLength = row_pitch / 4U,
+        .bufferImageHeight = 0,
+        .imageSubresource = vk::ImageSubresourceLayers{vk::ImageAspectFlagBits::eColor, 0, layer, 1},
+        .imageOffset = vk::Offset3D{static_cast<std::int32_t>(x), static_cast<std::int32_t>(y), 0},
+        .imageExtent = vk::Extent3D{width, height, 1},
     };
-    region.imageOffset = {.x = static_cast<std::int32_t>(x), .y = static_cast<std::int32_t>(y), .z = 0};
-    region.imageExtent = {.width = width, .height = height, .depth = 1};
-    vkCmdCopyBufferToImage(cmd, staging, slot->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
-                           &region);
+    const vk::CommandBuffer upload_cb{ cmd };
+    upload_cb.copyBufferToImage( vk::Buffer(staging), vk::Image(slot->image),
+                                 vk::ImageLayout::eTransferDstOptimal, region );
 
     transitionImage(cmd, slot->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -3099,25 +3103,18 @@ void VkDeviceImpl::generateMipmaps(TextureHandle handle) {
     auto width = static_cast<std::int32_t>(slot->width);
     auto height = static_cast<std::int32_t>(slot->height);
     for (std::uint32_t level = 1; level < slot->mips; ++level) {
-        VkImageBlit blit{};
-        blit.srcSubresource = {
-            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-            .mipLevel = level - 1,
-            .baseArrayLayer = 0,
-            .layerCount = slot->layers,
-        };
-        blit.srcOffsets[1] = {.x = width, .y = height, .z = 1};
+        vk::ImageBlit blit{};
+        blit.srcSubresource =
+            vk::ImageSubresourceLayers{vk::ImageAspectFlagBits::eColor, level - 1, 0, slot->layers};
+        blit.srcOffsets[1] = vk::Offset3D{width, height, 1};
         const std::int32_t next_width = width > 1 ? width / 2 : 1;
         const std::int32_t next_height = height > 1 ? height / 2 : 1;
-        blit.dstSubresource = {
-            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-            .mipLevel = level,
-            .baseArrayLayer = 0,
-            .layerCount = slot->layers,
-        };
-        blit.dstOffsets[1] = {.x = next_width, .y = next_height, .z = 1};
-        vkCmdBlitImage(cmd, slot->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, slot->image,
-                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+        blit.dstSubresource = vk::ImageSubresourceLayers{vk::ImageAspectFlagBits::eColor, level, 0, slot->layers};
+        blit.dstOffsets[1] = vk::Offset3D{next_width, next_height, 1};
+        const vk::CommandBuffer blit_cb{ cmd };
+        blit_cb.blitImage( vk::Image(slot->image), vk::ImageLayout::eTransferSrcOptimal,
+                           vk::Image(slot->image), vk::ImageLayout::eTransferDstOptimal, blit,
+                           vk::Filter::eLinear );
 
         width = next_width;
         height = next_height;
@@ -3251,19 +3248,16 @@ bool VkDeviceImpl::captureFrame(std::vector<std::byte>& out, std::uint32_t& widt
     vkCmdPipelineBarrier(copy_commands, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                          VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &to_transfer);
 
-    VkBufferImageCopy region{};
-    region.bufferOffset = 0;
-    region.bufferRowLength = 0;
-    region.bufferImageHeight = 0;
-    region.imageSubresource = {
-        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-        .mipLevel = 0,
-        .baseArrayLayer = 0,
-        .layerCount = 1,
+    const vk::BufferImageCopy region{
+        .bufferOffset = 0,
+        .bufferRowLength = 0,
+        .bufferImageHeight = 0,
+        .imageSubresource = vk::ImageSubresourceLayers{vk::ImageAspectFlagBits::eColor, 0, 0, 1},
+        .imageOffset = vk::Offset3D{0, 0, 0},
+        .imageExtent = vk::Extent3D{m_extent.width, m_extent.height, 1},
     };
-    region.imageOffset = {.x = 0, .y = 0, .z = 0};
-    region.imageExtent = {.width = m_extent.width, .height = m_extent.height, .depth = 1};
-    vkCmdCopyImageToBuffer(copy_commands, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging, 1, &region);
+    const vk::CommandBuffer copy_cb{ copy_commands };
+    copy_cb.copyImageToBuffer( vk::Image(image), vk::ImageLayout::eTransferSrcOptimal, vk::Buffer(staging), region );
 
     // 拷贝完把图像交还呈现引擎；不加这一步，present 会拿到 TRANSFER_SRC 的布局。
     VkImageMemoryBarrier to_present = to_transfer;
