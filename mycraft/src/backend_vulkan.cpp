@@ -327,6 +327,7 @@ struct TextureSlot {
     VkImage image = VK_NULL_HANDLE;
     VmaAllocation allocation = nullptr;
     VkImageView view = VK_NULL_HANDLE;
+    std::optional<vk::raii::Sampler> sampler_owner;
     VkSampler sampler = VK_NULL_HANDLE;
     TextureFormat format = TextureFormat::RGBA8_UNorm;
     // 上传要用它算 copy region 的 extent；少了这两个字段，
@@ -341,6 +342,7 @@ struct TextureSlot {
 
 struct ShaderSlot {
     std::uint32_t generation = 0;
+    std::optional<vk::raii::ShaderModule> module_owner;
     VkShaderModule module = VK_NULL_HANDLE;
     // 计算管线要按着色器声明的入口名建 stage；图形管线历史上写死 "main"，
     // 入口名存下来两条路径都能用同一份信息，不必再让调用方重复传一次。
@@ -351,6 +353,7 @@ struct ShaderSlot {
 struct PipelineSlot {
     std::uint32_t generation = 0;
     VkPipeline pipeline = VK_NULL_HANDLE;
+    std::optional<vk::raii::PipelineLayout> layout_owner;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VertexLayout vertex_layout;
     std::uint32_t push_constant_size = 0;
@@ -364,6 +367,7 @@ struct PipelineSlot {
 struct ComputePipelineSlot {
     std::uint32_t generation = 0;
     VkPipeline pipeline = VK_NULL_HANDLE;
+    std::optional<vk::raii::PipelineLayout> layout_owner;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     std::uint32_t push_constant_size = 0;
 };
@@ -713,6 +717,7 @@ private:
     VkImage m_white_image = VK_NULL_HANDLE;
     VmaAllocation m_white_allocation = nullptr;
     VkImageView m_white_view = VK_NULL_HANDLE;
+    std::optional<vk::raii::Sampler> m_white_sampler_owner;
     VkSampler m_white_sampler = VK_NULL_HANDLE;
 
     bool m_frame_open = false;
@@ -1436,9 +1441,8 @@ VkDeviceImpl::~VkDeviceImpl() {
         vkDeviceWaitIdle(m_device);
     }
 
-    if (m_white_sampler != VK_NULL_HANDLE) {
-        vkDestroySampler(m_device, m_white_sampler, nullptr);
-    }
+    m_white_sampler_owner.reset();
+    m_white_sampler = VK_NULL_HANDLE;
     if (m_white_view != VK_NULL_HANDLE) {
         vkDestroyImageView(m_device, m_white_view, nullptr);
     }
@@ -2100,15 +2104,20 @@ void VkDeviceImpl::createFallbackResources() {
     };
     check(vkCreateImageView(m_device, &view, nullptr, &m_white_view), "vkCreateImageView(white)");
 
-    VkSamplerCreateInfo sampler{};
-    sampler.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    sampler.magFilter = VK_FILTER_LINEAR;
-    sampler.minFilter = VK_FILTER_LINEAR;
-    sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-    sampler.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    sampler.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    check(vkCreateSampler(m_device, &sampler, nullptr, &m_white_sampler), "vkCreateSampler");
+    vk::SamplerCreateInfo white_sampler_info{};
+    white_sampler_info.magFilter = vk::Filter::eLinear;
+    white_sampler_info.minFilter = vk::Filter::eLinear;
+    white_sampler_info.mipmapMode = vk::SamplerMipmapMode::eLinear;
+    white_sampler_info.addressModeU = vk::SamplerAddressMode::eRepeat;
+    white_sampler_info.addressModeV = vk::SamplerAddressMode::eRepeat;
+    white_sampler_info.addressModeW = vk::SamplerAddressMode::eRepeat;
+    auto white_sampler_owner = m_device_owner->createSampler( white_sampler_info );
+    if ( !white_sampler_owner ) {
+        vkLog().error( "vkCreateSampler(white) 失败" );
+        return;
+    }
+    m_white_sampler_owner = std::move( *white_sampler_owner );
+    m_white_sampler = static_cast<VkSampler>( **m_white_sampler_owner );
 
     // 把白色贴图写成 1x1 白像素（这里不能走 updateTexture：它是给已注册句柄用的）。
     {
@@ -2387,16 +2396,24 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
     };
     vkCreateImageView(m_device, &view, nullptr, &slot.view);
 
-    VkSamplerCreateInfo sampler{};
-    sampler.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    sampler.magFilter = toVkFilter(desc.sampler.mag_filter);
-    sampler.minFilter = toVkFilter(desc.sampler.min_filter);
-    sampler.mipmapMode = toVkMipmapMode(desc.sampler.mipmap_filter);
-    sampler.addressModeU = toVkWrap(desc.sampler.wrap_u);
-    sampler.addressModeV = toVkWrap(desc.sampler.wrap_v);
-    sampler.addressModeW = toVkWrap(desc.sampler.wrap_u);
-    sampler.maxLod = static_cast<float>(slot.mips);
-    vkCreateSampler(m_device, &sampler, nullptr, &slot.sampler);
+    vk::SamplerCreateInfo sampler_info{};
+    sampler_info.magFilter = static_cast<vk::Filter>( toVkFilter( desc.sampler.mag_filter ) );
+    sampler_info.minFilter = static_cast<vk::Filter>( toVkFilter( desc.sampler.min_filter ) );
+    sampler_info.mipmapMode = static_cast<vk::SamplerMipmapMode>( toVkMipmapMode( desc.sampler.mipmap_filter ) );
+    sampler_info.addressModeU = static_cast<vk::SamplerAddressMode>( toVkWrap( desc.sampler.wrap_u ) );
+    sampler_info.addressModeV = static_cast<vk::SamplerAddressMode>( toVkWrap( desc.sampler.wrap_v ) );
+    sampler_info.addressModeW = static_cast<vk::SamplerAddressMode>( toVkWrap( desc.sampler.wrap_u ) );
+    sampler_info.maxLod = static_cast<float>( slot.mips );
+    auto sampler_owner = m_device_owner->createSampler( sampler_info );
+    if ( !sampler_owner ) {
+        vkLog().error( "vkCreateSampler 失败（{}）", desc.debug_name );
+        if ( slot.view != VK_NULL_HANDLE ) {
+            vkDestroyImageView( m_device, slot.view, nullptr );
+        }
+        return {};
+    }
+    slot.sampler_owner = std::move( *sampler_owner );
+    slot.sampler = static_cast<VkSampler>( **slot.sampler_owner );
 
     if (slot.sampled) {
         VkCommandBuffer cmd = beginSingleTime();
@@ -2419,20 +2436,22 @@ ShaderRef VkDeviceImpl::createShader(const ShaderDesc& desc) {
         return {};
     }
 
-    VkShaderModuleCreateInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    vk::ShaderModuleCreateInfo info{};
     info.codeSize = desc.bytecode.size();
-    info.pCode = reinterpret_cast<const std::uint32_t*>(desc.bytecode.data());
+    info.pCode = reinterpret_cast<const std::uint32_t*>( desc.bytecode.data() );
 
     ShaderSlot slot{};
     // 入口名必须在建 module 时就记下来：图形/计算管线创建时 pName 只能用它，
     // 写死 "main" 会让带自定义入口的着色器在驱动侧直接失败。
-    slot.entry_point = desc.entry_point.empty() ? std::string("main") : desc.entry_point;
+    slot.entry_point = desc.entry_point.empty() ? std::string( "main" ) : desc.entry_point;
     slot.stage = desc.stage;
-    if (vkCreateShaderModule(m_device, &info, nullptr, &slot.module) != VK_SUCCESS) {
-        vkLog().debug("vkCreateShaderModule failed ({})", desc.debug_name);
+    auto module_owner = m_device_owner->createShaderModule( info );
+    if ( !module_owner ) {
+        vkLog().debug( "vkCreateShaderModule failed ({})", desc.debug_name );
         return {};
     }
+    slot.module_owner = std::move( *module_owner );
+    slot.module = static_cast<VkShaderModule>( **slot.module_owner );
 
     const std::uint32_t index = m_shaders.alloc(std::move(slot));
     ShaderHandle const result{.index = index, .generation = m_shaders.generationOf(index)};
@@ -2574,30 +2593,37 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
     dynamic.dynamicStateCount = 3;
     dynamic.pDynamicStates = dynamic_states;
 
-    VkPipelineLayoutCreateInfo layout_info{};
-    layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     // 图形管线也声明 set2：rhi.hpp 约定图形阶段可以读 SSBO，layout 里少一张 set
     // 会让这类着色器在管线创建时被判为不兼容。
-    layout_info.setLayoutCount = 3;
-    layout_info.pSetLayouts = m_set_layouts;
+    const std::array<vk::DescriptorSetLayout, 3> set_layouts{
+        vk::DescriptorSetLayout( m_set_layouts[0] ),
+        vk::DescriptorSetLayout( m_set_layouts[1] ),
+        vk::DescriptorSetLayout( m_set_layouts[2] ),
+    };
+    vk::PipelineLayoutCreateInfo layout_info{};
+    layout_info.setSetLayouts( set_layouts );
 
-    VkPushConstantRange push_range{};
-    if (desc.push_constant_size > 0) {
-        push_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+    vk::PushConstantRange push_range{};
+    if ( desc.push_constant_size > 0 ) {
+        push_range.stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment |
+                                vk::ShaderStageFlagBits::eCompute;
         push_range.offset = 0;
         push_range.size = desc.push_constant_size;
-        layout_info.pushConstantRangeCount = 1;
-        layout_info.pPushConstantRanges = &push_range;
+        layout_info.setPushConstantRanges( push_range );
     }
 
     PipelineSlot slot{};
     slot.vertex_layout = desc.vertex_layout;
     slot.push_constant_size = desc.push_constant_size;
-    slot.front_face = toVkFrontFace(desc.state.rasterizer.front_face);
+    slot.front_face = toVkFrontFace( desc.state.rasterizer.front_face );
 
-    if (!check(vkCreatePipelineLayout(m_device, &layout_info, nullptr, &slot.layout), "vkCreatePipelineLayout")) {
+    auto layout_owner = m_device_owner->createPipelineLayout( layout_info );
+    if ( !layout_owner ) {
+        vkLog().debug( "vkCreatePipelineLayout 失败（{}）", desc.debug_name );
         return {};
     }
+    slot.layout_owner = std::move( *layout_owner );
+    slot.layout = static_cast<VkPipelineLayout>( **slot.layout_owner );
 
     VkPipelineRenderingCreateInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
@@ -2622,7 +2648,6 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
 
     if (!check(vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &info, nullptr, &slot.pipeline),
                "vkCreateGraphicsPipelines")) {
-        vkDestroyPipelineLayout(m_device, slot.layout, nullptr);
         return {};
     }
 
@@ -2645,26 +2670,31 @@ ComputePipelineRef VkDeviceImpl::createComputePipeline(const ComputePipelineDesc
 
     // 计算管线单独建 layout：图形 layout 是每个图形管线各自持有的，不存在可复用的设备级 layout。
     // set 布局用同一组 m_set_layouts，所以 set0/set1/set2 的绑定在两条路径上完全兼容。
-    VkPipelineLayoutCreateInfo layout_info{};
-    layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    layout_info.setLayoutCount = 3;
-    layout_info.pSetLayouts = m_set_layouts;
+    const std::array<vk::DescriptorSetLayout, 3> set_layouts{
+        vk::DescriptorSetLayout( m_set_layouts[0] ),
+        vk::DescriptorSetLayout( m_set_layouts[1] ),
+        vk::DescriptorSetLayout( m_set_layouts[2] ),
+    };
+    vk::PipelineLayoutCreateInfo layout_info{};
+    layout_info.setSetLayouts( set_layouts );
 
-    VkPushConstantRange push_range{};
-    if (desc.push_constant_size > 0) {
-        push_range.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    vk::PushConstantRange push_range{};
+    if ( desc.push_constant_size > 0 ) {
+        push_range.stageFlags = vk::ShaderStageFlagBits::eCompute;
         push_range.offset = 0;
         push_range.size = desc.push_constant_size;
-        layout_info.pushConstantRangeCount = 1;
-        layout_info.pPushConstantRanges = &push_range;
+        layout_info.setPushConstantRanges( push_range );
     }
 
     ComputePipelineSlot slot{};
     slot.push_constant_size = desc.push_constant_size;
-    if (!check(vkCreatePipelineLayout(m_device, &layout_info, nullptr, &slot.layout),
-               "vkCreatePipelineLayout(compute)")) {
+    auto layout_owner = m_device_owner->createPipelineLayout( layout_info );
+    if ( !layout_owner ) {
+        vkLog().debug( "vkCreatePipelineLayout(compute) 失败（{}）", desc.debug_name );
         return {};
     }
+    slot.layout_owner = std::move( *layout_owner );
+    slot.layout = static_cast<VkPipelineLayout>( **slot.layout_owner );
 
     VkComputePipelineCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
@@ -2680,7 +2710,6 @@ ComputePipelineRef VkDeviceImpl::createComputePipeline(const ComputePipelineDesc
     if (result != VK_SUCCESS) {
         // check() 只打 debug；这里必须 error，否则上层拿到空句柄后静默没有计算效果。
         vkLog().error("vkCreateComputePipelines 失败（{}, VkResult={}）", desc.debug_name, static_cast<int>(result));
-        vkDestroyPipelineLayout(m_device, slot.layout, nullptr);
         return {};
     }
 
@@ -2729,9 +2758,7 @@ void VkDeviceImpl::destroyTexture(TextureHandle handle) {
     if (slot == nullptr) {
         return;
     }
-    if (slot->sampler != VK_NULL_HANDLE) {
-        vkDestroySampler(m_device, slot->sampler, nullptr);
-    }
+
     if (slot->view != VK_NULL_HANDLE) {
         vkDestroyImageView(m_device, slot->view, nullptr);
     }
@@ -2743,9 +2770,7 @@ void VkDeviceImpl::destroyTexture(TextureHandle handle) {
 
 void VkDeviceImpl::destroyShader(ShaderHandle handle) {
     if (ShaderSlot const* slot = m_shaders.get(handle.index, handle.generation)) {
-        if (slot->module != VK_NULL_HANDLE) {
-            vkDestroyShaderModule(m_device, slot->module, nullptr);
-        }
+
         m_shaders.reclaim(handle.index);
     }
 }
@@ -2755,9 +2780,7 @@ void VkDeviceImpl::destroyPipeline(PipelineHandle handle) {
         if (slot->pipeline != VK_NULL_HANDLE) {
             vkDestroyPipeline(m_device, slot->pipeline, nullptr);
         }
-        if (slot->layout != VK_NULL_HANDLE) {
-            vkDestroyPipelineLayout(m_device, slot->layout, nullptr);
-        }
+
         m_pipelines.reclaim(handle.index);
     }
 }
@@ -2767,9 +2790,7 @@ void VkDeviceImpl::destroyComputePipeline(ComputePipelineHandle handle) {
         if (slot->pipeline != VK_NULL_HANDLE) {
             vkDestroyPipeline(m_device, slot->pipeline, nullptr);
         }
-        if (slot->layout != VK_NULL_HANDLE) {
-            vkDestroyPipelineLayout(m_device, slot->layout, nullptr);
-        }
+
         m_compute_pipelines.reclaim(handle.index);
     }
 }
