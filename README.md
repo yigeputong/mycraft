@@ -54,3 +54,14 @@ cd build\clang\RelWithDebInfo
 已完成：双后端渲染、地形生成与区块流式、增量光照、水面动画、方块改动持久化（`saves/<id>/blocks.bin`）、玩家存档（`player.json`）、背包/暂停菜单/HUD、掉落物与拾取（`Q` 丢出）、手持方块、Vulkan 截图、隐藏窗口 headless、单元测试与冒烟测试。
 
 未完成：联机（0.5.0 单机版，连接弹窗已标灰）、生物/粒子、LOD、昼夜天空、物品图标与合成、区块级持久化；音频旧客户端也没有。详见 `docs/RELEASE_0.5.0.md`。
+
+## 专用服务端（`mycraft-server`）
+
+`mycraft-server` 是不开窗口的独立主机：自己加载世界、跑玩家/方块/掉落物/猪的权威逻辑，客户端用 `--connect` 连入。
+
+```powershell
+build\clang\RelWithDebInfo\mycraft-server.exe --world <世界目录名> --port 47811 --name Server
+build\clang\RelWithDebInfo\mycraft-next.exe --play --connect 127.0.0.1
+```
+
+`--host` 仍保留（客户端兼任主机，适合快速联机）；两者的协议与权威逻辑是同一套 `NetSession`。

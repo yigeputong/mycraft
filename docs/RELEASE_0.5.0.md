@@ -100,3 +100,10 @@ cd build\clang\RelWithDebInfo
 - `--net` 在本机因 `WSAEACCES` 被系统拒绝绑定，只能看到 `SKIPPED`。
 - 世界仍是"seed 重生成 + 方块覆盖层"，没有区块持久化；改过地形的大存档会一直带着覆盖层。
 - 设置页的搜索框不过滤、语言 tab 文案沿用旧结构（审计记录，未改）。
+
+## 专用服务端验证
+
+```powershell
+build\clang\RelWithDebInfo\mycraft-server.exe --world world_server_test --port 47811 --name Server
+build\clang\RelWithDebInfo\mycraft-next.exe --play --headless --connect 127.0.0.1 --name Guest --frames 80
+```

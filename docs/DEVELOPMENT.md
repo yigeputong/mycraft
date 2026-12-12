@@ -440,3 +440,6 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
 - 打包用 `scripts/package.ps1`（版本从根 `CMakeLists.txt` 解析，只带 `mycraft-next` + DLL + `assets/`）。
 - 没有 `install()` / `export()`，所以现在还不能被外部项目 `find_package`。
 - 没有应用循环门面（`app.hpp`）——按约定，骨架照第 3 节自己写。
+
+`mycraft-server` 是仅桌面端的专用服务端目标：`mc::Feature::Network`（不启 Video），入口在
+`mycraft-game/src/serverMain.cpp`，构建后会把 `assets/` 复制到 exe 旁。

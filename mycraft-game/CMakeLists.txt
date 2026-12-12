@@ -14,7 +14,7 @@
     # 这条约束因此是可编译验证的。
     if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
         add_executable(mycraft-next
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/app.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/clientMain.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/GameRun.cpp
@@ -180,3 +180,32 @@ if(NOT ANDROID AND MYCRAFT_BUILD_TESTS AND MYCRAFT_BUILD_UNIT_TESTS)
     )
     add_test(NAME lod COMMAND mc-test-lod)
 endif()
+
+# 专用服务端：桌面端才构建（服务端不建窗口、不渲染，但依赖 SDL 的网络层）。
+if(NOT ANDROID)
+add_executable(mycraft-server
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/serverMain.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/WorldStore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/net/NetSession.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/world/TerrainWorld.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/entity/EntityWorld.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/entity/PigWorld.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/server/WorldGenerator.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/server/DensityFunctionJson.cpp
+)
+target_include_directories(mycraft-server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(mycraft-server
+    PRIVATE
+        mc
+        nlohmann_json::nlohmann_json
+        project_options
+        project_sanitizer
+)
+endif()
+add_custom_command(TARGET mycraft-server POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets
+        $<TARGET_FILE_DIR:mycraft-server>/assets
+    COMMENT "Copying game assets next to mycraft-server"
+)
