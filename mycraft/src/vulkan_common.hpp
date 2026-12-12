@@ -33,3 +33,16 @@
 #error "找不到 volk.h：请安装 Vulkan SDK 或 libvolk-dev"
 #endif
 #include <vk_mem_alloc.h>
+
+// Vulkan-Hpp（RAII）与 volk 共存：volk 负责 C 入口，Hpp 只用它的动态 dispatcher。
+// 异常关闭（项目规范），失败走 VULKAN_HPP_ASSERT_ON_RESULT + 显式结果检查。
+#ifndef VULKAN_HPP_NO_EXCEPTIONS
+#define VULKAN_HPP_NO_EXCEPTIONS 1
+#endif
+#ifndef VULKAN_HPP_DISPATCH_LOADER_DYNAMIC
+#define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC 1
+#endif
+#include <cassert>
+#define VULKAN_HPP_ASSERT_ON_RESULT(condition) assert(condition)
+#include <vulkan/vulkan.hpp>
+#include <vulkan/vulkan_raii.hpp>
