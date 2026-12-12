@@ -78,6 +78,8 @@
 
 #pragma once
 
+#include <MyCraft/config.hpp>
+
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -88,9 +90,7 @@
 #include <utility>
 #include <vector>
 
-#if !defined(MC_ENABLE_RHI)
-#error "MyCraft: RHI 未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_RHI_GL ON) 和/或 set(MC_ENABLE_RHI_VK ON)，并链接 mc。"
-#endif
+static_assert(mc::kEnableRhi, "MyCraft: RHI 未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_RHI_GL ON) 和/或 set(MC_ENABLE_RHI_VK ON)，并链接 mc。");
 
 // glm 的深度范围必须是 [0,1]；这个宏由 mc-core 作为 PUBLIC 定义下发。
 // 在 include glm 之前检查，否则查的是"已经被影响过一遍"的宏状态。

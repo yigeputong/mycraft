@@ -16,6 +16,8 @@
 
 #include "MyCraft/core.hpp"
 
+#include "platform_internal.hpp"
+
 namespace mc {
 namespace {
 
@@ -33,11 +35,7 @@ std::vector<std::shared_ptr<LogSink>> g_sinks;
     const std::time_t seconds = clock::to_time_t(now);
 
     std::tm local{};
-#ifdef _WIN32
-    localtime_s(&local, &seconds);
-#else
-    localtime_r(&seconds, &local);
-#endif
+    detail::localtimeSafe(&local, seconds);
 
     // std::format 而不是 snprintf：没有可变参数、没有固定缓冲区的截断风险。
     return std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",

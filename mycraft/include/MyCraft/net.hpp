@@ -45,9 +45,9 @@
 
 #pragma once
 
-#if !defined(MC_ENABLE_NET)
-#error "MyCraft: net 模块未启用（CMake 里打开 MC_ENABLE_NET）"
-#endif
+#include <MyCraft/config.hpp>
+
+static_assert(mc::kEnableNet, "MyCraft: net 模块未启用（CMake 里打开 MC_ENABLE_NET）");
 
 #include <MyCraft/core.hpp>
 

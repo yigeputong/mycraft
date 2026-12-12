@@ -148,7 +148,7 @@ bool pathIsAbsolute(std::string_view path) {
     if (path.empty()) {
         return false;
     }
-#ifdef _WIN32
+if constexpr (kPlatformWindows) {
     // "C:\..." 或 "C:/..."
     if (path.size() >= 3 && (std::isalpha(static_cast<unsigned char>(path[0])) != 0) && path[1] == ':' &&
         (path[2] == '\\' || path[2] == '/')) {
@@ -159,7 +159,7 @@ bool pathIsAbsolute(std::string_view path) {
         (path[1] == '\\' || path[1] == '/')) {
         return true;
     }
-#endif
+}
     return path[0] == '/';
 }
 

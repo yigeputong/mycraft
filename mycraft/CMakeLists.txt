@@ -48,6 +48,13 @@ add_library(mc-core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/platform.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/clock.cpp
 )
+
+# 平台实现层：只有这些 TU 包含 <windows.h>，业务侧只认 config.hpp。
+if(WIN32)
+    target_sources(mc-core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/platform_win.cpp)
+else()
+    target_sources(mc-core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/platform_other.cpp)
+endif()
 target_include_directories(mc-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mc-core
     PUBLIC SDL3::SDL3

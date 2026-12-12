@@ -31,11 +31,11 @@
 
 #pragma once
 
+#include <MyCraft/config.hpp>
+
 #include <string>
 
-#if !defined(MC_ENABLE_IMGUI)
-#error "MyCraft: ImGui 模块未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_IMGUI ON)，并链接 mc。"
-#endif
+static_assert(mc::kEnableImGui, "MyCraft: ImGui 模块未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_IMGUI ON)，并链接 mc。");
 
 #include "MyCraft/window.hpp"
 

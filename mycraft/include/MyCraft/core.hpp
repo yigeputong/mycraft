@@ -30,6 +30,8 @@
 #include <string_view>
 #include <utility>
 
+#include <MyCraft/config.hpp>
+
 #if !defined(MYCRAFT_ENGINE_VERSION)
 #error "MyCraft: MYCRAFT_ENGINE_VERSION 未定义。版本号由 CMake 提供（mycraft/CMakeLists.txt），不要在代码里硬编码。"
 #endif
@@ -162,12 +164,6 @@ struct SDL_IOStream;
 namespace mc {
 
 /** 引擎内部诊断日志是否参与编译。CMake 只在 Debug / RelWithDebInfo 下定义。 */
-#if defined(MC_DETAIL_LOGS)
-inline constexpr bool kDetailLogs = true;
-#else
-inline constexpr bool kDetailLogs = false;
-#endif
-
 /** 日志级别，由重到轻。 */
 enum class LogLevel : std::uint8_t {
     Debug = 0,

@@ -50,7 +50,7 @@ TEST_CASE("pathExtension：只认文件名里的最后一个点") {
 }
 
 TEST_CASE("pathIsAbsolute：Windows 驱动器 / UNC / 根路径") {
-#if defined(_WIN32)
+if constexpr (mc::kPlatformWindows) {
     // 注意：这些用例只在 Windows 上成立，测试文件里允许用平台宏。
     CHECK(mc::pathIsAbsolute("C:/x"));
     CHECK(mc::pathIsAbsolute("C:\\x"));
@@ -60,7 +60,7 @@ TEST_CASE("pathIsAbsolute：Windows 驱动器 / UNC / 根路径") {
     CHECK_FALSE(mc::pathIsAbsolute("C:x"));
     CHECK_FALSE(mc::pathIsAbsolute("x/y"));
     CHECK_FALSE(mc::pathIsAbsolute(""));
-#endif
+}
     CHECK(mc::pathIsAbsolute("/x"));
 }
 

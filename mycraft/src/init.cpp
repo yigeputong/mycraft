@@ -3,10 +3,9 @@
 
 #include "MyCraft/core.hpp"
 #include "MyCraft/platform.hpp"
+
+#include "platform_internal.hpp"
 #include "SDL3/SDL_error.h"
-#if defined(_WIN32)
-#include <windows.h>
-#endif
 
 #include "SDL3/SDL_init.h"
 #define SDL_MAIN_HANDLED
@@ -53,12 +52,10 @@ Status init(const Config& config) {
     SDL_SetAppMetadata(g_config.app_name.c_str(), g_config.version.c_str(),
                        g_config.org_name.c_str());
 
-    // Windows：进程若以"DPI 不感知"启动，系统会把整个窗口内容按 150%/200% 拉伸，
+    // 进程若以"DPI 不感知"启动，系统会把整个窗口内容按 150%/200% 拉伸，
     // 而帧缓冲仍是 1280x720——画面和字体都会发虚，UI 也拿不到真实像素密度。
-    // 必须在创建任何窗口之前声明 per-monitor v2。
-#if defined(_WIN32)
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-#endif
+    // 必须在创建任何窗口之前声明；Windows 实现在 platform_win.cpp。
+    detail::enableDpiAwarenessPlatform();
 
     const SDL_InitFlags flags = toSdlFlags(g_config.features);
     // main.hpp 不再包装入口：窗口子系统由普通 main 直接启动，所以要先告诉 SDL

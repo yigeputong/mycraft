@@ -1,5 +1,7 @@
 #include "MyCraft/platform.hpp"
 
+#include "MyCraft/config.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -8,38 +10,30 @@
 
 #include "SDL3/SDL_filesystem.h"
 
-#if defined(SDL_PLATFORM_WINDOWS)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#endif
+#include "platform_internal.hpp"
 
 namespace mc {
 
 void useUtf8Console() noexcept {
-#if defined(SDL_PLATFORM_WINDOWS)
-    // 控制台默认代码页跟随系统区域（简中常为 936），日志是 UTF-8 字节流；
-    // 不切成 65001，中文会显示成乱码。失败也不影响非控制台输出。
-    (void)SetConsoleCP(CP_UTF8);
-    (void)SetConsoleOutputCP(CP_UTF8);
-#endif
+    // 平台实现放在 platform_win.cpp / platform_other.cpp：业务侧不再出现
+    // `#ifdef _WIN32`，非 Windows 平台是空实现。
+    detail::enableUtf8ConsolePlatform();
 }
 
 Platform currentPlatform() noexcept {
-#ifdef SDL_PLATFORM_ANDROID
-    return Platform::Android;
-#elif defined(SDL_PLATFORM_IOS)
-    return Platform::IOS;
-#elif defined(SDL_PLATFORM_WINDOWS)
-    return Platform::Windows;
-#elif defined(SDL_PLATFORM_MACOS)
-    return Platform::MacOS;
-#elif defined(SDL_PLATFORM_LINUX)
-    return Platform::Linux;
-#else
-    return Platform::Unknown;
-#endif
+    if constexpr (kPlatformAndroid) {
+        return Platform::Android;
+    } else if constexpr (kPlatformIOS) {
+        return Platform::IOS;
+    } else if constexpr (kPlatformWindows) {
+        return Platform::Windows;
+    } else if constexpr (kPlatformMacOS) {
+        return Platform::MacOS;
+    } else if constexpr (kPlatformLinux) {
+        return Platform::Linux;
+    } else {
+        return Platform::Unknown;
+    }
 }
 
 const char* platformName(Platform platform) noexcept {
@@ -55,10 +49,10 @@ const char* platformName(Platform platform) noexcept {
 }
 
 std::string executableDirectory() {
-#ifdef SDL_PLATFORM_ANDROID
-    // APK 内的资源没有可读目录，交回空串让调用方走 SDL_IOStream 的 assets 分支。
-    return {};
-#else
+    if constexpr (kPlatformAndroid) {
+        // APK 内的资源没有可读目录，交回空串让调用方走 SDL_IOStream 的 assets 分支。
+        return {};
+    }
     // SDL3 的 SDL_GetBasePath 返回的指针归 SDL 所有，调用方不负责释放。
     const char* base = SDL_GetBasePath();
     if (base == nullptr) {
@@ -72,7 +66,6 @@ std::string executableDirectory() {
         directory.pop_back();
     }
     return directory;
-#endif
 }
 
 void sleepMilliseconds(std::uint32_t milliseconds) noexcept {

@@ -31,6 +31,8 @@
 
 #pragma once
 
+#include <MyCraft/config.hpp>
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -139,9 +141,7 @@ using EventHandler = std::function<bool(const Event&)>;
 
 }  // namespace mc
 
-#if !defined(MC_ENABLE_WINDOW)
-#error "MyCraft: 窗口模块未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_WINDOW ON)，并链接 mc。"
-#endif
+static_assert(mc::kEnableWindow, "MyCraft: 窗口模块未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_WINDOW ON)，并链接 mc。");
 
 struct SDL_Window;
 union SDL_Event;
