@@ -1336,6 +1336,8 @@ int App::run() const {
                 game::world::worldToChunk(static_cast<int>(std::floor(player.position.z)), game::CHUNK_SIZE_Z);
             terrain_world.ensureAround(chunk_x, chunk_z, radii.stream);
             terrain.sync(*device, terrain_world);
+            // 初始半径同步补齐；跑图改为后台生成，主线程只负责并入与建网格。
+            terrain_world.setAsyncGeneration(true);
 
             state.world_seed = world_seed;
             state.selected_world_id = current_world_id;
@@ -1376,6 +1378,7 @@ int App::run() const {
                 const int chunk_z = game::world::worldToChunk(spawn_z, game::CHUNK_SIZE_Z);
                 terrain_world.ensureAround(chunk_x, chunk_z, initial_radii.stream);
                 terrain.sync(*device, terrain_world);
+                terrain_world.setAsyncGeneration(true);
                 state.world_seed = world_seed;
                 // 临时世界同样发一套创造模式快捷栏（不落盘，只影响本次运行）。
                 for (std::size_t i = 0; i < palette.size(); ++i) {
@@ -1947,6 +1950,9 @@ int App::run() const {
         float time_of_day = m_options.start_time_of_day;
         // 半径变了才打一行日志：滑块拖动时每帧都会经过这里，不能每帧刷屏。
         int last_view_radius = -1;
+    double stream_ms_sum = 0.0;
+    double stream_ms_max = 0.0;
+    std::uint64_t stream_frames = 0;
         int last_stream_radius = -1;
         while (running) {
             // headless 没有窗口可以关，靠帧数自退；要截图时得跑够目标帧。
@@ -2070,6 +2076,13 @@ int App::run() const {
                 terrain_world.ensureAround(player_chunk_x, player_chunk_z, radii.stream);
                 // 先补新的、再扔旧的：反过来的话，重建网格的那一帧相邻区块会读到空气。
                 terrain_world.trim(player_chunk_x, player_chunk_z, radii.stream + 1);
+                // 后台生成的结果在这里并入：套覆盖层、算光照、接边界光，然后交给 sync 建网格。
+                const std::uint64_t stream_begin = mc::nowNanoseconds();
+                terrain_world.pumpGeneration();
+                const double stream_ms = static_cast<double>(mc::nowNanoseconds() - stream_begin) / 1.0e6;
+                stream_ms_sum += stream_ms;
+                stream_ms_max = std::max(stream_ms_max, stream_ms);
+                ++stream_frames;
                 // 远景 LOD 在主线程按帧预算补单元；关掉开关时传 0（已建好的保留，不主动删）。
                 if (lod_renderer.ready()) {
                     const int lod_distance = state.enable_lod
@@ -2877,10 +2890,11 @@ int App::run() const {
             if (m_options.log_frames && (frame_index % 30U) == 0U) {
                 g_log.info(
                     "frame {:6}  {:.1f} fps  玩家 ({:.1f}, {:.1f}, {:.1f})  yaw {:.1f}  "
-                    "区块 {} 可见 {}  draws {}",
+                    "区块 {} 可见 {}  draws {}  流式 均{:.2f}/峰{:.2f} ms",
                     frame_index, 1.0F / std::max(dt, 1.0e-6F), player.position.x, player.position.y, player.position.z,
                     glm::degrees(player.yaw), terrain_world.chunks().size(), terrain.visibleChunkCount(),
-                    scene.lastDrawCount());
+                    scene.lastDrawCount(),
+                    stream_frames > 0 ? stream_ms_sum / static_cast<double>(stream_frames) : 0.0, stream_ms_max);
             }
         }
 

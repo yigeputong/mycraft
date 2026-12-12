@@ -21,10 +21,13 @@
 
 #pragma once
 
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -113,6 +116,30 @@ public:
      * \param radius 半径（0 = 只保证中心那一块）。
      */
     void ensureAround(int center_x, int center_z, int radius);
+
+    /**
+     * 开关后台生成。
+     *
+     * 打开之后 `ensureAround()` 只排队、不阻塞，生成的区块进 `pumpGeneration()`
+     * 才并入世界（套用覆盖层、算光照、接边界光）。生成器全是 const 查询，没有
+     * 可变缓存，所以可以在工作线程上跑；区块表和光照仍然只在主线程改。
+     *
+     * 测试与启动阶段保持同步模式（默认关闭），这样 `ensureAround()` 返回时区块
+     * 一定在——自测、截图、`--verify-light` 都依赖这个语义。
+     */
+    void setAsyncGeneration(bool enabled);
+
+    [[nodiscard]] bool asyncGeneration() const noexcept { return m_async; }
+
+    /**
+     * 主线程调用：把后台生成完的区块并入世界。
+     *
+     * 玩家已经走远、不再需要的区块会被丢弃。返回本次并入了多少块。
+     */
+    std::size_t pumpGeneration(std::size_t max_chunks = 2);
+
+    /** \returns 还在排队或正在生成的区块数（调试/测试用）。 */
+    [[nodiscard]] std::size_t pendingGeneration() const;
 
     /**
      * 丢掉超出半径的区块。
@@ -337,7 +364,33 @@ private:
     /** 覆盖层的去重键：x/z 各 21 位、y 16 位；世界坐标远超这个范围才会撞。 */
     [[nodiscard]] static std::uint64_t editSlotKey(int world_x, int world_y, int world_z) noexcept;
 
+    /** 后台生成请求（只有坐标，生成器是 const 的）。 */
+    struct GenRequest {
+        int chunk_x = 0;
+        int chunk_z = 0;
+    };
+
+    void startWorker();
+    void stopWorker();
+    void workerLoop();
+    /** 主线程：把一块生成好的区块补齐覆盖层/光照/边界光后并入。 */
+    void mergeGeneratedChunk(Chunk&& chunk);
+
     std::string m_last_light_change;
+
+    // ===== 后台生成 =====
+    std::thread m_worker;
+    mutable std::mutex m_worker_mutex;
+    std::condition_variable m_worker_cv;
+    std::deque<GenRequest> m_gen_queue;
+    std::deque<Chunk> m_gen_ready;
+    // 已排队/在生成的区块键（保证同一块只生成一次）。
+    std::unordered_set<std::uint64_t> m_requested;
+    // 最近一次 ensureAround 想要的区块键；pump 时据此丢弃走远的结果。
+    std::unordered_set<std::uint64_t> m_wanted;
+    bool m_worker_stop = false;
+    bool m_async = false;
+    bool m_worker_running = false;
 
     const mc::GameData* m_data = nullptr;
     std::unique_ptr<server::TerrainGenerator> m_generator;

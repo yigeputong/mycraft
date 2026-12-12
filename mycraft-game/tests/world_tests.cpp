@@ -6,6 +6,9 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
+#include <chrono>
+#include <thread>
+
 #include <MyCraft/data.hpp>
 
 #include "game/core/World.h"
@@ -28,6 +31,25 @@ namespace {
 }
 
 }  // namespace
+
+TEST_CASE("world 异步生成最终补齐同样的区块") {
+    mc::GameData data = loadGameData();
+    game::world::TerrainWorld world;
+    REQUIRE(world.initialize(data, 114514U));
+    world.setAsyncGeneration(true);
+    world.ensureAround(0, 0, 1);
+    // 生成在后台线程，主线程按帧并入：最多等 5 秒。
+    for (int i = 0; i < 5000 && world.chunks().size() < 9U; ++i) {
+        world.pumpGeneration(2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    world.pumpGeneration(2);
+    CHECK(world.chunks().size() == 9U);
+    CHECK(world.lastLightChange().size() < 1000U);  // 没有额外的同步生成发生
+    world.setAsyncGeneration(false);
+    world.reset();
+    CHECK(world.chunks().empty());
+}
 
 TEST_CASE("world 生成后按半径补齐区块") {
     mc::GameData data = loadGameData();

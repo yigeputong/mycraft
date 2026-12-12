@@ -36,7 +36,9 @@ constexpr std::array<std::array<int, 3>, 6> kNeighbours{{
 
 }  // namespace
 
-TerrainWorld::~TerrainWorld() = default;
+TerrainWorld::~TerrainWorld() {
+    stopWorker();
+}
 
 bool TerrainWorld::initialize(const mc::GameData& data, std::uint32_t seed) {
     m_data = &data;
@@ -49,6 +51,9 @@ bool TerrainWorld::initialize(const mc::GameData& data, std::uint32_t seed) {
 }
 
 void TerrainWorld::reset() {
+    // 后台线程可能在用生成器/数据，先停掉再清。
+    stopWorker();
+    m_async = false;
     // 换世界：区块键只由坐标决定，旧数据不清掉就会和新种子混在一起。
     m_chunks.clear();
     m_dirty.clear();
@@ -61,6 +66,25 @@ void TerrainWorld::reset() {
 
 void TerrainWorld::ensureAround(int center_x, int center_z, int radius) {
     if (m_generator == nullptr) {
+        return;
+    }
+    if (m_async) {
+        std::lock_guard lock(m_worker_mutex);
+        m_wanted.clear();
+        for (int chunk_z = center_z - radius; chunk_z <= center_z + radius; ++chunk_z) {
+            for (int chunk_x = center_x - radius; chunk_x <= center_x + radius; ++chunk_x) {
+                const std::uint64_t key = chunkKey(chunk_x, chunk_z);
+                if (m_chunks.contains(key)) {
+                    continue;
+                }
+                m_wanted.insert(key);
+                if (!m_requested.insert(key).second) {
+                    continue;  // 已经在排队或在生成。
+                }
+                m_gen_queue.push_back(GenRequest{chunk_x, chunk_z});
+            }
+        }
+        m_worker_cv.notify_one();
         return;
     }
     for (int chunk_z = center_z - radius; chunk_z <= center_z + radius; ++chunk_z) {
@@ -82,6 +106,124 @@ void TerrainWorld::ensureAround(int center_x, int center_z, int radius) {
             }
         }
     }
+}
+
+void TerrainWorld::setAsyncGeneration(bool enabled) {
+    if (m_async == enabled) {
+        return;
+    }
+    m_async = enabled;
+    if (enabled) {
+        if (m_generator != nullptr) {
+            startWorker();
+        }
+    } else {
+        stopWorker();
+    }
+}
+
+void TerrainWorld::startWorker() {
+    if (m_worker_running) {
+        return;
+    }
+    {
+        std::lock_guard lock(m_worker_mutex);
+        m_worker_stop = false;
+    }
+    m_worker = std::thread([this] { workerLoop(); });
+    m_worker_running = true;
+}
+
+void TerrainWorld::stopWorker() {
+    if (!m_worker_running) {
+        return;
+    }
+    {
+        std::lock_guard lock(m_worker_mutex);
+        m_worker_stop = true;
+    }
+    m_worker_cv.notify_all();
+    if (m_worker.joinable()) {
+        m_worker.join();
+    }
+    m_worker_running = false;
+    std::lock_guard lock(m_worker_mutex);
+    m_gen_queue.clear();
+    m_gen_ready.clear();
+    m_requested.clear();
+    m_wanted.clear();
+}
+
+void TerrainWorld::workerLoop() {
+    for (;;) {
+        GenRequest request;
+        {
+            std::unique_lock lock(m_worker_mutex);
+            m_worker_cv.wait(lock, [this] { return m_worker_stop || !m_gen_queue.empty(); });
+            if (m_worker_stop) {
+                return;
+            }
+            request = m_gen_queue.front();
+            m_gen_queue.pop_front();
+        }
+        // 生成器全是 const 查询、没有可变缓存：工作线程只读它，主线程只改区块表。
+        Chunk chunk = m_generator->GenerateChunk(request.chunk_x, request.chunk_z);
+        {
+            std::lock_guard lock(m_worker_mutex);
+            m_gen_ready.push_back(std::move(chunk));
+        }
+    }
+}
+
+std::size_t TerrainWorld::pumpGeneration(std::size_t max_chunks) {
+    if (!m_async) {
+        return 0;
+    }
+    // 每帧最多并入 max_chunks 块：一次并入要算光照、接边界光、标记脏区块，
+    // 一口气合几十块会在跑图时掉一帧。剩下的留在队里，下一帧继续。
+    std::vector<Chunk> ready;
+    {
+        std::lock_guard lock(m_worker_mutex);
+        while (!m_gen_ready.empty() && ready.size() < max_chunks) {
+            ready.push_back(std::move(m_gen_ready.front()));
+            m_gen_ready.pop_front();
+        }
+    }
+    std::size_t merged = 0;
+    for (Chunk& chunk : ready) {
+        const std::uint64_t key = chunkKey(chunk.chunk_x, chunk.chunk_z);
+        {
+            std::lock_guard lock(m_worker_mutex);
+            m_requested.erase(key);
+        }
+        if (!m_wanted.contains(key) || m_chunks.contains(key)) {
+            continue;  // 玩家走远了，或已经被同步路径补上。
+        }
+        mergeGeneratedChunk(std::move(chunk));
+        ++merged;
+    }
+    return merged;
+}
+
+void TerrainWorld::mergeGeneratedChunk(Chunk&& chunk) {
+    const int chunk_x = chunk.chunk_x;
+    const int chunk_z = chunk.chunk_z;
+    const std::uint64_t key = chunkKey(chunk_x, chunk_z);
+    applyEdits(chunk, chunk_x, chunk_z);
+    rebuildSkyLight(chunk);
+    rebuildBlockLight(chunk);
+    const auto [it, inserted] = m_chunks.emplace(key, std::move(chunk));
+    if (inserted) {
+        propagateChunkBorders(it->second);
+    }
+}
+
+std::size_t TerrainWorld::pendingGeneration() const {
+    if (!m_async) {
+        return 0;
+    }
+    std::lock_guard lock(m_worker_mutex);
+    return m_gen_queue.size() + m_gen_ready.size();
 }
 
 void TerrainWorld::rebuildSkyLight(Chunk& chunk) const {
