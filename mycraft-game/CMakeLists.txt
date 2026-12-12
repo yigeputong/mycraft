@@ -20,6 +20,8 @@
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppRun.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/IconSheet.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/WorldStore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/Pigs.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/WorldSession.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/Ui.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/entity/EntityWorld.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/entity/PigWorld.cpp

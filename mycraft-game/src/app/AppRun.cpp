@@ -52,6 +52,8 @@
 #include "game/app/AppSettings.h"
 #include "game/app/AppOptions.h"
 #include "game/app/AppRun.h"
+#include "game/app/Pigs.h"
+#include "game/app/WorldSession.h"
 #include "game/app/IconSheet.h"
 #include "game/app/WorldStore.h"
 
@@ -280,39 +282,10 @@ int runApp(const Options& m_options) {
         game::entity::PigWorld pig_world;
 
         // 打猪：结算掉血、闪红/击退，死亡时生成猪排掉落并移除。攻击与 --hit-pig 共用。
-        const auto damage_pig = [&data, &pig_world, &entity_world, &net_server, &announced_pigs](
-                                    std::size_t index, glm::vec3 direction) -> bool {
-            if (index >= pig_world.pigs().size()) {
-                return false;
-            }
-            const glm::vec3 center = pig_world.pigs()[index].position + glm::vec3(0.0F, 0.45F, 0.0F);
-            const std::uint16_t net_id = pig_world.pigs()[index].net_id;
-            const bool died = pig_world.hit(index, direction);
-            if (died) {
-                const mc::ItemDefinition* pork = data.FindItem("mycraft:porkchop");
-                if (pork != nullptr) {
-                    const mc::ItemStack stack = mc::MakeItemStack(data, pork->id, 1);
-                    const std::uint16_t id = entity_world.spawnItem(center, stack);
-                    if (net_server && net_server->running() && id != 0U) {
-                        net_server->broadcast(game::net::encodeItemSpawn(
-                            id, center.x, center.y, center.z, stack.type,
-                            static_cast<std::uint16_t>(stack.count)));
-                    }
-                    g_log.info("猪被击杀：掉落 {}（场上 {} 件掉落物）", data.DisplayNameForItem(pork->id),
-                               entity_world.items().size());
-                } else {
-                    g_log.info("猪被击杀（物品表里没有 mycraft:porkchop）");
-                }
-                pig_world.erase(index);
-                if (net_server && net_server->running() && net_id != 0U) {
-                    announced_pigs.erase(net_id);
-                    net_server->broadcast(game::net::encodePigDespawn(net_id));
-                }
-            } else {
-                g_log.info("猪受击：剩 {} 血，闪红 {:.2f}s", pig_world.pigs()[index].health,
-                           pig_world.pigs()[index].flash_seconds);
-            }
-            return died;
+        // 打猪：结算掉血、闪红/击退，死亡时生成猪排掉落并移除。攻击与 --hit-pig 共用。
+        const auto damage_pig = [&](std::size_t index, glm::vec3 direction) -> bool {
+            return game::app::damagePig(pig_world, entity_world, data, net_server.get(), announced_pigs, index,
+                                        direction);
         };
         // 挖/放用的方块调色板与能及距离。数字键 1..9 选择要放的方块。
         const std::array<const char*, 9> kPaletteNames{"mycraft:stone",      "mycraft:dirt",    "mycraft:grass_block",
@@ -329,110 +302,22 @@ int runApp(const Options& m_options) {
         // 这里把落点缩到 -3 格并用玩家脚底高度作参照：-5 格处是下一层台地（10 格高差），
         // 猪会掉到玩家看不见的悬崖下。spawn_on_ground 会在同层 ±1 格内找平地。
         const auto spawn_pigs = [&](const glm::vec3& spawn_center) {
-            pig_world.clear();
-            // 联机客户端不生成本地猪：AI 只在 host 上跑，客户端靠 PigSpawn 镜像。
-            if (net_client.connected()) {
-                return;
-            }
-            for (int i = 0; i < 3; ++i) {
-                const glm::vec3 near(spawn_center.x + static_cast<float>(i * 2 - 2),
-                                     spawn_center.y, spawn_center.z - 3.0F);
-                pig_world.spawn_on_ground(
-                    terrain_world, near, glm::vec2(spawn_center.x, spawn_center.z),
-                    1.0F + static_cast<float>(i) * 0.5F,
-                    world_seed + static_cast<std::uint32_t>(i + 1) * 1337U,
-                    m_options.model_animation);
-            }
-            g_log.info("pig     : 生成 {}/3 只（出生点附近）", pig_world.pigs().size());
+            game::app::spawnPigs(pig_world, terrain_world, net_client.connected(), world_seed,
+                                 m_options.model_animation, spawn_center);
         };
 
         // 进入一个已存在的世界：读元数据与玩家档案，重置区块数据，备好出生区块。
         // 只动区块数据与 GPU 网格，不重建管线/图集；调用前必须没有帧在录制——
         // 启动时天然满足，循环里的调用点在 beginFrame 之前。
+        // 进入世界要动的地形/实体/存档状态都收进 WorldSession（见 app/WorldSession.cpp）。
+        game::app::WorldSession world_session{*device,           data,            state,          terrain,
+                                              terrain_world,     lod_renderer,    entity_world,   pig_world,
+                                              palette,           net_client.connected(),
+                                              m_options.model_animation,        world_seed,
+                                              current_world_id,  current_world_dir, world_active,
+                                              last_saved_revision, player};
         const auto enter_world = [&](std::string_view id, const Radii& radii) -> bool {
-            const auto meta = loadWorldMeta(id);
-            if (!meta.has_value()) {
-                g_log.warn("world   : {} 没有可用的 level.json", id);
-                return false;
-            }
-            // 区块键只由坐标决定：先清数据、再清 GPU 网格，两个世界才不会拼在一起。
-            terrain.clearChunks();
-            terrain_world.reset();
-            if (!terrain_world.initialize(data, meta->seed)) {
-                g_log.error("world   : {} 地形初始化失败", id);
-                return false;
-            }
-            current_world_id = meta->id;
-            current_world_dir = meta->directory;
-            world_seed = meta->seed;
-            // 覆盖层要在任何 ensureAround() 之前装好：区块生成完就立刻算光照，
-            // 晚一步的话挖开的洞穴会按原始地形算光，画面要等下一次重建才正确。
-            BlockEditsLoad loaded_blocks = loadBlocks(current_world_dir);
-            terrain_world.setEdits(std::move(loaded_blocks.edits));
-            last_saved_revision = terrain_world.revision();
-            // 旧存档（changes.json）导入成功后立刻落一份 blocks.bin，下次直接读新格式。
-            if (loaded_blocks.migrated_from_legacy) {
-                saveBlocks(current_world_dir, terrain_world);
-                g_log.info("blocks  : 迁移完成（{} 格写入 blocks.bin）", terrain_world.edits().size());
-            }
-            world_active = false;
-            // 上一个世界的掉落物不属于这里，进世界先清空。
-            entity_world.clear();
-
-            if (const auto saved = loadPlayer(current_world_dir, data)) {
-                player = saved->player;
-                state.hotbar_index = saved->hotbar;
-                state.inventory = saved->inventory;
-            } else {
-                // 第一次进这个世界（或旧客户端建的目录）：脚底高度以地形为准，
-                // level.json 里的 spawnY 只是记录用的参考值。背包/快捷栏也清空，
-                // 免得把上一个世界的背包带进来再写进这个世界的 player.json。
-                player = game::player::State{};
-                state.inventory.fill(mc::ItemStack{});
-                // 新世界发一套创造模式快捷栏：否则 HUD 是空的、E 打开的背包里
-                // 也没东西可放。读到的存档永远优先，这里只在"第一次进"时灌。
-                for (std::size_t i = 0; i < palette.size(); ++i) {
-                    const mc::ItemId item = data.GetItemForBlock(palette[i]);
-                    if (item == mc::NO_ITEM) {
-                        continue;
-                    }
-                    state.inventory[i] = mc::MakeItemStack(data, item, data.GetItem(item).maxStackSize);
-                }
-                state.hotbar_index = 0;
-                const int spawn_x = static_cast<int>(std::floor(meta->spawn.x));
-                const int spawn_z = static_cast<int>(std::floor(meta->spawn.z));
-                terrain_world.ensureAround(game::world::worldToChunk(spawn_x, game::CHUNK_SIZE_X),
-                                           game::world::worldToChunk(spawn_z, game::CHUNK_SIZE_Z), 0);
-                player.position = glm::vec3(static_cast<float>(spawn_x) + 0.5F,
-                                            static_cast<float>(terrain_world.surfaceY(spawn_x, spawn_z) + 1),
-                                            static_cast<float>(spawn_z) + 0.5F);
-            }
-
-            const int chunk_x =
-                game::world::worldToChunk(static_cast<int>(std::floor(player.position.x)), game::CHUNK_SIZE_X);
-            const int chunk_z =
-                game::world::worldToChunk(static_cast<int>(std::floor(player.position.z)), game::CHUNK_SIZE_Z);
-            terrain_world.ensureAround(chunk_x, chunk_z, radii.stream);
-            terrain.sync(*device, terrain_world);
-            // 初始半径同步补齐；跑图改为后台生成，主线程只负责并入与建网格。
-            terrain_world.setAsyncGeneration(true);
-
-            state.world_seed = world_seed;
-            state.selected_world_id = current_world_id;
-            world_active = !current_world_dir.empty();
-            spawn_pigs(player.position);
-            // LOD 的单元缓存与生成器都绑定种子：换世界整块重建（图集/管线复用）。
-            // 启动时 TerrainView 还没初始化（没有图集），等下面初始化完再建一次。
-            if (terrain.ready()) {
-                lod_renderer.shutdown();
-                if (!lod_renderer.initialize(*device, data, world_seed, terrain.atlasTexture())) {
-                    g_log.warn("lod     : 初始化失败，远景 LOD 关闭");
-                }
-            }
-            g_log.info("world   : {}（种子 {}；玩家 {:.1f}, {:.1f}, {:.1f}；方块改动 {} 处）", current_world_id,
-                       world_seed, player.position.x, player.position.y, player.position.z,
-                       terrain_world.edits().size());
-            return true;
+            return game::app::enterWorld(world_session, id, radii);
         };
 
         if (m_options.world_id.has_value()) {
