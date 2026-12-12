@@ -76,7 +76,8 @@ public:
 
     // 剧本主干的四步：输入 → 逻辑 → 渲染 → 收尾。
     void pollEvents();
-    void update(float dt);
+    // 传入的是本帧原始秒数；内部会截断到 100ms 再交给物理与网络。
+    void update(float seconds);
     void render();
     void saveAndShutdown();
 
@@ -99,6 +100,7 @@ private:
     // 更新：再按领域拆。
     void updatePlayer(float dt);
     void updateTerrain(float dt);
+    void updateInteraction();
     void updateEntities(float dt);
     void syncNetwork(float dt);
     void updateWorldSwitching();
@@ -160,6 +162,15 @@ private:
     std::uint64_t m_last_saved_revision = 0U;
     float m_autosave_timer = 0.0F;
     int m_last_view_radius = -1;
+    int m_last_stream_radius = -1;
+    // 本帧重算的可见/流式半径：流式补/丢、视距裁剪、LOD 共用同一份。
+    Radii m_radii{};
+    int m_player_chunk_x = 0;
+    int m_player_chunk_z = 0;
+    bool m_playing = false;
+    bool m_accepts_input = false;
+    // 联机状态包按 20Hz 发，而不是每帧发。
+    float m_net_state_timer = 0.0F;
 
     // ---- 玩家与输入 ----
     game::player::State m_player;
