@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 // volk 与 VMA 必须按固定顺序进来，统一收在 vulkan_common.hpp 里
-#include "vulkan_common.hpp"
+#include "vma_raii.hpp"
 #include "vma_raii.hpp"
 
 // 动态 dispatcher 的唯一实例：volk 负责填函数指针，这里定义存储。
@@ -246,7 +246,7 @@ class Pool {
 public:
     Pool() { m_slots.resize(1); }
 
-    std::uint32_t alloc(SlotT slot) {
+    std::uint32_t alloc(SlotT&& slot) {
         if (!m_free.empty()) {
             const std::uint32_t index = m_free.back();
             m_free.pop_back();
@@ -294,6 +294,8 @@ private:
 
 struct BufferSlot {
     std::uint32_t generation = 0;
+    // 所有权在 owner 里；buffer/allocation 只是给现有代码用的别名。
+    std::optional<detail::VmaBuffer> owner;
     VkBuffer buffer = VK_NULL_HANDLE;
     VmaAllocation allocation = nullptr;
     void* mapped = nullptr;
@@ -306,6 +308,7 @@ struct BufferSlot {
 
 struct TextureSlot {
     std::uint32_t generation = 0;
+    std::optional<detail::VmaImage> owner;
     VkImage image = VK_NULL_HANDLE;
     VmaAllocation allocation = nullptr;
     VkImageView view = VK_NULL_HANDLE;
@@ -649,6 +652,7 @@ private:
     std::vector<VkImageView> m_swap_views;
     std::vector<vk::raii::ImageView> m_swap_view_owners;
 
+    std::optional<detail::VmaImage> m_depth_owner;
     VkImage m_depth_image = VK_NULL_HANDLE;
     VmaAllocation m_depth_allocation = nullptr;
     VkImageView m_depth_view = VK_NULL_HANDLE;
@@ -679,8 +683,10 @@ private:
     Pool<ComputePipelineSlot> m_compute_pipelines;
     Pool<CommandBufferSlot> m_command_buffer_pool;
 
+    std::optional<detail::VmaBuffer> m_fallback_owner;
     VkBuffer m_fallback_ubo = VK_NULL_HANDLE;
     VmaAllocation m_fallback_ubo_allocation = nullptr;
+    std::optional<detail::VmaImage> m_white_owner;
     VkImage m_white_image = VK_NULL_HANDLE;
     VmaAllocation m_white_allocation = nullptr;
     VkImageView m_white_view = VK_NULL_HANDLE;
@@ -1413,12 +1419,12 @@ VkDeviceImpl::~VkDeviceImpl() {
     if (m_white_view != VK_NULL_HANDLE) {
         vkDestroyImageView(m_device, m_white_view, nullptr);
     }
-    if (m_white_image != VK_NULL_HANDLE && m_allocator != nullptr) {
-        vmaDestroyImage(m_allocator, m_white_image, m_white_allocation);
-    }
-    if (m_fallback_ubo != VK_NULL_HANDLE && m_allocator != nullptr) {
-        vmaDestroyBuffer(m_allocator, m_fallback_ubo, m_fallback_ubo_allocation);
-    }
+    m_white_owner.reset();
+    m_white_image = VK_NULL_HANDLE;
+    m_white_allocation = nullptr;
+    m_fallback_owner.reset();
+    m_fallback_ubo = VK_NULL_HANDLE;
+    m_fallback_ubo_allocation = nullptr;
 
     for (std::uint32_t i = 0; i < m_frames_in_flight; ++i) {
         if (m_in_flight[i] != VK_NULL_HANDLE) {
@@ -1849,10 +1855,14 @@ void VkDeviceImpl::createDepthResources() {
     VmaAllocationCreateInfo allocation{};
     allocation.usage = VMA_MEMORY_USAGE_GPU_ONLY;
 
-    if (vmaCreateImage(m_allocator, &info, &allocation, &m_depth_image, &m_depth_allocation, nullptr) != VK_SUCCESS) {
+    auto depth = detail::VmaImage::create(m_allocator, info, allocation);
+    if (!depth) {
         vkLog().debug("depth image creation failed");
         return;
     }
+    m_depth_owner = std::move(*depth);
+    m_depth_image = m_depth_owner->get();
+    m_depth_allocation = m_depth_owner->allocation();
 
     VkImageViewCreateInfo view{};
     view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -1991,11 +2001,16 @@ void VkDeviceImpl::createFallbackResources() {
     VmaAllocationCreateInfo allocation{};
     allocation.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
     allocation.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
-    VmaAllocationInfo allocation_info{};
-    if ((vmaCreateBuffer(m_allocator, &buffer, &allocation, &m_fallback_ubo, &m_fallback_ubo_allocation,
-                         &allocation_info) == VK_SUCCESS) &&
-        (allocation_info.pMappedData != nullptr)) {
-        std::memset(allocation_info.pMappedData, 0, 256);
+    auto fallback = detail::VmaBuffer::create(m_allocator, buffer, allocation);
+    if (fallback) {
+        m_fallback_owner = std::move(*fallback);
+        m_fallback_ubo = m_fallback_owner->get();
+        m_fallback_ubo_allocation = m_fallback_owner->allocation();
+        void* mapped = nullptr;
+        if (vmaMapMemory(m_allocator, m_fallback_ubo_allocation, &mapped) == VK_SUCCESS) {
+            std::memset(mapped, 0, 256);
+            vmaUnmapMemory(m_allocator, m_fallback_ubo_allocation);
+        }
     }
 
     // 1x1 白色贴图：没绑定贴图时描述符里放它，避免写入空句柄。
@@ -2011,11 +2026,14 @@ void VkDeviceImpl::createFallbackResources() {
     image.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     VmaAllocationCreateInfo image_allocation{};
     image_allocation.usage = VMA_MEMORY_USAGE_GPU_ONLY;
-    if (vmaCreateImage(m_allocator, &image, &image_allocation, &m_white_image, &m_white_allocation, nullptr) !=
-        VK_SUCCESS) {
+    auto white = detail::VmaImage::create(m_allocator, image, image_allocation);
+    if (!white) {
         vkLog().debug("white texture creation failed");
         return;
     }
+    m_white_owner = std::move(*white);
+    m_white_image = m_white_owner->get();
+    m_white_allocation = m_white_owner->allocation();
 
     VkImageViewCreateInfo view{};
     view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -2176,11 +2194,9 @@ void VkDeviceImpl::destroySwapchain() {
         vkDestroyImageView(m_device, m_depth_view, nullptr);
         m_depth_view = VK_NULL_HANDLE;
     }
-    if (m_depth_image != VK_NULL_HANDLE) {
-        vmaDestroyImage(m_allocator, m_depth_image, m_depth_allocation);
-        m_depth_image = VK_NULL_HANDLE;
-        m_depth_allocation = nullptr;
-    }
+    m_depth_owner.reset();
+    m_depth_image = VK_NULL_HANDLE;
+    m_depth_allocation = nullptr;
     m_swap_view_owners.clear();
     m_swap_views.clear();
     m_swapchain_owner.reset();
@@ -2242,15 +2258,21 @@ BufferRef VkDeviceImpl::createBuffer(const BufferDesc& desc) {
     slot.size = desc.size;
     slot.dynamic = desc.dynamic;
     slot.usage = desc.usage;
-    VmaAllocationInfo allocation_info{};
-    if (vmaCreateBuffer(m_allocator, &info, &allocation, &slot.buffer, &slot.allocation, &allocation_info) !=
-        VK_SUCCESS) {
+    auto created = detail::VmaBuffer::create(m_allocator, info, allocation);
+    if (!created) {
         vkLog().debug("createBuffer failed ({} bytes)", desc.size);
         return {};
     }
-    slot.mapped = allocation_info.pMappedData;
+    slot.owner = std::move(*created);
+    slot.buffer = slot.owner->get();
+    slot.allocation = slot.owner->allocation();
+    void* mapped = nullptr;
+    if (vmaMapMemory(m_allocator, slot.allocation, &mapped) == VK_SUCCESS) {
+        slot.mapped = mapped;
+        vmaUnmapMemory(m_allocator, slot.allocation);
+    }
 
-    const std::uint32_t index = m_buffers.alloc(slot);
+    const std::uint32_t index = m_buffers.alloc(std::move(slot));
     const BufferHandle handle{.index = index, .generation = m_buffers.generationOf(index)};
     return {m_self, handle, &destroyBufferThunk};
 }
@@ -2289,10 +2311,14 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
     VmaAllocationCreateInfo allocation{};
     allocation.usage = VMA_MEMORY_USAGE_GPU_ONLY;
 
-    if (vmaCreateImage(m_allocator, &info, &allocation, &slot.image, &slot.allocation, nullptr) != VK_SUCCESS) {
+    auto created = detail::VmaImage::create(m_allocator, info, allocation);
+    if (!created) {
         vkLog().debug("createTexture failed ({}x{})", desc.width, desc.height);
         return {};
     }
+    slot.owner = std::move(*created);
+    slot.image = slot.owner->get();
+    slot.allocation = slot.owner->allocation();
 
     VkImageViewCreateInfo view{};
     view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -2328,7 +2354,7 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
         endSingleTime(cmd);
     }
 
-    const std::uint32_t index = m_textures.alloc(slot);
+    const std::uint32_t index = m_textures.alloc(std::move(slot));
     TextureHandle const result{.index = index, .generation = m_textures.generationOf(index)};
     return {m_self, result, &destroyTextureThunk};
 }
@@ -2607,7 +2633,7 @@ ComputePipelineRef VkDeviceImpl::createComputePipeline(const ComputePipelineDesc
         return {};
     }
 
-    const std::uint32_t index = m_compute_pipelines.alloc(slot);
+    const std::uint32_t index = m_compute_pipelines.alloc(std::move(slot));
     ComputePipelineHandle const handle{.index = index, .generation = m_compute_pipelines.generationOf(index)};
     return {m_self, handle, &destroyComputePipelineThunk};
 }
@@ -2631,16 +2657,19 @@ CommandBufferRef VkDeviceImpl::createCommandBuffer() {
 }
 
 void VkDeviceImpl::destroyBuffer(BufferHandle handle) {
-    BufferSlot const* slot = bufferSlot(handle);
-    if (slot == nullptr || m_allocator == nullptr) {
+    BufferSlot* slot = bufferSlot(handle);
+    if (slot == nullptr) {
         return;
     }
-    vmaDestroyBuffer(m_allocator, slot->buffer, slot->allocation);
+    slot->owner.reset();
+    slot->buffer = VK_NULL_HANDLE;
+    slot->allocation = nullptr;
+    slot->mapped = nullptr;
     m_buffers.reclaim(handle.index);
 }
 
 void VkDeviceImpl::destroyTexture(TextureHandle handle) {
-    TextureSlot const* slot = textureSlot(handle);
+    TextureSlot* slot = textureSlot(handle);
     if (slot == nullptr) {
         return;
     }
@@ -2650,7 +2679,9 @@ void VkDeviceImpl::destroyTexture(TextureHandle handle) {
     if (slot->view != VK_NULL_HANDLE) {
         vkDestroyImageView(m_device, slot->view, nullptr);
     }
-    vmaDestroyImage(m_allocator, slot->image, slot->allocation);
+    slot->owner.reset();
+    slot->image = VK_NULL_HANDLE;
+    slot->allocation = nullptr;
     m_textures.reclaim(handle.index);
 }
 
