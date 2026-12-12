@@ -12,7 +12,7 @@ Linux 与 macOS 的 CMake 预设、代码分支已就位，但尚未在 CI 上�
 | Windows x64 (MinGW) | `windows-mingw` | ⚠️ | ⚠️ | — | 预设保留，未验证 |
 | Linux x64 (GCC 13+) | `linux-gcc` | 已接入 | 已接入 | 已接入 | 未验证（无 CI） |
 | Linux x64 (Clang 17+) | `linux-clang` | 已接入 | 已接入 | 已接入 | 未验证（无 CI） |
-| macOS arm64 (AppleClang) | `macos-appleclang` | 已接入 | 已接入 | 已接入 | 未验证（无 CI） |
+| macOS arm64 (AppleClang, 需 MoltenVK) | `macos-appleclang` | 仅 Vulkan | 已接入 | 已接入 | 未验证（无 CI） |
 
 ## 共同前置
 
@@ -70,7 +70,16 @@ ctest --test-dir build/appleclang -C RelWithDebInfo --output-on-failure
 - 平台相关入口差异交给 `MyCraft/main.hpp`（SDL 的入口包装），业务侧只写
   `int main(int argc, char* argv[])`。
 
-## 已知未覆盖
+'
+## macOS 的渲染限制
+
+macOS 的系统 OpenGL 最高只有 4.1，而引擎的 OpenGL 后端按 4.6 写（glad 4.6 函数集、glClipControl 等），
+**所以在 macOS 上要用 Vulkan 后端**（SDL3 + MoltenVK 提供 `VK_KHR_portability_subset` 支持）。
+具体做法：把 MoltenVK 的 `libMoltenVK.dylib`/`MoltenVK_icd.json` 放进 Vulkan loader 能找到的位置，
+然后用 `--vulkan`（或设置里 API=Vulkan）启动。客户端默认 API 是 OpenGL，macOS 上首次启动可能失败，
+需要在设置里切到 Vulkan，或直接用 `--vulkan`。
+
+## 已知未覆盖'
 
 - **Android / iOS**：旧引擎的 Android 工程已随 0.5.0 删除，新引擎的 `mce-*` 目标可以编成库，
   但没有移动端入口、触摸 UI 与 Vulkan 交换链的移动端适配。

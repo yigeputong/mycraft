@@ -1,0 +1,7 @@
+# 换行统一：脚本按平台各自的解释器要求，其余交给 git 自动判断。
+* text=auto
+*.sh   text eol=lf
+*.ps1  text eol=crlf
+*.hlsl text eol=lf
+*.glsl text eol=lf
+*.json text eol=lf
