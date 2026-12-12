@@ -1,79 +1,103 @@
-# AI_CONTEXT — Mycraft 交接说明（2026-12-12）
+# AI_CONTEXT — Mycraft 交接说明（2026-12-12 · v0.5.0 已发布）
 
-> 新对话先读这份，再读 `AGENTS.md`。它取代之前的短版本，内容以仓库当前 HEAD 为准。
+> 新对话先读这份，再读 `AGENTS.md`。内容以仓库当前 HEAD 为准。
+> 如果你是接手工作的 AI：先跑 §1 的验收命令确认基线，再动代码。
 
 ## 0. 一分钟上手
 
-- 仓库：`C:\Dev\projects\mycraft`（Windows），WSL 副本 `~/dev/mycraft`（**不是 git 仓库**，靠 `scripts/wsl-verify.sh` 用 rsync 同步）。
-- 分支 `dev`，HEAD `05e122c`（Vulkan-Hpp 收尾 + 文档 + wsl-verify 参数化），工作树应干净。
-- 版本 `0.5.0`；没有打 tag（用户明确：先不打 tag，要打必须经用户确认，见 AGENTS）。
-- 引擎 `mycraft/`（命名空间 `mc`，C++23，禁异常/RTTI），游戏 `mycraft-game/`；第三方全静态（Windows `x64-windows-static`，Linux `x64-linux-static`，musl `x64-linux-musl-static` 未实测）。
+- 仓库：`C:\Dev\projects\mycraft`（Windows 主仓），分支 **`main`**，HEAD `8c52563`（0.5.0 发布 + CHANGELOG）。
+- **`v0.5.0` 已发布**：tag 指向 `8c52563`，已 push；GitHub Release 正文用 `CHANGELOG.md` 的 `[0.5.0]` 段。
+- 工作树应干净；`git status` 是唯一真相（本仓库历史上多次出现"工具报成功但文件没落盘"，每次写完立刻查）。
+- WSL 副本 `~/dev/mycraft` **不是 git 仓库**，靠 `scripts/wsl-verify.sh` 用 rsync 同步。
+- 版本号在根 `CMakeLists.txt` 的 `project(mycraft VERSION 0.5.0)`；引擎版本 `MYCRAFT_ENGINE_VERSION` 同值。
+- 引擎 `mycraft/`（命名空间 `mc`，C++23，**禁异常/RTTI**），游戏 `mycraft-game/`；第三方全静态。
 
-## 1. 构建 / 测试 / 运行
+## 1. 构建 / 测试 / 运行（验收脚本）
 
 ```powershell
-# Windows（本机验证过的路径）
-cmake --preset windows-clang            # Ninja Multi-Config，build\clang
-cmake --build build\clang --config Release --parallel 1   # 不要并行 >1，clang-cl 会 OOM
-ctest --test-dir build\clang -C Release --output-on-failure   # 14 项，必须带 -C
-.\build\clang\Release\mycraft.exe --play --headless --frames 8 --screenshot shot.png
-.\build\clang\Release\mc-smoke.exe --headless          # 另可 --vulkan
+# Windows（Release 是发布/验收口径）
+cmake --preset windows-clang
+cmake --build build\clang --config Release --parallel 1     # 严禁 >1，clang-cl 会 OOM 把宿主搞崩
+ctest --test-dir build\clang -C Release --output-on-failure  # 必须带 -C，14 项
+.\build\clang\Release\mc-smoke.exe --headless                # 应输出 ui : ok / pixels : ok
+.\build\clang\Release\mc-smoke.exe --vulkan --headless
+.\build\clang\Release\mycraft.exe --play --headless --frames 8 --vulkan --screenshot shot.png
 ```
 
 ```bash
-# WSL / Linux
+# WSL / Linux（构建 + ctest + 软渲染截图一次跑完）
 wsl -d Ubuntu -- bash /mnt/c/Dev/projects/mycraft/scripts/wsl-verify.sh
-# 脚本做的事：rsync → rm -rf build/clang → cmake --preset linux-clang → build --parallel 1 → ctest -C Debug → 跑客户端截图
 ```
 
-- `--help` 里有全部调试开关（`--play --headless --vulkan --tp --look --seed --shaft --pool --dig --place --spin --screenshot/--screenshot-frame --log-frames --radius --view --walk --no-depth --find-water --assets --world --time --verify-light --light-stress --paused --inventory --hit-pig --spawn-item --frames --host --connect --name --port`）。
-- 打包：`scripts/package.ps1` / `package.sh`，产物 `dist/mycraft-v<版本>-win64.zip`（只含 `mycraft.exe`、`mycraft-server.exe`、DLL、`assets/`、README/CHANGELOG）。
-- 服务端：`mycraft-server.exe --world world_test --port 47811 --name Host`；客户端 `--play --connect 127.0.0.1`。主机模式 `--host` 仍保留（客户端兼任主机）。
-- 没有 sccache 了（曾因 server 崩溃被移除）；需要 compiler launcher 时手动给 `-DMYCRAFT_COMPILER_LAUNCHER=...`。
+- 期望基线：构建 **0 warning**；`ctest` **14/14**；smoke GL/VK `ui : ok`、`pixels : ok`；截图 1280x720。
+- `clang-tidy`：`.clang-tidy` 只开缺陷类（bugprone/performance/concurrency/clang-analyzer/cert），当前 **45 个非测试 .cpp 0 warning / 0 error**；跑法 `clang-tidy -p build\clang <file.cpp>`，并行数别太高。
+- 打包：`scripts/package.ps1`（默认 Release）→ `dist/mycraft-v0.5.0-win64.zip`（exe×2 + DLL + assets + README/CHANGELOG）。
+- 服务端：`mycraft-server.exe --world world_test --port 47811 --name Host`；客户端 `--play --connect 127.0.0.1`。
+- 全部调试开关见 `--help`（`--host/--connect/--tp/--screenshot/--verify-light/--light-stress/--paused/--inventory/--hit-pig/--spawn-item/--frames/...`）。
 
-## 2. 架构要点
+## 2. 代码地图（改东西先看这里）
 
-- **引擎分层**：`mc-core`（log/file/platform/clock/init）、`mc-data`、`mc-net`、`mc-window`、`mc-imgui`、`mc-ui`、`mc-asset`、`mc-rhi` + `mc-rhi-impl`（池/句柄）、`mc-rhi-gl`、`mc-rhi-vk`；聚合目标 `mc`、`mc-headless`。
-- **RHI**：`IDevice` 纯虚接口；Scene 层只依赖 `rhi.hpp` 的句柄（`BufferRef/TextureRef/PipelineRef/...` 带 generation）。Vulkan 已全量 Vulkan-Hpp RAII（instance/device/swapchain/VMA/命令池/描述符/同步对象/管线/采样器/视图/surface/submit/present），**volk 已删除**，Windows 用 `/DELAYLOAD:vulkan-1.dll` + 运行期探测；物理设备按独显优先，`MYCRAFT_VULKAN_GPU` 可覆盖。单次命令缓冲用栈式 owner（支持嵌套 begin）。
-- **游戏**：`clientMain.cpp`（普通控制台 main）→ `GameApp`（`game/app/GameApp.hpp` + `GameRun.cpp` 实现：Create/initialize*/onEvent/update*/buildScene/submitRender/saveAndShutdown）；模块化文件有 `AppSettings/AppOptions/WorldStore/IconSheet/Pigs/WorldSession`。
-- **渲染**：地形图集（16px、tint）、天空、LOD（8 区块单元、主线程每帧预算 8）、模型（glTF + 关键帧采样）、猪（盒模型+AI+受击/掉落）、玩家盒模型、手持方块、掉落物（方块走地形图集、纯物品用染色小方块）、物品图标（ImGui user texture）。
-- **世界/存档**：地形按种子重生成；覆盖层 `saves/<id>/blocks.bin`（12B 头 + 每格 16B，`.tmp` 原子替换，10s 自动存）；玩家 `player.json`；旧 `changes.json` 首次打开自动导入。**没有区块级持久化**。
-- **联机**：自研 v1 协议（1 字节类型 + 小端字段，`game/net/Protocol.h`）。host 权威：玩家状态 20Hz、方块编辑（距离校验、未加载区块客户端重试队列）、掉落物 spawn/despawn/拾取请求/回执、猪 spawn/state/despawn、加入时补发方块覆盖层+掉落物+猪；位置插值 + Tab 在线名单；无聊天、无世界快照以外的历史方块同步。
-- **平台**：`mycraft/include/MyCraft/config.hpp` 是唯一允许平台/模块 `#if` 的地方（`kPlatformXxx`、`kEnableXxx` constexpr bool）；错误用 `std::expected<T, Error>`，不抛异常；公开接口用 `string_view/span`；`imgui.hpp`/`main.hpp` 是仅有的第三方暴露例外（`main.hpp` 已无 SDL）。
+| 你想改 | 去这里 |
+|---|---|
+| 引擎总入口/日志/文件/平台 | `mycraft/src/{init,log,file,platform}.cpp`、`platform_win.cpp`、`platform_other.cpp`，开关在 `include/MyCraft/config.hpp` |
+| RHI 接口 / GL / Vulkan | `include/MyCraft/rhi.hpp`、`src/{rhi,rhi_gl}.cpp`（GL 用 `backend_opengl.cpp`）、`src/backend_vulkan.cpp` + `vulkan_common.hpp`/`vulkan_swapchain.*`/`vma_raii.hpp` |
+| 贴图/着色器/glTF | `src/{asset,gltf}.cpp`、`include/MyCraft/{asset,gltf}.hpp`；shader 在 `mycraft-game/shaders/`（CMake `mc_add_shaders`） |
+| 场景合批/游戏循环调度 | `include/MyCraft/scene.hpp`、`mycraft-game/src/app/GameRun.cpp` |
+| 地形/光照/流式/LOD | `game/world/TerrainWorld.*`、`TerrainView.*`、`ChunkMesher.*`、`LodRenderer.*`/`LodMath.h`、`game/server/WorldGenerator.*` |
+| 存档/世界管理 | `game/app/{AppSettings,WorldStore}.cpp`（`level.json`/`player.json`/`blocks.bin`、`changes.json` 导入） |
+| 联机 | `game/net/Protocol.h`（v1 消息）、`net/NetSession.*`、`GameRun.cpp` 的 syncNetwork/updateEntities |
+| UI / 物品图标 / 语言 | `game/ui/Ui.cpp`、`game/world/{IconSheet,ModelRenderer,PlayerRenderer,ItemDropRenderer}.*`、`assets/lang/*.json`、`assets/data/**` |
+| 生物 | `game/entity/PigWorld.*`（AI/受击/掉落）、`game/world/ModelRenderer.*`+`gltf.*`（模型/动画） |
+| 两个入口 | `src/clientMain.cpp`（游戏，GameApp 剧本）、`src/serverMain.cpp`（无窗口专用服） |
 
-## 3. 已完成（按时间）
+新增方块/物品：`mycraft-game/assets/data/` 下 JSON + `textures/block/*.png` + `lang` 键；方块行为在 `game/data/GameData.h`（`tile_*` 字段）。
+新增模块：引擎侧 `mycraft/`，游戏侧 `mycraft-game/`，**都要在 `mycraft/tests/` 或 `mycraft-game/tests/` 加 `mc-test-<module>`**（AGENTS 强制）。
 
-地形流式/视距解耦 → 增量光照（MC 式增减 BFS）→ 水面动画 → Vulkan captureFrame → 背包/暂停/HUD → 掉落物 → 水面/猪动画 → 猪 AI/受击掉落 → 联机（玩家/方块/掉落物/猪）→ F3/F11/挥手 → 物品图标 → LOD → AO/Mipmap/各向异性 → VSync/全屏热切换 → 按键绑定 → 昼夜天空 → 区块生成线程化 → GameApp 拆分 → 静态发布/UTF-8/异常关闭/宏收敛 → vk_raii 全量迁移 → Linux(WSL) 构建+测试+软渲染验证。
+## 3. 架构要点
 
-## 4. 已知问题 / 下一步（按优先级）
+- **引擎分层**：`mc-core`/`mc-data`/`mc-net`/`mc-window`/`mc-imgui`/`mc-ui`/`mc-asset`/`mc-rhi`(+`mc-rhi-impl`/`-gl`/`-vk`)，聚合目标 `mc`、`mc-headless`；公开头只依赖标准库 + glm。
+- **RHI**：`IDevice` 纯虚；句柄 `BufferRef/TextureRef/PipelineRef/...` 带 generation；Scene 层只依赖 `rhi.hpp`。GL 用 UBO binding 2 模拟 push constant，VK 用原生 push constant。
+- **Vulkan**：全量 Vulkan-Hpp `vk::raii`（instance/device/swapchain/VMA/命令池/描述符/同步对象/管线/采样器/view/surface/submit），**volk 已删**；Windows `/DELAYLOAD:vulkan-1.dll` + 运行期探测，缺 loader 自动回 GL；`MYCRAFT_VULKAN_GPU` 选卡，默认独显优先。单次命令缓冲用栈式 owner（可嵌套）。
+- **游戏**：`clientMain → GameApp`（`game/app/GameApp.hpp` + `GameRun.cpp`）；`GameApp` 持有全部状态，事件/更新/渲染/存档分层；模块 `AppSettings/AppOptions/WorldStore/IconSheet/Pigs/WorldSession`。
+- **世界/存档**：种子重生成 + 覆盖层 `blocks.bin`（12B 头 +16B/格，原子替换，10s 自动存）；`player.json`；旧 `changes.json` 自动导入；**无区块级持久化**。
+- **联机**：1 字节消息类型 + 小端字段；host 权威（方块、掉落物、猪、玩家状态 20Hz）；加入补发快照；客户端位置插值 + Tab 名单；无聊天。
+- **规范**：平台/模块开关只允许在 `config.hpp`（`kPlatformXxx/kEnableXxx` constexpr）；错误用 `std::expected`；接口 `string_view/span`；`nlohmann::JSON_NOEXCEPTION` + `accept()` 预校验；`std::format` 失败 terminate。
 
-1. **性能**：GPU 剔除 + indirect（`indirect_buffer` 已就绪）；LOD 单元生成可移到后台；区块网格化仍在主线程。
-2. **联机**：无聊天；远端玩家/猪无位置插值曲线（线性 mix）；`--host` 与 `mycraft-server` 逻辑重复，可抽公共 `ServerHost`。
-3. **依赖**：`sdl3-image` 计划换 `stb_image`（丢 WebP/AVIF），减少需要编译的依赖。
-4. **WSL GPU**：默认无 NVIDIA ICD，验证的是 llvmpipe；要 GPU 需手动登记 `/usr/lib/wsl/lib` 的 ICD。
-5. 玩法/内容：更多生物、物品栏拖拽、合成；区块级持久化；音频。
+## 4. 已完成（0.5.0 全部内容）
 
-## 5. 踩坑记录（都会再遇到）
+地形流式/视距解耦 → 增量光照 → 水面动画 → captureFrame → 背包/暂停/HUD → 掉落物/手持/挥手 → 天空 → 猪模型/动画/AI/受击掉落 → 联机（玩家/方块/掉落物/猪）→ F3/F11 → 物品图标/最近邻 → LOD → AO/Mipmap/各向异性 → VSync/全屏热切 → 键位绑定 → 区块生成线程化（min fps 136→158）→ GameApp 拆分 → 静态发布/UTF-8/关异常/宏收敛 → vk_raii + 去 volk → Linux(WSL) 构建/测试/软渲染 → 文档/CHANGELOG/发布。
 
-- **clang 并行构建会 OOM 把宿主搞崩**：一律 `--parallel 1`。
-- **PowerShell 多行替换不可靠**（CRLF、反引号）：改多行结构用 `edit`/整文件写；脚本里 `.Replace()` 失败是静默的。
-- **`git status` 是唯一真相**：本会话多次出现"工具报成功但改动未落盘"，每次写文件后立刻查 `git status`。
-- **ctest 必须 `-C <Config>`**（Ninja Multi-Config）；`mc-smoke` 单独跑。
-- **headless 也要处理窗口**：`--screenshot` 用 `--frames` 让进程活够帧数；Vulkan 截图会提前提交本帧。
-- **Edit 工具跨注释边界**会切掉 `/**`，改完读回确认。
-- **AGENTS 新增**：git tag 创建/删除/移动/推送必须先问用户确认。
-- 行尾：`.gitattributes` 强制 LF（`.ps1` 除外），CRLF 警告可忽略。
+## 5. 已知问题 / 下一步（按优先级）
 
-## 6. 关键决策（为什么）
+1. **性能**：GPU 剔除 + indirect（`indirect_buffer` 已就绪未接）；LOD 单元生成移到后台；区块网格化仍主线程。
+2. **联机**：聊天；插值曲线（现为线性 mix）；`--host` 与 `mycraft-server` 逻辑重复，可抽 `ServerHost`。
+3. **依赖**：`sdl3-image` → `stb_image`（丢 WebP/AVIF，少编一个依赖）。
+4. **WSL GPU**：默认无 NVIDIA ICD（验的是 llvmpipe）；要 GPU 手动登记 `/usr/lib/wsl/lib` 的 ICD。
+5. **内容**：更多生物、物品栏拖拽/合成、区块级持久化、音频、HUD 的 Player ID/服务器 tick 仍是 0。
 
-- 自己写 glTF 解析而不是 assimp（体积/构建；只支持核心 2.0）。
-- 禁异常/RTTI：`std::expected` + `nlohmann::JSON_NOEXCEPTION` + `accept()` 预校验；`std::format` 失败 terminate（可接受）。
-- 全静态：用户要求"除 libc 外全静态"；Windows static CRT，Linux glibc/musl 两档。
-- vk_raii 全量迁移并删 volk：句柄所有权清晰、少一层函数指针表；保留函数内即用即弃的裸 vk 调用（staging/barrier 宏）避免噪音。
-- 服务端独立 `mycraft-server`（无窗口、`--host` 保留兼容）：方便线下专用服。
-- 存档用 `blocks.bin` 覆盖层而非区块持久化：改动少、回放简单；旧 `changes.json` 自动迁移。
+## 6. 踩坑记录（都会再遇到）
 
-## 7. 常用检查命令
+- **clang 并行构建 OOM**：一律 `--parallel 1`。
+- **PowerShell 多行替换不可靠**（CRLF/反引号/静默失败）：多行结构用 `edit`/整文件写。
+- **`git status` 是唯一真相**：写完立刻查；本会话出现过多起"改动没落盘"。
+- **ctest 必须 `-C <Config>`**；`mc-smoke` 单独跑。
+- **git tag 创建/删除/移动/推送必须先问用户**（AGENTS）。
+- **`.clang-tidy` 不要全量开风格项**：会产出近 2000 条机械噪声；风格交给 clang-format。
+- **clang-tidy `--fix`** 只在"单检查+单文件"时可靠。
+- **Edit 跨注释边界**会切掉 `/**`，改完读回。
+- 行尾由 `.gitattributes` 强制 LF（`.ps1` 除外），CRLF 警告可忽略。
+- Vulkan 退出期崩溃的三个根因：设备/窗口晚于 `mc::shutdown`、队列句柄先于设备析构、worker 未 join——现状已修，改析构顺序时注意。
+
+## 7. 关键决策（为什么）
+
+- 自写 glTF 核心解析而非 assimp（体积/构建/只支持 2.0 够用）。
+- 关异常/RTTI：`std::expected` + JSON `accept()`；`std::format` 失败 terminate 属可接受。
+- 全静态：用户要求"除 libc 外全静态"；Windows static CRT，Linux glibc/musl 两档（musl 未实测）。
+- vk_raii + 删 volk：所有权清晰、少一层函数表；单次 staging 仍用即用即弃裸调用减少噪音。
+- 覆盖层 `blocks.bin` 而非区块持久化：改动少、回放简单；旧数据自动迁移。
+- 独立 `mycraft-server` 且保留 `--host`：方便专用服，同时单机可一键开房。
+
+## 8. 常用命令
 
 ```powershell
 git -C C:\Dev\projects\mycraft status --short
