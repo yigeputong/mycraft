@@ -164,9 +164,9 @@ const mc::Logger g_log{"app"};
 // 把开关一次列全：--time/--light-stress 这类冷门项写在代码里没人找得到。
 void printUsage() {
     std::printf(
-        "Mycraft next 客户端\n"
+        "Mycraft 客户端\n"
         "\n"
-        "用法：mycraft-next [选项]\n"
+        "用法：mycraft [选项]\n"
         "\n"
         "窗口与录制：\n"
         "  --play                 跳过菜单直接进入游戏\n"

@@ -10,11 +10,11 @@
 ```powershell
 # 完整构建（引擎 + 新客户端 + 两个后端）
 cmake --preset windows-clang
-cmake --build build\clang --config RelWithDebInfo --target mycraft-next
+cmake --build build\clang --config RelWithDebInfo --target mycraft
 
 # 只构建引擎内核（不需要 Vulkan SDK / GPU）
 cmake --preset windows-clang-headless
-cmake --build build\clang-headless --config RelWithDebInfo --target mce-data
+cmake --build build\clang-headless --config RelWithDebInfo --target mc-data
 ```
 
 
@@ -36,9 +36,9 @@ cd build\clang\RelWithDebInfo
 **注意：用例全绿只证明"没崩、管线建成了"，不能证明画面是对的**——
 方向反了、纹理采到黑，用例照样 ok。涉及坐标系的改动必须人眼确认。
 
-### `mycraft-next` 的调试开关
+### `mycraft` 的调试开关
 
-`mycraft-next.exe --help` 会打印完整清单（以它为准）。按用途分：
+`mycraft.exe --help` 会打印完整清单（以它为准）。按用途分：
 
 | 用途 | 开关 |
 |---|---|
@@ -88,26 +88,26 @@ ctest --test-dir build\clang -C RelWithDebInfo -R ecs                    # 只�
 
 | CMake 选项 | target | 公开头 |
 |---|---|---|
-| 总是 | `mce-core` | `core.hpp`（错误/日志/生命周期） |
-| 总是 | `mce-data` | `data.hpp`（方块/物品/语言） |
-| `MC_ENABLE_NET` | `mce-net` | `net.hpp`（传输层） |
-| `MC_ENABLE_WINDOW` | `mce-window` | `window.hpp`、`platform.hpp` |
-| `MC_ENABLE_IMGUI` | `mce-imgui` | `imgui.hpp` |
-| `MC_ENABLE_RHI_GL` / `_VK` | `mce-rhi`（入口，装全部已启用后端） | `rhi.hpp` |
-| `MC_ENABLE_RHI_GL` | `mce-rhi-gl`（公开，可单独链） | —（OpenGL 后端实现） |
-| `MC_ENABLE_RHI_VK` | `mce-rhi-vk`（公开，可单独链） | —（Vulkan 后端实现） |
-| `MC_ENABLE_IMGUI` + 任一 RHI | `mce-ui` | `imgui_renderer.hpp` |
-| 任一 RHI | `mce-asset` | `asset.hpp` |
+| 总是 | `mc-core` | `core.hpp`（错误/日志/生命周期） |
+| 总是 | `mc-data` | `data.hpp`（方块/物品/语言） |
+| `MC_ENABLE_NET` | `mc-net` | `net.hpp`（传输层） |
+| `MC_ENABLE_WINDOW` | `mc-window` | `window.hpp`、`platform.hpp` |
+| `MC_ENABLE_IMGUI` | `mc-imgui` | `imgui.hpp` |
+| `MC_ENABLE_RHI_GL` / `_VK` | `mc-rhi`（入口，装全部已启用后端） | `rhi.hpp` |
+| `MC_ENABLE_RHI_GL` | `mc-rhi-gl`（公开，可单独链） | —（OpenGL 后端实现） |
+| `MC_ENABLE_RHI_VK` | `mc-rhi-vk`（公开，可单独链） | —（Vulkan 后端实现） |
+| `MC_ENABLE_IMGUI` + 任一 RHI | `mc-ui` | `imgui_renderer.hpp` |
+| 任一 RHI | `mc-asset` | `asset.hpp` |
 
 聚合 target：`mc`（全量）、`mc-headless`（core + data）。
 
 RHI 有三层，名字别记混了：
 
-- `mce-rhi-impl` —— `rhi.cpp` 的实现（句柄池、设备分发），**不是给用户链的**；
-- `mce-rhi-gl` / `mce-rhi-vk` —— 两个后端，各自独立成库，公开可见；
-- `mce-rhi` —— **用户入口**，把实现和"当前构建里所有已启用的后端"装在一起。
+- `mc-rhi-impl` —— `rhi.cpp` 的实现（句柄池、设备分发），**不是给用户链的**；
+- `mc-rhi-gl` / `mc-rhi-vk` —— 两个后端，各自独立成库，公开可见；
+- `mc-rhi` —— **用户入口**，把实现和"当前构建里所有已启用的后端"装在一起。
 
-所以只链 `mce-rhi` 就够了。
+所以只链 `mc-rhi` 就够了。
 
 后端不是靠 `#ifdef` 分发的，而是**静态注册表**：每个后端在自己的 TU 里于静态
 初始化期登记一条记录（可用性探测 + 创建函数），`createDevice` 只查表。链接行上
@@ -115,10 +115,10 @@ RHI 有三层，名字别记混了：
 
 ```
 createDevice failed: this graphics backend was not linked into the engine
-(link mc, or mce-rhi which brings every enabled backend)
+(link mc, or mc-rhi which brings every enabled backend)
 ```
 
-这也是 `mce-rhi` 用 `WHOLE_ARCHIVE` 链接后端的唯一原因：后端 TU 里没有被别处
+这也是 `mc-rhi` 用 `WHOLE_ARCHIVE` 链接后端的唯一原因：后端 TU 里没有被别处
 引用的符号，普通链接会把整个 `.obj` 丢掉，登记就不会发生。加后端时记得这条。
 
 未启用模块的公开头会 `#error`，所以"我忘了开开关"会在编译期暴露，不会在运行期变成空指针。
@@ -429,15 +429,15 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
 | 改了着色器没生效 | 没有 `LINK_DEPENDS`，exe 不重链接，`POST_BUILD` 不跑 |
 | 顶点属性找不到 | GL 侧有反射校验会报错；Vulkan 没有反射，只会画糊 |
 | 整屏消失（Vulkan） | 正面绕序与视口翻转方向不匹配，三角形被当背面剔除 |
-| `mce-core` 编不过 / 找不到窗口符号 | `MC_ENABLE_*` 的宏必须定义在**读它的 TU 所属 target** 上 |
+| `mc-core` 编不过 / 找不到窗口符号 | `MC_ENABLE_*` 的宏必须定义在**读它的 TU 所属 target** 上 |
 
 ---
 
 ## 11. 还要做的事
 
-- `mce-net` 只有传输层，协议（握手、版本、断线）留在游戏侧。
-- 旧引擎已在 0.5.0 删除（`mc-client`/`game-server`、`mycraft-android` 一并移除）；现在只剩 `mycraft-next` 一个客户端。
-- 打包用 `scripts/package.ps1`（版本从根 `CMakeLists.txt` 解析，只带 `mycraft-next` + DLL + `assets/`）。
+- `mc-net` 只有传输层，协议（握手、版本、断线）留在游戏侧。
+- 旧引擎已在 0.5.0 删除（`mc-client`/`game-server`、`mycraft-android` 一并移除）；现在只剩 `mycraft` 一个客户端。
+- 打包用 `scripts/package.ps1`（版本从根 `CMakeLists.txt` 解析，只带 `mycraft` + DLL + `assets/`）。
 - 没有 `install()` / `export()`，所以现在还不能被外部项目 `find_package`。
 - 没有应用循环门面（`app.hpp`）——按约定，骨架照第 3 节自己写。
 

@@ -51,7 +51,7 @@ set(MYCRAFT_ENGINE_VERSION_MINOR 5)
 set(MYCRAFT_ENGINE_VERSION_PATCH 0)
 ```
 
-这三个定义以 `PUBLIC` 挂在 `mce-core` 上，C++ 侧只能通过 `core.hpp` 读取：
+这三个定义以 `PUBLIC` 挂在 `mc-core` 上，C++ 侧只能通过 `core.hpp` 读取：
 
 ```cpp
 inline constexpr std::string_view kEngineVersion      = MYCRAFT_ENGINE_VERSION;
@@ -84,18 +84,18 @@ inline constexpr std::uint32_t    kEngineVersionPatch = MYCRAFT_ENGINE_VERSION_P
 
 | CMake 选项 | target | 公开头 |
 |---|---|---|
-| （总是启用） | `mce-core` | `core.hpp` |
-| （总是启用） | `mce-data` | `data.hpp` |
-| `MC_ENABLE_WINDOW` | `mce-window` | `window.hpp`、`platform.hpp` |
-| `MC_ENABLE_NET` | `mce-net` | `net.hpp` |
-| `MC_ENABLE_IMGUI` | `mce-imgui` | `imgui.hpp` |
-| `MC_ENABLE_RHI_GL` / `MC_ENABLE_RHI_VK` | `mce-rhi`（**入口，装全部已启用后端**） | `rhi.hpp` |
-| `MC_ENABLE_RHI_GL` | `mce-rhi-gl`（公开，可单独链） | —（OpenGL 后端实现） |
-| `MC_ENABLE_RHI_VK` | `mce-rhi-vk`（公开，可单独链） | —（Vulkan 后端实现） |
-| `MC_ENABLE_IMGUI` + 任一 RHI | `mce-ui` | `imgui_renderer.hpp` |
-| 任一 RHI | `mce-asset` | `asset.hpp` |
+| （总是启用） | `mc-core` | `core.hpp` |
+| （总是启用） | `mc-data` | `data.hpp` |
+| `MC_ENABLE_WINDOW` | `mc-window` | `window.hpp`、`platform.hpp` |
+| `MC_ENABLE_NET` | `mc-net` | `net.hpp` |
+| `MC_ENABLE_IMGUI` | `mc-imgui` | `imgui.hpp` |
+| `MC_ENABLE_RHI_GL` / `MC_ENABLE_RHI_VK` | `mc-rhi`（**入口，装全部已启用后端**） | `rhi.hpp` |
+| `MC_ENABLE_RHI_GL` | `mc-rhi-gl`（公开，可单独链） | —（OpenGL 后端实现） |
+| `MC_ENABLE_RHI_VK` | `mc-rhi-vk`（公开，可单独链） | —（Vulkan 后端实现） |
+| `MC_ENABLE_IMGUI` + 任一 RHI | `mc-ui` | `imgui_renderer.hpp` |
+| 任一 RHI | `mc-asset` | `asset.hpp` |
 
-聚合 target：`mc`（全量）、`mc-headless`（`mce-core` + `mce-data`）。未启用模块的公开头
+聚合 target：`mc`（全量）、`mc-headless`（`mc-core` + `mc-data`）。未启用模块的公开头
 会 `#error`，不会静默缺符号。
 
 ---
@@ -488,7 +488,7 @@ class ImGuiRenderer {
 };
 ```
 
-`mce-imgui` **不依赖** RHI；把 UI 画进场景是 `mce-ui` 的事，模块边界据此成立。
+`mc-imgui` **不依赖** RHI；把 UI 画进场景是 `mc-ui` 的事，模块边界据此成立。
 
 ## 10. `ecs.hpp` — 实体系统
 
@@ -619,7 +619,7 @@ template <> struct std::hash<mc::ResourceLocation> {
 ## 12. 数学：glm
 
 数学不在引擎里另造一套，直接用 **glm**。它是引擎的**内核依赖**（任何构建都装），
-并且由 `mce-core` 以 `PUBLIC` 方式下发一个编译定义：
+并且由 `mc-core` 以 `PUBLIC` 方式下发一个编译定义：
 
 ```cmake
 GLM_FORCE_DEPTH_ZERO_TO_ONE=1
@@ -691,7 +691,7 @@ class NetListener {
 
 ## 14. 旧引擎（待拆，R7）
 
-> 0.5.0 起新客户端（`mycraft-next`）已覆盖地形/光照/存档/挖放/背包/暂停/掉落物；旧引擎只是还没删。
+> 0.5.0 起新客户端（`mycraft`）已覆盖地形/光照/存档/挖放/背包/暂停/掉落物；旧引擎只是还没删。
 > 删除范围与前置条件见 `docs/RELEASE_0.5.0.md`，删除动作等用户确认后执行，**新代码不要再用下面的旧头**。
 
 | 文件 | 内容 | 去向 |

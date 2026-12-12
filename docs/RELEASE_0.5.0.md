@@ -5,11 +5,11 @@
 
 ## 结论
 
-- 新客户端 `mycraft-next` 已经能完整走一遍：开菜单 → 进世界 → 走/挖/放 → 丢物品/手持 → 退出 → 重进还原。
+- 新客户端 `mycraft` 已经能完整走一遍：开菜单 → 进世界 → 走/挖/放 → 丢物品/手持 → 退出 → 重进还原。
 - 与旧客户端相比仍缺：生物/粒子实体、联机、LOD、assimp 模型（生物/猪）；昼夜天空已补。
 - 旧引擎代码（`mc-client`/`game-server`、`mycraft.cpp`/`Game.cpp` 那套）与 `mycraft-android` 一律保留到补齐之后。
 - 2026-12-11 更新：掉落物、方块持久化、背包/暂停菜单/HUD、Q 丢出/手持方块、版本号 0.4.0→0.5.0 已完成；
-  `README.md`、`CHANGELOG.md`、`scripts/package.ps1`、`.vscode/launch.json` 已按 `mycraft-next` 重写；
+  `README.md`、`CHANGELOG.md`、`scripts/package.ps1`、`.vscode/launch.json` 已按 `mycraft` 重写；
   联机按"0.5.0 单机版"处理（连接弹窗标灰并写明原因）。
 
 ## 功能对比（旧客户端 → 新客户端）
@@ -74,24 +74,24 @@
 
 - 根 `CMakeLists.txt`：`MYCRAFT_BUILD_GAME` 去掉或改描述；`:87` 改 `if(MC_ENABLE_NET)`；删 assimp
   的 `find_package` 与 `vcpkg.json` 的 `game` 特性；删 `add_glsl_shader`/`shader_*`/`copy_assets`
-  的旧目标；`copy_assets` 依赖改 `mycraft-next`（本次已先给 `mycraft-next` 加 POST_BUILD 兜底）。
+  的旧目标；`copy_assets` 依赖改 `mycraft`（本次已先给 `mycraft` 加 POST_BUILD 兜底）。
 - `CMakePresets.json`：删 `game` 特性与 android 预设；`vcpkg.json` 依赖删 assimp，net 的 `sdl3-net` 保留。
 - `mycraft-android/`：仍指向 `mycraft/src/main.cpp` 与旧头，删除或重做后再决定；发布包不要带它。
-- `.vscode/launch.json` 已重写为只指向 `mycraft-next` / `mc-smoke`；旧 `mycraft`/`mycraft-server` 的调试项随旧引擎删除一起移除（本次已先删掉）。
+- `.vscode/launch.json` 已重写为只指向 `mycraft` / `mc-smoke`；旧 `mycraft`/`mycraft-server` 的调试项随旧引擎删除一起移除（本次已先删掉）。
 
 ## 发布验证清单（每次候选版本跑一遍）
 
 ```powershell
-cmake --build build\clang --config RelWithDebInfo --target mycraft-next
+cmake --build build\clang --config RelWithDebInfo --target mycraft
 ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure
 cd build\clang\RelWithDebInfo
 .\mc-smoke.exe --headless                 # 11 项 + 像素回读
 .\mc-smoke.exe --vulkan --headless
-.\mycraft-next.exe --play --headless      # GL，8 帧
-.\mycraft-next.exe --play --headless --vulkan
+.\mycraft.exe --play --headless      # GL，8 帧
+.\mycraft.exe --play --headless --vulkan
 .\mycraft.exe --selftest --expect 0xaab6108e7bf29c8c   # 旧引擎删除前
-.\mycraft-next.exe --play --headless --shaft --verify-light
-.\mycraft-next.exe --play --headless --world <id>       # 存档回归
+.\mycraft.exe --play --headless --shaft --verify-light
+.\mycraft.exe --play --headless --world <id>       # 存档回归
 ```
 
 ## 已知小问题（不阻塞，但要记着）
@@ -105,5 +105,5 @@ cd build\clang\RelWithDebInfo
 
 ```powershell
 build\clang\RelWithDebInfo\mycraft-server.exe --world world_server_test --port 47811 --name Server
-build\clang\RelWithDebInfo\mycraft-next.exe --play --headless --connect 127.0.0.1 --name Guest --frames 80
+build\clang\RelWithDebInfo\mycraft.exe --play --headless --connect 127.0.0.1 --name Guest --frames 80
 ```

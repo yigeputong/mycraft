@@ -57,7 +57,7 @@ Expected<std::shared_ptr<IDevice>> createDevice(Backend backend, const DeviceDes
     if (entry == nullptr || entry->create == nullptr) {
         return failAs<std::shared_ptr<IDevice>>(
             "this graphics backend was not linked into the engine "
-            "(link mc, or mce-rhi which brings every enabled backend)");
+            "(link mc, or mc-rhi which brings every enabled backend)");
     }
     return entry->create(desc);
 }

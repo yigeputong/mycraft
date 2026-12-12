@@ -1,6 +1,6 @@
 # Mycraft
 
-一个用 C++23 从零写起的类 Minecraft 体素游戏：引擎在 `mycraft/`，游戏在新客户端在 `mycraft-game/`（`mycraft-next` 目标）。
+一个用 C++23 从零写起的类 Minecraft 体素游戏：引擎在 `mycraft/`，游戏在新客户端在 `mycraft-game/`（`mycraft` 目标）。
 
 版本 **0.5.0** 对应新引擎的第一版可玩客户端。旧引擎、`mc-client`/`game-server` 与 `mycraft-android` 已在本版删除。
 
@@ -9,7 +9,7 @@
 | 目录 | 内容 |
 | --- | --- |
 | `mycraft/` | 引擎：日志/文件/平台/时钟、数据加载（方块/物品/语言）、窗口、ImGui、RHI（OpenGL + Vulkan 双后端）、资源加载、场景渲染图、net、冒烟测试 `mc-smoke` 与单元测试 |
-| `mycraft-game/` | 游戏：客户端 `mycraft-next`（地形流式 + LOD、光照、水、挖放、存档、背包/暂停菜单、掉落物、联机、猪与战斗）与 `mc-test-*` 单元测试 |
+| `mycraft-game/` | 游戏：客户端 `mycraft`（地形流式 + LOD、光照、水、挖放、存档、背包/暂停菜单、掉落物、联机、猪与战斗）与 `mc-test-*` 单元测试 |
 | `docs/` | `DEVELOPMENT.md`（开发指南）、`ENGINE_API.md`（引擎 API 与后端约定）、`RELEASE_0.5.0.md`（发布检查单） |
 | `AI_CONTEXT.md` | 给 AI 协作者的上下文快照（进度、调试开关、已知问题） |
 
@@ -22,13 +22,13 @@
 cmake --preset windows-clang
 
 # 构建新客户端与冒烟测试
-cmake --build build\clang --config RelWithDebInfo --target mycraft-next
+cmake --build build\clang --config RelWithDebInfo --target mycraft
 
 # 单元测试（doctest + CTest，按模块拆分）
 ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure
 ```
 
-**注意**：只构建 `mycraft-next` 不会刷新它旁边的 `assets/`；语言表/方块数据有改动时同时构建 `copy_assets`（现在已挂在 `mycraft-next` 的 POST_BUILD 上）。
+**注意**：只构建 `mycraft` 不会刷新它旁边的 `assets/`；语言表/方块数据有改动时同时构建 `copy_assets`（现在已挂在 `mycraft` 的 POST_BUILD 上）。
 
 ## 运行
 
@@ -37,10 +37,10 @@ ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure
 
 ```powershell
 cd build\clang\RelWithDebInfo
-.\mycraft-next.exe                      # 主菜单
-.\mycraft-next.exe --play --headless    # 无窗口跑 8 帧自检
-.\mycraft-next.exe --play --headless --vulkan   # Vulkan 后端
-.\mycraft-next.exe --help               # 全部调试开关
+.\mycraft.exe                      # 主菜单
+.\mycraft.exe --play --headless    # 无窗口跑 8 帧自检
+.\mycraft.exe --play --headless --vulkan   # Vulkan 后端
+.\mycraft.exe --help               # 全部调试开关
 ```
 
 常用开关：`--play` 直接进世界、`--headless` 隐藏窗口、`--vulkan`、`--world <id>` 指定存档世界、`--tp x y z`、`--look yaw pitch`、`--dig`/`--place`、`--shaft`/`--pool`、`--screenshot <png> --screenshot-frame N`、`--radius`/`--view`、`--verify-light`、`--time <秒>`。
@@ -64,7 +64,7 @@ cd build\clang\RelWithDebInfo
 
 ```powershell
 build\clang\RelWithDebInfo\mycraft-server.exe --world <世界目录名> --port 47811 --name Server
-build\clang\RelWithDebInfo\mycraft-next.exe --play --connect 127.0.0.1
+build\clang\RelWithDebInfo\mycraft.exe --play --connect 127.0.0.1
 ```
 
 `--host` 仍保留（客户端兼任主机，适合快速联机）；两者的协议与权威逻辑是同一套 `NetSession`。

@@ -92,7 +92,7 @@
 #error "MyCraft: RHI 未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_RHI_GL ON) 和/或 set(MC_ENABLE_RHI_VK ON)，并链接 mc。"
 #endif
 
-// glm 的深度范围必须是 [0,1]；这个宏由 mce-core 作为 PUBLIC 定义下发。
+// glm 的深度范围必须是 [0,1]；这个宏由 mc-core 作为 PUBLIC 定义下发。
 // 在 include glm 之前检查，否则查的是"已经被影响过一遍"的宏状态。
 #if !defined(GLM_FORCE_DEPTH_ZERO_TO_ONE)
 #error "MyCraft: 需要 GLM_FORCE_DEPTH_ZERO_TO_ONE。链 mc 会自动带上；自己找 glm 的话请同样定义它。"

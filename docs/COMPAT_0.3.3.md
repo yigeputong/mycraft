@@ -29,6 +29,6 @@
 ## 验证
 
 ```
-build\clang\RelWithDebInfo\mycraft-next.exe --play --world <旧世界 id> --verify-light
-build\clang\RelWithDebInfo\mycraft-next.exe --selftest --expect 0xaab6108e7bf29c8c
+build\clang\RelWithDebInfo\mycraft.exe --play --world <旧世界 id> --verify-light
+build\clang\RelWithDebInfo\mycraft.exe --selftest --expect 0xaab6108e7bf29c8c
 ```

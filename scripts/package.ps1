@@ -26,12 +26,12 @@ $StageDir = Join-Path $DistDir $Name
 $ZipPath = Join-Path $DistDir "$Name.zip"
 
 # ---- 前置检查：只打包新客户端 ----
-$ClientExe = Join-Path $SourceDir "mycraft-next.exe"
+$ClientExe = Join-Path $SourceDir "mycraft.exe"
 if (-not (Test-Path $ClientExe)) {
-    Write-Error "找不到 $ClientExe，先跑：cmake --build $BuildDir --config $Configuration --target mycraft-next"
+    Write-Error "找不到 $ClientExe，先跑：cmake --build $BuildDir --config $Configuration --target mycraft"
 }
 if (-not (Test-Path (Join-Path $SourceDir "assets\data"))) {
-    Write-Error "找不到 $SourceDir\assets\data，先构建 copy_assets（现在挂在 mycraft-next 的 POST_BUILD 上）"
+    Write-Error "找不到 $SourceDir\assets\data，先构建 copy_assets（现在挂在 mycraft 的 POST_BUILD 上）"
 }
 
 # ---- 清理旧 staging ----

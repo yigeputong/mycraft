@@ -33,18 +33,18 @@ function(mc_add_unit_test name)
     add_test(NAME ${name} COMMAND mc-test-${name})
 endfunction()
 
-# core / ecs / platform / data 只依赖永远存在的 mce-core 与 mce-data。
+# core / ecs / platform / data 只依赖永远存在的 mc-core 与 mc-data。
 mc_add_unit_test(core mc)
 mc_add_unit_test(ecs mc)
 mc_add_unit_test(platform mc)
 mc_add_unit_test(data mc)
 
-# asset 需要贴图解码（mce-asset），scene 只需要 rhi 头——两者都只在图形后端开启时存在。
-if(TARGET mce-asset)
-    mc_add_unit_test(asset mce-asset mce-data)
+# asset 需要贴图解码（mc-asset），scene 只需要 rhi 头——两者都只在图形后端开启时存在。
+if(TARGET mc-asset)
+    mc_add_unit_test(asset mc-asset mc-data)
     # glTF 解析在同一层：坏文件必须给错误而不是崩溃。
-    mc_add_unit_test(gltf mce-asset)
+    mc_add_unit_test(gltf mc-asset)
 endif()
-if(TARGET mce-rhi)
-    mc_add_unit_test(scene mce-rhi)
+if(TARGET mc-rhi)
+    mc_add_unit_test(scene mc-rhi)
 endif()

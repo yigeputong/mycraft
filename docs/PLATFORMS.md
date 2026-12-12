@@ -32,7 +32,7 @@ Linux 与 macOS 的 CMake 预设、代码分支已就位，但尚未在 CI 上�
 
 ```powershell
 cmake --preset windows-clang
-cmake --build build\clang --config RelWithDebInfo --target mycraft-next mycraft-server --parallel 1
+cmake --build build\clang --config RelWithDebInfo --target mycraft mycraft-server --parallel 1
 ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure
 .\scripts\package.ps1            # dist\mycraft-v<版本>-win64.zip
 ```
@@ -42,7 +42,7 @@ ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure
 ```sh
 export VCPKG_ROOT=$HOME/vcpkg
 cmake --preset linux-gcc                       # 或 linux-clang
-cmake --build build/linux-gcc --config RelWithDebInfo --target mycraft-next mycraft-server
+cmake --build build/linux-gcc --config RelWithDebInfo --target mycraft mycraft-server
 ctest --test-dir build/linux-gcc -C RelWithDebInfo --output-on-failure
 ./scripts/package.sh build/linux-gcc            # dist/mycraft-v<版本>-linux-<arch>.tar.gz
 ```
@@ -53,7 +53,7 @@ ctest --test-dir build/linux-gcc -C RelWithDebInfo --output-on-failure
 export VCPKG_ROOT=$HOME/vcpkg
 export VULKAN_SDK=$HOME/VulkanSDK/<版本>/macOS   # 提供 dxc / spirv-cross
 cmake --preset macos-appleclang
-cmake --build build/appleclang --config RelWithDebInfo --target mycraft-next mycraft-server
+cmake --build build/appleclang --config RelWithDebInfo --target mycraft mycraft-server
 ctest --test-dir build/appleclang -C RelWithDebInfo --output-on-failure
 ./scripts/package.sh build/appleclang           # dist/mycraft-v<版本>-macos-<arch>.tar.gz
 ```
@@ -81,7 +81,7 @@ macOS 的系统 OpenGL 最高只有 4.1，而引擎的 OpenGL 后端按 4.6 写�
 
 ## 已知未覆盖'
 
-- **Android / iOS**：旧引擎的 Android 工程已随 0.5.0 删除，新引擎的 `mce-*` 目标可以编成库，
+- **Android / iOS**：旧引擎的 Android 工程已随 0.5.0 删除，新引擎的 `mc-*` 目标可以编成库，
   但没有移动端入口、触摸 UI 与 Vulkan 交换链的移动端适配。
 - **CI**：目前没有 Linux/macOS 流水线，上表"未验证"即字面意思；要真正"保证"，需要各平台
   跑一次 `linux-gcc`/`macos-appleclang` 全量构建 + `ctest` + `mc-smoke --headless`。

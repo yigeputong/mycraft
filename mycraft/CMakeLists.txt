@@ -7,10 +7,10 @@
 # 所以哪怕只想要 OpenGL，Vulkan 的 .obj（连带 volk/VMA）也会被整份拉进来。
 # 拆成独立 target 之后，"不链 = 不存在"，不需要在代码里写 #if。
 #
-# 默认值：所有可选模块 OFF。新消费者什么都不配，得到的就是最小内核 mce-core。
+# 默认值：所有可选模块 OFF。新消费者什么都不配，得到的就是最小内核 mc-core。
 # 本仓库（游戏侧）在根 CMakeLists.txt 里按需打开。
 #
-# 命名：暂时用 mce- 前缀，避免和仍在服役的旧引擎 mc-core / mc-net / mc-client 撞名；
+# 命名：暂时用 mc- 前缀，避免和仍在服役的旧引擎 mc-core / mc-net / mc-client 撞名；
 # 旧引擎删除时统一改回 mc- 前缀（只动 CMake，不动代码）。
 # ============================================================
 option(MC_ENABLE_WINDOW "MyCraft: 窗口与输入（SDL video）" OFF)
@@ -28,7 +28,7 @@ set(MC_DETAIL_LOG_DEFS
 )
 # 必须是**目录级**定义：这个宏决定 Logger::debug() 是否有实体，
 # 而 debug() 在头文件里是模板——哪个 TU 看不到它，哪个 TU 里的诊断就整体消失。
-# 之前只挂给 mce-core，结果两个 RHI 后端的日志全被编译成了空操作。
+# 之前只挂给 mc-core，结果两个 RHI 后端的日志全被编译成了空操作。
 add_compile_definitions(${MC_DETAIL_LOG_DEFS})
 
 # ---- 引擎版本：唯一真相在这里 ----
@@ -40,21 +40,21 @@ set(MYCRAFT_ENGINE_VERSION_MAJOR 0)
 set(MYCRAFT_ENGINE_VERSION_MINOR 5)
 set(MYCRAFT_ENGINE_VERSION_PATCH 0)
 
-# ---- mce-core：日志 / 文件 / 平台 / 时钟 / 生命周期（永远存在）----
-add_library(mce-core STATIC
+# ---- mc-core：日志 / 文件 / 平台 / 时钟 / 生命周期（永远存在）----
+add_library(mc-core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/init.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/log.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/file.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/platform.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/clock.cpp
 )
-target_include_directories(mce-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(mce-core
+target_include_directories(mc-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(mc-core
     PUBLIC SDL3::SDL3
            glm::glm
     PRIVATE project_options project_sanitizer
 )
-target_compile_definitions(mce-core
+target_compile_definitions(mc-core
     PUBLIC MC_ENABLE_CORE=1
            # 引擎的裁剪空间约定：深度 [0,1]、Y 向下。这个宏必须在 include glm 之前
            # 生效，所以走 PUBLIC 编译定义而不是在某个头里 #define。
@@ -66,39 +66,39 @@ target_compile_definitions(mce-core
     PRIVATE ${MC_DETAIL_LOG_DEFS}
 )
 
-# ---- mce-data：方块 / 物品 / 语言表 ----# 只依赖 core 与 nlohmann/json。解析、校验、诊断全在这里，不碰窗口与图形，
+# ---- mc-data：方块 / 物品 / 语言表 ----# 只依赖 core 与 nlohmann/json。解析、校验、诊断全在这里，不碰窗口与图形，
 # 所以服务端和 --validate-data 这类纯命令行工具都能直接用。
-add_library(mce-data STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/data_loader.cpp)
-target_link_libraries(mce-data
-    PUBLIC mce-core
+add_library(mc-data STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/data_loader.cpp)
+target_link_libraries(mc-data
+    PUBLIC mc-core
     PRIVATE nlohmann_json::nlohmann_json project_options project_sanitizer
 )
-target_compile_definitions(mce-data PUBLIC MC_ENABLE_DATA=1)
+target_compile_definitions(mc-data PUBLIC MC_ENABLE_DATA=1)
 
-# ---- mce-net：传输层（TCP + 长度前缀分帧）----
+# ---- mc-net：传输层（TCP + 长度前缀分帧）----
 # 只搬传输，不含协议：握手、版本号、消息类型都是游戏的语义，留在游戏侧。
 if(MC_ENABLE_NET)
-    add_library(mce-net STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/net.cpp)
-    target_link_libraries(mce-net
-        PUBLIC mce-core SDL3_net::SDL3_net
+    add_library(mc-net STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/net.cpp)
+    target_link_libraries(mc-net
+        PUBLIC mc-core SDL3_net::SDL3_net
         PRIVATE project_options project_sanitizer
     )
-    target_compile_definitions(mce-net PUBLIC MC_ENABLE_NET=1)
+    target_compile_definitions(mc-net PUBLIC MC_ENABLE_NET=1)
 endif()
 
-# ---- mce-window：窗口、事件、输入 ----
+# ---- mc-window：窗口、事件、输入 ----
 if(MC_ENABLE_WINDOW)
-    add_library(mce-window STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/window.cpp)
-    target_link_libraries(mce-window
-        PUBLIC mce-core
+    add_library(mc-window STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/window.cpp)
+    target_link_libraries(mc-window
+        PUBLIC mc-core
         PRIVATE project_options project_sanitizer
     )
-    target_compile_definitions(mce-window PUBLIC MC_ENABLE_WINDOW=1)
+    target_compile_definitions(mc-window PUBLIC MC_ENABLE_WINDOW=1)
 endif()
 
-# ---- mce-imgui：ImGui 平台层（事件 + NewFrame，不含渲染后端）----
+# ---- mc-imgui：ImGui 平台层（事件 + NewFrame，不含渲染后端）----
 if(MC_ENABLE_IMGUI)
-    add_library(mce-imgui STATIC
+    add_library(mc-imgui STATIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/imgui.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_draw.cpp
@@ -108,46 +108,46 @@ if(MC_ENABLE_IMGUI)
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/misc/cpp/imgui_stdlib.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends/imgui_impl_sdl3.cpp
     )
-    target_include_directories(mce-imgui PUBLIC
+    target_include_directories(mc-imgui PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/misc/cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends
     )
-    target_link_libraries(mce-imgui
-        PUBLIC mce-window
+    target_link_libraries(mc-imgui
+        PUBLIC mc-window
         PRIVATE project_options project_sanitizer
     )
-    target_compile_definitions(mce-imgui PUBLIC MC_ENABLE_IMGUI=1)
+    target_compile_definitions(mc-imgui PUBLIC MC_ENABLE_IMGUI=1)
 endif()
 
-# ---- mce-rhi-impl：接口 / 句柄池 / 设备分发（不含具体后端）----
-# 这一层是"实现"，不是用户入口。用户入口是下面的聚合目标 mce-rhi。
+# ---- mc-rhi-impl：接口 / 句柄池 / 设备分发（不含具体后端）----
+# 这一层是"实现"，不是用户入口。用户入口是下面的聚合目标 mc-rhi。
 if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
-    add_library(mce-rhi-impl STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/rhi.cpp)
-    target_link_libraries(mce-rhi-impl
-        PUBLIC mce-window
+    add_library(mc-rhi-impl STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/rhi.cpp)
+    target_link_libraries(mc-rhi-impl
+        PUBLIC mc-window
         PRIVATE project_options project_sanitizer
     )
-    target_compile_definitions(mce-rhi-impl PUBLIC MC_ENABLE_RHI=1)
+    target_compile_definitions(mc-rhi-impl PUBLIC MC_ENABLE_RHI=1)
 endif()
 
 if(MC_ENABLE_RHI_GL)
-    add_library(mce-rhi-gl STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/backend_opengl.cpp)
-    target_link_libraries(mce-rhi-gl
-        PUBLIC mce-rhi-impl
+    add_library(mc-rhi-gl STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/backend_opengl.cpp)
+    target_link_libraries(mc-rhi-gl
+        PUBLIC mc-rhi-impl
         PRIVATE glad::glad project_options project_sanitizer
     )
-    target_compile_definitions(mce-rhi-gl PUBLIC MC_ENABLE_RHI_GL=1)
+    target_compile_definitions(mc-rhi-gl PUBLIC MC_ENABLE_RHI_GL=1)
 endif()
 
 if(MC_ENABLE_RHI_VK)
-    add_library(mce-rhi-vk STATIC
+    add_library(mc-rhi-vk STATIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/backend_vulkan.cpp
         # VMA 的实现体必须单独占一个 TU（见文件头注释）
         ${CMAKE_CURRENT_SOURCE_DIR}/src/vma_impl.cpp
     )
-    target_link_libraries(mce-rhi-vk
-        PUBLIC mce-rhi-impl
+    target_link_libraries(mc-rhi-vk
+        PUBLIC mc-rhi-impl
         PRIVATE
             volk::volk
             ${MYCRAFT_VULKAN_LOADER}
@@ -155,80 +155,80 @@ if(MC_ENABLE_RHI_VK)
             project_options
             project_sanitizer
     )
-    target_compile_definitions(mce-rhi-vk PUBLIC MC_ENABLE_RHI_VK=1)
+    target_compile_definitions(mc-rhi-vk PUBLIC MC_ENABLE_RHI_VK=1)
 endif()
 
-# ---- mce-rhi：用户入口，装所有已启用的后端 ----
-# 任何时候链 mce-rhi 就能拿到"当前构建里能用的全部后端"，不需要再记得链
-# mce-rhi-gl / mce-rhi-vk —— 忘了链就会在链接期报 createOpenGLDevice 未定义，
+# ---- mc-rhi：用户入口，装所有已启用的后端 ----
+# 任何时候链 mc-rhi 就能拿到"当前构建里能用的全部后端"，不需要再记得链
+# mc-rhi-gl / mc-rhi-vk —— 忘了链就会在链接期报 createOpenGLDevice 未定义，
 # 那种错误和"后端没编进来"长得一样，很难查。
 # 两个后端 target 本身仍然是公开的：想只拿某一个后端的实现（例如写后端自测）
-# 可以直接链 mce-rhi-gl / mce-rhi-vk。
+# 可以直接链 mc-rhi-gl / mc-rhi-vk。
 #
 # WHOLE_ARCHIVE 是必需的：后端靠静态初始化往注册表里登记，而静态库里没有别处
 # 引用的 .obj 在普通链接下会被整个丢掉，登记就不会发生（症状是"后端明明链了，
 # createDevice 却说不存在"）。
 if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
-    add_library(mce-rhi INTERFACE)
-    target_link_libraries(mce-rhi INTERFACE mce-rhi-impl)
+    add_library(mc-rhi INTERFACE)
+    target_link_libraries(mc-rhi INTERFACE mc-rhi-impl)
     if(MC_ENABLE_RHI_GL)
-        target_link_libraries(mce-rhi INTERFACE "$<LINK_LIBRARY:WHOLE_ARCHIVE,mce-rhi-gl>")
+        target_link_libraries(mc-rhi INTERFACE "$<LINK_LIBRARY:WHOLE_ARCHIVE,mc-rhi-gl>")
     endif()
     if(MC_ENABLE_RHI_VK)
-        target_link_libraries(mce-rhi INTERFACE "$<LINK_LIBRARY:WHOLE_ARCHIVE,mce-rhi-vk>")
+        target_link_libraries(mc-rhi INTERFACE "$<LINK_LIBRARY:WHOLE_ARCHIVE,mc-rhi-vk>")
     endif()
 endif()
 
-# ---- mce-ui：ImGui 的渲染后端（把 draw data 翻译成场景层 packet）----
-# 单独一个 target 而不是塞进 mce-imgui：平台层（事件 + NewFrame）不应该被 RHI 拖下水，
+# ---- mc-ui：ImGui 的渲染后端（把 draw data 翻译成场景层 packet）----
+# 单独一个 target 而不是塞进 mc-imgui：平台层（事件 + NewFrame）不应该被 RHI 拖下水，
 # "只在有图形后端的构建里才存在"这件事由这里的条件决定。
 if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
-    add_library(mce-ui STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/imgui_renderer.cpp)
-    target_link_libraries(mce-ui
-        PUBLIC mce-imgui mce-rhi
+    add_library(mc-ui STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/imgui_renderer.cpp)
+    target_link_libraries(mc-ui
+        PUBLIC mc-imgui mc-rhi
         PRIVATE project_options project_sanitizer
     )
-    target_compile_definitions(mce-ui PUBLIC MC_ENABLE_UI=1)
+    target_compile_definitions(mc-ui PUBLIC MC_ENABLE_UI=1)
 endif()
 
-# ---- mce-asset：贴图与着色器的加载（PNG -> 数组贴图、按后端挑 SPIR-V 变体）----
+# ---- mc-asset：贴图与着色器的加载（PNG -> 数组贴图、按后端挑 SPIR-V 变体）----
 if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
-    add_library(mce-asset STATIC
+    add_library(mc-asset STATIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/asset.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/gltf.cpp
     )
-    target_link_libraries(mce-asset
-        PUBLIC mce-rhi SDL3_image::SDL3_image
+    target_link_libraries(mc-asset
+        PUBLIC mc-rhi SDL3_image::SDL3_image
         # glTF 的 JSON 解析用 nlohmann；它是 PRIVATE——消费方不需要看见这条依赖。
         PRIVATE nlohmann_json::nlohmann_json project_options project_sanitizer
     )
-    target_compile_definitions(mce-asset PUBLIC MC_ENABLE_ASSET=1)
+    target_compile_definitions(mc-asset PUBLIC MC_ENABLE_ASSET=1)
 endif()
 
 # ---- 聚合目标 ----
 # mc：本仓库用的全集（业务层链这一个就够）；mc-headless：无窗口/无图形的最小组合，
 # 它同时是一份可编译的断言——core 里一旦混进窗口依赖，它就编不过。
 add_library(mc INTERFACE)
-target_link_libraries(mc INTERFACE mce-core mce-data)
+target_link_libraries(mc INTERFACE mc-core mc-data)
 if(MC_ENABLE_NET)
-    target_link_libraries(mc INTERFACE mce-net)
+    target_link_libraries(mc INTERFACE mc-net)
 endif()
 
 add_library(mc-headless INTERFACE)
-target_link_libraries(mc-headless INTERFACE mce-core mce-data)
+target_link_libraries(mc-headless INTERFACE mc-core mc-data)
 
 if(MC_ENABLE_WINDOW)
-    target_link_libraries(mc INTERFACE mce-window)
+    target_link_libraries(mc INTERFACE mc-window)
 endif()
 if(MC_ENABLE_IMGUI)
-    target_link_libraries(mc INTERFACE mce-imgui)
+    target_link_libraries(mc INTERFACE mc-imgui)
 endif()
 if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
-    target_link_libraries(mc INTERFACE mce-ui)
+    target_link_libraries(mc INTERFACE mc-ui)
 endif()
 if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
-    # mce-rhi 已经把两个后端装进去了，这里不用再挨个列。
-    target_link_libraries(mc INTERFACE mce-rhi mce-asset)
+    # mc-rhi 已经把两个后端装进去了，这里不用再挨个列。
+    target_link_libraries(mc INTERFACE mc-rhi mc-asset)
 endif()
 
 # ============================================================
@@ -272,7 +272,7 @@ endif()
 # ============================================================
 # 单元测试：每个模块一个可执行文件（mc-test-<module>），注册到 CTest。
 # 这些都是纯 CPU、无窗口的测试，所以 headless 配置（MC_ENABLE_* 全关）也能跑；
-# 依赖 mce-asset / mce-rhi 的模块按目标是否存在自动裁剪。
+# 依赖 mc-asset / mc-rhi 的模块按目标是否存在自动裁剪。
 # ============================================================
 if(NOT ANDROID AND MYCRAFT_BUILD_TESTS AND MYCRAFT_BUILD_UNIT_TESTS)
     add_subdirectory(tests)

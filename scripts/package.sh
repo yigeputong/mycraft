@@ -32,15 +32,15 @@ case "$(uname -m)" in
 esac
 
 OUT="$BUILD_DIR/$CONFIG"
-if [ ! -f "$OUT/mycraft-next" ]; then
-    echo "找不到 $OUT/mycraft-next，先构建：cmake --build --preset ..." >&2
+if [ ! -f "$OUT/mycraft" ]; then
+    echo "找不到 $OUT/mycraft，先构建：cmake --build --preset ..." >&2
     exit 1
 fi
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
-cp "$OUT/mycraft-next" "$STAGE/"
+cp "$OUT/mycraft" "$STAGE/"
 [ -f "$OUT/mycraft-server" ] && cp "$OUT/mycraft-server" "$STAGE/"
 cp -R "$OUT/assets" "$STAGE/assets"
 cp README.md CHANGELOG.md "$STAGE/"

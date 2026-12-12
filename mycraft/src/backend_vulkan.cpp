@@ -3332,7 +3332,7 @@ Expected<std::shared_ptr<IDevice>> createVulkanDevice(const DeviceDesc& desc) {
 // =============================================================================
 // 注册
 //
-// 同 backend_opengl.cpp：静态初始化期登记，依赖 mce-rhi 的 WHOLE_ARCHIVE 链接。
+// 同 backend_opengl.cpp：静态初始化期登记，依赖 mc-rhi 的 WHOLE_ARCHIVE 链接。
 // =============================================================================
 
 namespace {

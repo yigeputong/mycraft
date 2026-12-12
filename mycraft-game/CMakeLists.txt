@@ -1,5 +1,5 @@
 # ============================================================
-# mycraft-game：新引擎客户端（mycraft-next）与单元测试
+# mycraft-game：新引擎客户端（mycraft）与单元测试
 #
 # 旧引擎客户端（game-server / mycraft / mycraft-server / 旧 GLSL）已在
 # 0.5.0 删除；这里只保留新引擎的客户端与按模块拆分的 CTest 目标。
@@ -13,7 +13,7 @@
     # 不碰旧引擎的 mc-client / game-server——"新客户端不依赖旧引擎"
     # 这条约束因此是可编译验证的。
     if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
-        add_executable(mycraft-next
+        add_executable(mycraft
             ${CMAKE_CURRENT_SOURCE_DIR}/src/clientMain.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
@@ -42,17 +42,17 @@
             ${CMAKE_CURRENT_SOURCE_DIR}/src/server/WorldGenerator.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/server/DensityFunctionJson.cpp
         )
-        target_include_directories(mycraft-next PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+        target_include_directories(mycraft PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
         # nlohmann_json 用来读写 level.json / settings.json——引擎的数据层把它当
         # PRIVATE 依赖，游戏侧要自己用就得显式链接。
-        target_link_libraries(mycraft-next PRIVATE mc nlohmann_json::nlohmann_json
+        target_link_libraries(mycraft PRIVATE mc nlohmann_json::nlohmann_json
                                                  project_options project_sanitizer)
-        target_compile_definitions(mycraft-next PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
+        target_compile_definitions(mycraft PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
 
         # 地形着色器：HLSL 源 → DXC → 后端产物，再接进 assets/shaders。
         set(MYCRAFT_NEXT_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/next_shaders)
         include(${CMAKE_SOURCE_DIR}/mycraft/cmake/MyCraftShaders.cmake)
-        mc_add_shaders(mycraft-next
+        mc_add_shaders(mycraft
             SOURCES
                 shaders/terrain.vert.hlsl
                 shaders/terrain.frag.hlsl
@@ -65,21 +65,21 @@
     shaders/lod.frag.hlsl
             OUTPUT_DIR ${MYCRAFT_NEXT_SHADER_DIR}
         )
-        add_custom_command(TARGET mycraft-next POST_BUILD
+        add_custom_command(TARGET mycraft POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 ${MYCRAFT_NEXT_SHADER_DIR}
-                $<TARGET_FILE_DIR:mycraft-next>/assets/shaders
-            COMMENT "Copying next-client shaders next to mycraft-next"
+                $<TARGET_FILE_DIR:mycraft>/assets/shaders
+            COMMENT "Copying client shaders next to mycraft"
         )
-        # 语言表/方块数据/贴图也必须跟着走：只编 mycraft-next 时（copy_assets 挂在
+        # 语言表/方块数据/贴图也必须跟着走：只编 mycraft 时（copy_assets 挂在
         # 旧 mycraft 目标上）玩家会看到原始 key 与缺失的方块定义。
-        add_custom_command(TARGET mycraft-next POST_BUILD
+        add_custom_command(TARGET mycraft POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 ${CMAKE_CURRENT_SOURCE_DIR}/assets
-                $<TARGET_FILE_DIR:mycraft-next>/assets
-            COMMENT "Copying game assets next to mycraft-next"
+                $<TARGET_FILE_DIR:mycraft>/assets
+            COMMENT "Copying game assets next to mycraft"
         )
-        set_property(TARGET mycraft-next APPEND PROPERTY LINK_DEPENDS ${mycraft-next_SHADER_OUTPUTS})
+        set_property(TARGET mycraft APPEND PROPERTY LINK_DEPENDS ${mycraft_SHADER_OUTPUTS})
     endif()
 
 # ============================================================
