@@ -30,6 +30,11 @@
 #include "vulkan_common.hpp"
 #include "vma_raii.hpp"
 
+// 动态 dispatcher 的唯一实例：volk 负责填函数指针，这里定义存储。
+namespace vk::detail {
+DispatchLoaderDynamic defaultDispatchLoaderDynamic;
+}
+
 #include "MyCraft/core.hpp"
 #include "MyCraft/rhi.hpp"
 #include "MyCraft/window.hpp"
@@ -1508,6 +1513,10 @@ void VkDeviceImpl::createInstance() {
         return;
     }
     volkLoadInstance(m_instance);
+    // Vulkan-Hpp 的 dispatcher 直接复用 volk 取到的入口，避免二次加载 loader。
+    // 这样后续迁移到 vk::raii 时，raii 对象可以直接用这套函数指针。
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(vkGetInstanceProcAddr);
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(m_instance, vkGetInstanceProcAddr);
 
     if (!validation) {
         return;
@@ -1649,6 +1658,7 @@ void VkDeviceImpl::createDevice() {
         return;
     }
     volkLoadDevice(m_device);
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(m_instance, vkGetInstanceProcAddr, m_device, vkGetDeviceProcAddr);
     vkGetDeviceQueue(m_device, m_queue_family, 0, &m_queue);
 
     VkPhysicalDeviceProperties properties{};
