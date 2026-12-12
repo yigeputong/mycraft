@@ -51,7 +51,7 @@ cd build\clang\RelWithDebInfo
 | 定位 | `--tp x y z`、`--look yaw pitch`、`--find-water`、`--seed N`、`--assets <dir>` |
 | 世界改动 | `--dig`、`--place`、`--shaft`、`--pool`、`--drop-test`（模拟按 Q 丢出快捷栏整组） |
 | 半径/光照 | `--radius N`（旧语义：可见=流式）、`--view N`（只覆盖可见）、`--verify-light`、`--light-stress N` |
-| 画面/UI | `--spin DEG`、`--time S`（水面相位）、`--anim S`（模型动画相位）、`--tod H`（天空时刻，0-24，默认 8）、`--no-depth`、`--paused`、`--inventory` |
+| 画面/UI | `--spin DEG`、`--time S`（水面相位）、`--anim S`（模型动画相位）、`--tod H`（天空时刻，0-24，默认 8）、`--fly`（不落重力，俯瞰/看远景 LOD 用）、`--no-depth`、`--paused`、`--inventory` |
 | 联机 | `--host [PORT]`（本机开服并作为房主，默认端口 47811）、`--connect HOST[:PORT]`（连到房主，客户端先握手拿种子再建世界）、`--name NAME`（玩家名）、`--port N`、`--frames N`（headless 跑 N 帧再退出，联调时让进程多活一会儿） |
 
 `--paused`/`--inventory` 存在的原因：headless 下按不了键，而暂停菜单与背包只能靠按键打开——

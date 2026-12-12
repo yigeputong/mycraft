@@ -97,6 +97,7 @@ else()
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/ModelRenderer.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/PlayerMesh.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/PlayerRenderer.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/world/LodRenderer.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/net/NetSession.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/world/Raycast.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/player/Player.cpp
@@ -123,6 +124,8 @@ else()
     shaders/sky.frag.hlsl
     shaders/model.vert.hlsl
     shaders/model.frag.hlsl
+    shaders/lod.vert.hlsl
+    shaders/lod.frag.hlsl
             OUTPUT_DIR ${MYCRAFT_NEXT_SHADER_DIR}
         )
         add_custom_command(TARGET mycraft-next POST_BUILD
@@ -274,4 +277,14 @@ if(NOT ANDROID AND MYCRAFT_BUILD_TESTS AND MYCRAFT_BUILD_UNIT_TESTS)
         mc doctest::doctest project_options project_sanitizer
     )
     add_test(NAME net COMMAND mc-test-net)
+
+    # LOD 规划：环带/单元宽度/负坐标枚举（纯 CPU，不需要设备）。
+    add_executable(mc-test-lod
+        tests/lod_tests.cpp
+    )
+    target_include_directories(mc-test-lod PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-lod PRIVATE
+        doctest::doctest project_options project_sanitizer
+    )
+    add_test(NAME lod COMMAND mc-test-lod)
 endif()

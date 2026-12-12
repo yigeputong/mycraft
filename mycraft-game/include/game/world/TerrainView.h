@@ -144,6 +144,11 @@ public:
     /** \returns 上一次 `addPackets` 通过裁剪、实际提交的区块数。 */
     [[nodiscard]] std::size_t visibleChunkCount() const noexcept { return m_visible_chunks; }
 
+    /// 方块图集（TerrainView 拥有；LOD 走同一套 Texture2DArray，借它采样）。
+    [[nodiscard]] mc::TextureHandle atlasTexture() const noexcept {
+        return m_atlas.valid() ? m_atlas.handle() : mc::TextureHandle{};
+    }
+
     /** \returns 已上传的顶点总数。 */
     [[nodiscard]] std::size_t vertexCount() const noexcept { return m_vertex_total; }
 

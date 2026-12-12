@@ -898,13 +898,8 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
             ImGui::Separator();
             ImGui::Spacing();
 
-            // LOD 在 0.5.0 还没实现；开关先标灰并给说明，免得看起来能调但其实没接线。
-            ImGui::BeginDisabled(true);
+            // LOD 已实现：勾选后远景用低模环带，距离上限仍是原生视距的 16 倍。
             ImGui::Checkbox(tr(data, "options.video.enable_lod"), &state.enable_lod);
-            ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("%s", tr(data, "options.video.not_implemented"));
-            ImGui::BeginDisabled(true);
             ImGui::BeginDisabled(!state.enable_lod);
             ImGui::TextUnformatted(tr(data, "options.video.lod_distance"));
             ImGui::SameLine(textOffset);
@@ -916,7 +911,6 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
                 state.lod_render_distance = minLodDist;
             if (state.lod_render_distance > maxLodDist)
                 state.lod_render_distance = maxLodDist;
-            ImGui::EndDisabled();
             ImGui::EndDisabled();
             ImGui::Spacing();
             ImGui::Separator();

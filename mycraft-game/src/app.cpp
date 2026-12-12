@@ -55,6 +55,7 @@
 #include "game/world/TerrainView.h"
 #include "game/world/Sky.h"
 #include "game/world/SkyRenderer.h"
+#include "game/world/LodRenderer.h"
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
 
@@ -750,6 +751,7 @@ void printUsage() {
         "  --paused               以暂停菜单打开的状态启动\n"
         "  --inventory            以背包打开的状态启动\n"
         "  --find-water           传送到附近的水面上方\n"
+        "  --fly                  不落重力（调试远景/俯瞰）\n"
         "\n"
         "联机：\n"
         "  --host [port]          本进程开服（默认 47811）\n"
@@ -1009,6 +1011,7 @@ int App::run() const {
         game::world::TerrainView terrain;
         game::world::TerrainWorld terrain_world;
         game::world::SkyRenderer sky;
+    game::world::LodRenderer lod_renderer;
         std::uint32_t world_seed = m_options.connect ? connected_seed : m_options.seed;
 
         // 当前打开的世界。空 = 临时世界（--play 不带 --world）：不读也不写档案，
@@ -1126,6 +1129,14 @@ int App::run() const {
             state.selected_world_id = current_world_id;
             world_active = !current_world_dir.empty();
             spawn_pigs(player.position);
+            // LOD 的单元缓存与生成器都绑定种子：换世界整块重建（图集/管线复用）。
+            // 启动时 TerrainView 还没初始化（没有图集），等下面初始化完再建一次。
+            if (terrain.ready()) {
+                lod_renderer.shutdown();
+                if (!lod_renderer.initialize(*device, data, world_seed, terrain.atlasTexture())) {
+                    g_log.warn("lod     : 初始化失败，远景 LOD 关闭");
+                }
+            }
             g_log.info("world   : {}（种子 {}；玩家 {:.1f}, {:.1f}, {:.1f}；方块改动 {} 处）", current_world_id,
                        world_seed, player.position.x, player.position.y, player.position.z,
                        terrain_world.edits().size());
@@ -1380,6 +1391,14 @@ int App::run() const {
                                pig_animation.duration);
                 }
             }
+        }
+
+        // 远景 LOD：图集在 TerrainView 里，初始化顺序必须排在其后。
+        if (!lod_renderer.initialize(*device, data, world_seed, terrain.atlasTexture())) {
+            g_log.warn("lod     : 初始化失败，远景 LOD 关闭");
+        } else {
+            g_log.info("lod     : 远景 LOD 就绪（单元 {} 区块，采样 {} 级）", game::world::kLodUnitCells,
+                       game::world::lodLevelCount(std::max(state.render_distance, 1), 64));
         }
 
         // 远端玩家：盒子皮肤 + 模型管线，与猪共用 model 着色器。
@@ -1771,6 +1790,14 @@ int App::run() const {
                 terrain_world.ensureAround(player_chunk_x, player_chunk_z, radii.stream);
                 // 先补新的、再扔旧的：反过来的话，重建网格的那一帧相邻区块会读到空气。
                 terrain_world.trim(player_chunk_x, player_chunk_z, radii.stream + 1);
+                // 远景 LOD 在主线程按帧预算补单元；关掉开关时传 0（已建好的保留，不主动删）。
+                if (lod_renderer.ready()) {
+                    const int lod_distance = state.enable_lod
+                                                 ? std::clamp(state.lod_render_distance,
+                                                              std::max(radii.view, 1), 64)
+                                                 : 0;
+                    lod_renderer.update(*device, player.position, radii.view, lod_distance);
+                }
                 // 流式半径与可视半径分开之后，这两个数字不再相等，值得在启动日志里留痕。
                 if (radii.view != last_view_radius || radii.stream != last_stream_radius) {
                     last_view_radius = radii.view;
@@ -2042,6 +2069,7 @@ int App::run() const {
             // 开销最多 6 格体素，比让 UI 自己持有世界引用干净。
             state.has_local_player = true;
             state.world_chunk_count = terrain_world.chunks().size();
+            state.lod_unit_count = lod_renderer.unitCount();
             const glm::vec3 hud_eye = game::player::eye(player);
             const game::world::RayHit hud_hit =
                 game::world::raycastBlocks(terrain_world, hud_eye, game::player::forward(player), kReachDistance);
@@ -2085,6 +2113,8 @@ int App::run() const {
             if (!sky.ready()) {
                 world.setClearColor(0.42F, 0.66F, 0.92F, 1.0F);
             }
+            // 远景先画（旧客户端也是 LOD 在前）：同深度测试下顺序不影响结果。
+            lod_renderer.addPackets(world, projection * view, time_of_day);
             terrain.addPackets(world, projection * view, animation_time_seconds,
                                game::world::ViewCull{
                                    .center_chunk_x = player_chunk_x,
@@ -2284,6 +2314,7 @@ int App::run() const {
         }
         device->waitIdle();
         sky.shutdown();
+        lod_renderer.shutdown();
         player_renderer.shutdown();
         pig_renderer.shutdown();
         terrain.shutdown();
