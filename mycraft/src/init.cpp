@@ -9,7 +9,9 @@
 #endif
 
 #include "SDL3/SDL_init.h"
-#include "SDL3/SDL_init.h"
+#define SDL_MAIN_HANDLED
+#include "SDL3/SDL_main.h"
+#undef SDL_MAIN_HANDLED
 
 namespace mc {
 namespace {
@@ -59,6 +61,9 @@ Status init(const Config& config) {
 #endif
 
     const SDL_InitFlags flags = toSdlFlags(g_config.features);
+    // main.hpp 不再包装入口：窗口子系统由普通 main 直接启动，所以要先告诉 SDL
+    // "入口已经准备好了"，否则 SDL_Init(VIDEO) 在部分平台上会拒绝工作。
+    SDL_SetMainReady();
     if (flags != 0 && !SDL_Init(flags)) {
         return fail(SDL_GetError());
     }

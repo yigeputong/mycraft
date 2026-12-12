@@ -883,27 +883,23 @@ GltfAnimation mergeAnimations(const GltfModel& model) {
 }
 
 Expected<GltfModel> loadGltf(const std::string& path) {
-    try {
-        auto bytes = readWholeFile(path);
-        if (!bytes) {
-            return failAs<GltfModel>(errorText(bytes.error()));
-        }
-        if (bytes->size() >= 4 && readU32Le(bytes->data()) == kGlbMagic) {
-            auto parsed = parseGlb(*bytes, path);
-            if (!parsed) {
-                return failAs<GltfModel>(errorText(parsed.error()));
-            }
-            return build(parsed->root, std::move(parsed->buffers), path);
-        }
-        auto parsed = parseGltfJson(*bytes, path);
+    auto bytes = readWholeFile(path);
+    if (!bytes) {
+        return failAs<GltfModel>(errorText(bytes.error()));
+    }
+    if (bytes->size() >= 4 && readU32Le(bytes->data()) == kGlbMagic) {
+        auto parsed = parseGlb(*bytes, path);
         if (!parsed) {
             return failAs<GltfModel>(errorText(parsed.error()));
         }
-        std::vector<std::vector<std::byte>> no_bin;
-        return build(parsed->root, std::move(no_bin), path);
-    } catch (const std::exception& e) {
-        return failAs<GltfModel>(std::string("glTF 解析异常: ") + e.what() + " @ " + path);
+        return build(parsed->root, std::move(parsed->buffers), path);
     }
+    auto parsed = parseGltfJson(*bytes, path);
+    if (!parsed) {
+        return failAs<GltfModel>(errorText(parsed.error()));
+    }
+    std::vector<std::vector<std::byte>> no_bin;
+    return build(parsed->root, std::move(no_bin), path);
 }
 
 }  // namespace mc

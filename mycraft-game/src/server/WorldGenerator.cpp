@@ -278,7 +278,8 @@ Biome BiomeFromString(std::string_view s) {
         return Biome::Swamp;
     if (s == "MangroveSwamp")
         return Biome::MangroveSwamp;
-    throw std::runtime_error("Unknown biome name: " + std::string(s));
+    // 引擎关闭异常：未知群系名退化为 Swamp（数据层校验会另行报诊断）。
+    return Biome::Swamp;
 }
 
 // 地形生成直接依赖的方块名字。

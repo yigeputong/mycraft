@@ -100,7 +100,7 @@ DFPtr ParseNode(const nlohmann::json& j, const PerlinNoise& noise) {
         });
     }
 
-    throw std::runtime_error("Unknown density node type: " + type);
+    return std::make_shared<Constant>(0.0F);  // 引擎关闭异常：未知节点退化为常量 0
 }
 
 }  // namespace

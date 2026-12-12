@@ -38,6 +38,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -438,11 +439,39 @@ public:
     template <typename... Args>
     std::string LangF(std::string_view key, Args&&... args) const {
         const std::string_view raw = Lang(key);
-        try {
-            return std::vformat(std::string(raw), std::make_format_args(args...));
-        } catch (const std::format_error&) {
-            return std::string(raw);
+        // 引擎关闭异常：不能走 std::vformat 的 format_error。这里只支持
+        // {0}/{1}… 这类数字占位符（翻译文件里也只用到这种），其余原样输出。
+        const std::array<std::string, sizeof...(Args)> parts{std::format("{}", args)...};
+        std::string out;
+        out.reserve(raw.size() + 8U);
+        for (std::size_t i = 0; i < raw.size(); ++i) {
+            if (raw[i] == '{') {
+                if (i + 1U < raw.size() && raw[i + 1U] == '{') {
+                    out.push_back('{');
+                    ++i;
+                    continue;
+                }
+                std::size_t j = i + 1U;
+                std::size_t index = 0;
+                bool has_digits = false;
+                while (j < raw.size() && raw[j] >= '0' && raw[j] <= '9') {
+                    index = index * 10U + static_cast<std::size_t>(raw[j] - '0');
+                    has_digits = true;
+                    ++j;
+                }
+                if (has_digits && j < raw.size() && raw[j] == '}' && index < parts.size()) {
+                    out.append(parts[index]);
+                    i = j;
+                    continue;
+                }
+            } else if (raw[i] == '}' && i + 1U < raw.size() && raw[i + 1U] == '}') {
+                out.push_back('}');
+                ++i;
+                continue;
+            }
+            out.push_back(raw[i]);
         }
+        return out;
     }
 
     /**

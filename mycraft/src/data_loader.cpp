@@ -125,11 +125,15 @@ bool ReadJsonFile(const std::string& fullPath, const std::string& fileName, json
         return false;
     }
     const std::string text(reinterpret_cast<const char*>(raw->data()), raw->size());
-    try {
-        out = json::parse(text);
-    } catch (const std::exception& e) {
-        diags.push_back(
-            {.severity = Severity::Error, .source = fileName, .message = std::string("JSON parse error: ") + e.what()});
+    // 引擎关闭异常：先用 accept() 预校验，parse(..., false) 再返回 discarded，
+    // 坏 JSON 走诊断而不是抛异常。
+    if (!json::accept(text)) {
+        diags.push_back({.severity = Severity::Error, .source = fileName, .message = "JSON parse error: 不是合法 JSON"});
+        return false;
+    }
+    out = json::parse(text, nullptr, false);
+    if (out.is_discarded()) {
+        diags.push_back({.severity = Severity::Error, .source = fileName, .message = "JSON parse error: 解析失败"});
         return false;
     }
     return true;

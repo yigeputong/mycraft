@@ -12,55 +12,32 @@
 /**
  * # CategoryMain
  *
- * 程序入口点的平台适配。
+ * 程序入口约定。
  *
- * 引擎的其它公开头都不碰第三方库，只有这一个例外：它必须让编译器和平台看到
- * "真正的入口函数"。所以把它单独放一个头，并且**只在一个 .cpp 里包含它**——
- * 就是写着 main() 的那个文件。
+ * 引擎现在**不再包装平台入口**：Windows 上就是普通控制台子系统 + 标准
+ * `int main(int, char*[])`，其它平台同理。包含本头只是给业务一个明确的
+ * "入口在这一层"的约定位置，不引入任何第三方头（包括 SDL3）。
  *
- * 包含它之后，照常写 `int main(int argc, char** argv)` 就行：
+ * 使用方式：
  *
  * \code
  * #include <MyCraft/main.hpp>
  * #include <MyCraft/core.hpp>
  *
- * int main(int argc, char** argv) {
+ * int main(int argc, char* argv[]) {
  *     // ...
  * }
  * \endcode
  *
- * 两个必须遵守的细节：
+ * SDL 的入口初始化由引擎在 `mc::init()` 里完成（调用 `SDL_SetMainReady()`），
+ * 调用方不需要、也不应该手动处理。
  *
- * - **签名要写成 `int main(int argc, char* argv[])`**（或等价的 `char**`）。
- *   写 `char* const*` 这类"更 const"的形式时，改名后的函数类型与 SDL 声明的
- *   `SDL_main` 不匹配，会得到 `undefined symbol: SDL_main` 这种与真因无关的错误。
- * - **只在一个翻译单元里包含**。它把 `main` 重定义成 `SDL_main`，多个 TU 同时包含
- *   会互相打架。
-
- * 各平台被它自动处理掉的部分：
- *
- * - **Windows**：提供 `WinMain` / `wWinMain`，把控制台与窗口子系统都接上，
- *   并从命令行重建 argv（引号由平台层处理）；
- * - **Android**：不提供 `main`，入口在 Java 侧，经 JNI 调进来，这里提供对接层；
- * - **其它平台**：提供标准的 `main` 包装。
- *
- * 平台差异全部由 SDL 的入口层吸收，所以引擎与游戏只认 `main(int, char**)` 这一种写法。
- *
- * ## 退出码
- *
- * 入口包装把 `main` 的返回值原样交还给平台，所以 `return app.run();` 这类写法
- * 和原生程序语义一致。
- *
- * ## 想自己管入口
- *
- * 定义 `MYCRAFT_MAIN_HANDLED` 后再包含本头（或干脆不包含），一切入口适配都不生成，
- * 由调用方自己提供平台入口并调用 `SDL_SetMainReady()`。
+ * 需要自己接管入口时直接不包含本头即可；`MYCRAFT_MAIN_HANDLED` 宏仅为兼容
+ * 旧代码保留，定义与否行为一致（本头已不含任何平台代码）。
  *
  * \since This header is available since MyCraft 0.5.0.
  */
 
 #pragma once
 
-#if !defined(MYCRAFT_MAIN_HANDLED)
-#include <SDL3/SDL_main.h>
-#endif
+// 有意为空：入口就是标准 main。保留这个头让业务侧不必关心平台差异。

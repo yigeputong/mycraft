@@ -3259,11 +3259,8 @@ ICommandBuffer& VkDeviceImpl::frameCommandBuffer() {
 void VkDeviceImpl::submit(ICommandBuffer& commands) {
     // 语义：把这条命令缓冲**追加到本帧**，与主缓冲一起在 endFrame() 提交。
     // 不在这里立即 vkQueueSubmit——那样会绕开帧同步（信号量/围栏按帧轮转）。
-    auto* object = dynamic_cast<VkCommandBufferImpl*>(&commands);
-    if (object == nullptr) {
-        vkLog().error("submit(ICommandBuffer&): 命令缓冲不属于本后端，已忽略");
-        return;
-    }
+    // 引擎关闭 RTTI：接口约定只传入本后端的命令缓冲。
+    auto* object = static_cast<VkCommandBufferImpl*>(&commands);
     // 提交前必须先结束渲染段，否则它带着未关闭的 render area 进队。
     object->end();
     m_secondary_commands.push_back(object->handle());
