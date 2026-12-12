@@ -690,6 +690,8 @@ private:
     std::array<std::optional<vk::raii::DescriptorPool>, kMaxFramesInFlight> m_descriptor_pool_owners{};
 
     std::optional<vk::raii::CommandPool> m_command_pool_owner;
+    // beginSingleTime 会被嵌套调用（上传 → 生成 mipmap），用栈保存每一层的一次性命令缓冲。
+    std::vector<vk::raii::CommandBuffers> m_single_time_stack;
     VkCommandPool m_command_pool = VK_NULL_HANDLE;
     std::uint32_t m_frames_in_flight = 2;
     std::uint32_t m_frame_index = 0;
@@ -2235,30 +2237,37 @@ void VkDeviceImpl::transitionImage(VkCommandBuffer cmd, VkImage image, VkImageLa
 }
 
 VkCommandBuffer VkDeviceImpl::beginSingleTime() {
-    VkCommandBufferAllocateInfo alloc{};
-    alloc.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    alloc.commandPool = m_command_pool;
-    alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    alloc.commandBufferCount = 1;
-
-    VkCommandBuffer cmd = VK_NULL_HANDLE;
-    if (vkAllocateCommandBuffers(m_device, &alloc, &cmd) != VK_SUCCESS) {
+    if ( !m_device_owner || !m_command_pool_owner ) {
         return VK_NULL_HANDLE;
     }
-    VkCommandBufferBeginInfo begin{};
-    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    vkBeginCommandBuffer(cmd, &begin);
-    return cmd;
+    vk::CommandBufferAllocateInfo alloc{};
+    alloc.commandPool = *m_command_pool_owner;
+    alloc.level = vk::CommandBufferLevel::ePrimary;
+    alloc.commandBufferCount = 1;
+    auto buffers = m_device_owner->allocateCommandBuffers( alloc );
+    if ( !buffers ) {
+        return VK_NULL_HANDLE;
+    }
+    m_single_time_stack.emplace_back( std::move( *buffers ) );
+    const vk::CommandBuffer cmd_handle = m_single_time_stack.back().front();
+    vk::CommandBufferBeginInfo begin{};
+    begin.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
+    if ( !cmd_handle.begin( begin ) ) {
+        m_single_time_stack.pop_back();
+        return VK_NULL_HANDLE;
+    }
+    return static_cast<VkCommandBuffer>( cmd_handle );
 }
 
 void VkDeviceImpl::endSingleTime(VkCommandBuffer cmd) {
-    if (cmd == VK_NULL_HANDLE) {
+    if (cmd == VK_NULL_HANDLE || m_single_time_stack.empty()) {
         return;
     }
-    vkEndCommandBuffer(cmd);
+    const vk::CommandBuffer cmd_handle = m_single_time_stack.back().front();
+    if ( !cmd_handle.end() ) {
+        vkLog().error( "endSingleTime: vkEndCommandBuffer 失败" );
+    }
     if ( m_queue_owner ) {
-        const vk::CommandBuffer cmd_handle{ cmd };
         vk::SubmitInfo submit{};
         submit.setCommandBuffers( cmd_handle );
         if ( !m_queue_owner->submit( submit ) ) {
@@ -2266,7 +2275,8 @@ void VkDeviceImpl::endSingleTime(VkCommandBuffer cmd) {
         }
         m_queue_owner->waitIdle();
     }
-    vkFreeCommandBuffers(m_device, m_command_pool, 1, &cmd);
+    // 析构时 vkFreeCommandBuffers 归还给 command pool。
+    m_single_time_stack.pop_back();
 }
 
 void VkDeviceImpl::destroySwapchain() {
