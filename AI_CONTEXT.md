@@ -38,7 +38,7 @@
 2. ~~玩家存档（坐标/朝向/背包）未做~~（已做：`saves/<id>/player.json`，菜单进世界读档、返回菜单/退出写回；背包目前只序列化 `type+count`，因为游戏还没有物品玩法，读档时用 `RefreshItemStackComponents` 重灌组件表）。
 2.1 ~~方块改动不落盘（退出重进恢复原样）~~（已做：`saves/<id>/blocks.bin` 覆盖层，见 `game/world/TerrainWorld` 的 `edits()/setEdits()/revision()`；`mc-test-world` 覆盖挖一格→重载→还原、去重、trim 后重生成等契约。仍是"覆盖层 + 按 seed 重生成"，没有区块持久化）。
 3. ~~水面是静态第 0 帧，未做动画~~（已做：仍取 `water_still.png` 的第 0 帧，动画靠 `water.frag` 里的 UV 扰动/漂移/高光，不换帧；时间经 push constant 传入，`--time` 可复现同一相位）。
-4. ~~Vulkan 的 `captureFrame` 未实现~~（已做：交换链加 `TRANSFER_SRC_BIT`，抓取时 PRESENT→TRANSFER_SRC→拷贝到 CPU 可见缓冲→转回 PRESENT，提交后用围栏等 GPU 落盘；`endFrame()` 通过 `m_frame_submitted` 跳过重复提交，只做 present。交换链通常是 BGRA，读回时换序成 RGBA 并把行序翻转成 GL 的"从下往上"，两个后端的 PNG 截图现在一致）。
+4. ~~Vulkan 的 `captureFrame` 未实现~~（已做：交换链加 `TRANSFER_SRC_BIT`，抓取时 PRESENT→TRANSFER_SRC→拷贝到 CPU 可见缓冲→转回 PRESENT，提交后用围栏等 GPU 落盘；`endFrame()` 通过 `m_frame_submitted` 跳过重复提交，只做 present。交换链通常是 BGRA，读回时换序成 RGBA 并把行序翻转成 GL 的"从下往上"，两个后端的 PNG 截图现在一致）。Vulkan 后端已全部改用 Vulkan-Hpp（`vk::raii` + `std::expected`，创建失败不再走异常），volk 已移除（dispatcher 直接初始化），loader 在 Windows 上 `DELAYLOAD` + 运行期探测。
 5. ~~光照用简化模型（无 section 分块、无增量增删）~~（已做：增量加/减 BFS，`setBlock` 只动受影响的光网；存储仍是区块整列数组、不是 MC 的 section 稀疏表，留到需要省内存时再拆；`--verify-light` 可把当前光照与"从方块数据全量重做"逐格对比，`--light-stress N` 随机挖放 N 次（每次还原）专压加/减两个方向，配合 `--verify-light` 逐次校验）。
 6. 下一步（补齐后再评估 0.5.0，逐项对比与删除清单见 `docs/RELEASE_0.5.0.md`）：更多实体与生物行为（猪已能随机走动、受击掉血并被击杀掉落猪排；还没有寻路/繁殖/其它生物）、音频（旧客户端其实没有音频，不算差距）、合成与物品玩法、旧引擎与旧客户端清理（`mycraft-android` 也指向旧源码，需要一并处理）。文档方面 `README.md`/`CHANGELOG.md`/`scripts/package.ps1`/`.vscode/launch.json` 已按 `mycraft` 重写；`docs/DEVELOPMENT.md` 与 `docs/ENGINE_API.md` 里仍夹着旧引擎内容，等旧代码删掉时统一重写。
 

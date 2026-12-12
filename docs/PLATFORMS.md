@@ -5,8 +5,8 @@ macOS 的预设与代码分支已就位但未验证；下表如实标注。
 
 ## 链接策略（发布用的就是这套）
 
-- **除 libc 外全部静态**：第三方库（SDL3、glm、nlohmann、volk、VMA）用 vcpkg 静态三元组编成 `.lib`/`.a`；
-  Windows 的 MSVC CRT 也静态（`x64-windows-static`），客户端/服务端不依赖 VC++ 运行库。
+- **除 libc 外全部静态**：第三方库（SDL3、glm、nlohmann、VMA）用 vcpkg 静态三元组编成 `.lib`/`.a`；
+  Windows 的 MSVC CRT 也静态（`x64-windows-static`），客户端/服务端不依赖 VC++ 运行库。Vulkan loader（`vulkan-1.dll` / `libvulkan.so.1`）是系统运行时组件，Windows 侧用 `/DELAYLOAD` + 运行期探测，缺失时优雅降级到 OpenGL。
 - Linux 有两种发布物：
   - `x64-linux-static`：静态第三方库 + libstdc++/libgcc，**libc 仍是 glibc**（构建机与运行机 glibc 版本需兼容）。
   - `x64-linux-musl-static`：musl 工具链编译，**完全静态**（libc 一起静态），产物不依赖任何 glibc 符号，

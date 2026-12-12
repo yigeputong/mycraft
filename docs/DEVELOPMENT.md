@@ -365,7 +365,7 @@ mc::Expected<mc::TextureRef> load(const std::string& path) {
 | Git | 版本管理 | — |
 | sccache | 编译缓存（可选） | 缺了自动跳过 |
 
-**不用单独装的**：SDL3、SDL3_image、SDL3_net、volk、vulkan-headers、VMA、glm、
+**不用单独装的**：SDL3、SDL3_image、SDL3_net、vulkan-headers、VMA、glm、
 nlohmann-json、glad —— 全部由 vcpkg 拉。
 
 两个环境变量：
@@ -405,7 +405,7 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
   | （默认） | `nlohmann-json`、`libiconv`、`sdl3` |
   | `image` | `sdl3-image[jpeg,png]` |
   | `graphics-gl` | `glad[extensions]` |
-  | `graphics-vk` | `vulkan-headers`、`volk`、`vulkan-memory-allocator`、`sdl3[vulkan]` |
+  | `graphics-vk` | `vulkan-headers`、`vulkan-memory-allocator`、`sdl3[vulkan]`（loader 用系统 `vulkan-1.dll`/`libvulkan.so.1`） |
   | `net` | `sdl3-net` |
 
   `headless` 预设用 `VCPKG_MANIFEST_NO_DEFAULT_FEATURES` 只装默认那一组，
