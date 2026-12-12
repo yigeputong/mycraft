@@ -463,4 +463,153 @@ void GameApp::saveAndShutdown() {
     m_running = false;
 }
 
+void GameApp::onEvent(const mc::Event& event) {
+    switch (event.type) {
+        case mc::Event::Type::Quit:
+        case mc::Event::Type::WindowClosed:
+            m_running = false;
+            break;
+        case mc::Event::Type::KeyPressed:
+            handleKeyPressed(event.key, true, event.shift, event.ctrl, event.alt);
+            break;
+        case mc::Event::Type::KeyReleased:
+            handleKeyPressed(event.key, false, event.shift, event.ctrl, event.alt);
+            break;
+        case mc::Event::Type::MouseMoved:
+            handleMouseMoved(event.mouse_dx, event.mouse_dy);
+            break;
+        case mc::Event::Type::MouseWheel:
+            if (m_window->relativeMouse() && event.wheel_y != 0.0F) {
+                const int delta = event.wheel_y > 0.0F ? -1 : 1;
+                m_state.hotbar_index = static_cast<std::uint8_t>(
+                    (static_cast<int>(m_state.hotbar_index) + delta + game::ui::kHotbarSize) %
+                    game::ui::kHotbarSize);
+            }
+            break;
+        case mc::Event::Type::MouseButtonPressed:
+            if (m_window->relativeMouse()) {
+                handleMouseButton(event.button, true);
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+void GameApp::handleKeyPressed(mc::Key key, bool down, bool shift, bool ctrl, bool) {
+    // 设置页正在等新键：吞掉这次按键，写进绑定列表并标记待保存。
+    if (down && !m_state.rebinding_action.empty()) {
+        if (key != mc::Key::Escape) {
+            for (auto& [action, name] : m_state.key_bindings) {
+                if (action == m_state.rebinding_action) {
+                    name = keyName(key);
+                    m_state.bindings_dirty = true;
+                    m_state.apply_pending = true;
+                    break;
+                }
+            }
+        }
+        m_state.rebinding_action.clear();
+        return;
+    }
+
+    if (key == m_keys["MoveForward"]) { m_key_forward = down; return; }
+    if (key == m_keys["MoveBack"]) { m_key_back = down; return; }
+    if (key == m_keys["MoveLeft"]) { m_key_left = down; return; }
+    if (key == m_keys["MoveRight"]) { m_key_right = down; return; }
+    if (key == m_keys["Jump"]) { m_key_jump = down; return; }
+    if (key == m_keys["Sneak"]) { m_key_crouch = down; return; }
+    if (key == m_keys["Sprint"]) { m_key_sprint = down; return; }
+    if (key == m_keys["ToggleFly"]) {
+        if (down) {
+            m_player.flying = !m_player.flying;
+            m_player.velocity = glm::vec3(0.0F);
+        }
+        return;
+    }
+    if (key == m_keys["OpenBackpack"]) {
+        if (down) {
+            m_state.inventory_open = !m_state.inventory_open;
+            m_state.paused = false;
+        }
+        return;
+    }
+    if (key == m_keys["Drop"]) {
+        if (down) {
+            m_request_drop = true;
+            m_request_drop_all = shift || ctrl;
+        }
+        return;
+    }
+
+    switch (key) {
+        case mc::Key::Num1:
+        case mc::Key::Num2:
+        case mc::Key::Num3:
+        case mc::Key::Num4:
+        case mc::Key::Num5:
+        case mc::Key::Num6:
+        case mc::Key::Num7:
+        case mc::Key::Num8:
+        case mc::Key::Num9:
+            if (down) {
+                m_state.hotbar_index =
+                    static_cast<std::uint8_t>(static_cast<std::size_t>(key) - static_cast<std::size_t>(mc::Key::Num1));
+                const mc::ItemStack& stack = m_state.inventory[static_cast<std::size_t>(m_state.hotbar_index)];
+                g_log.info("选中快捷栏 {}：{}", static_cast<int>(m_state.hotbar_index) + 1,
+                           stack.isEmpty() ? "（空）" : m_data.DisplayNameForItem(stack.type));
+            }
+            return;
+        case mc::Key::Escape:
+            if (down) {
+                if (m_state.inventory_open) {
+                    m_state.inventory_open = false;
+                } else {
+                    m_state.paused = !m_state.paused;
+                }
+            }
+            return;
+        case mc::Key::Tab:
+            // Tab 开关在线玩家列表（联机时看名单，单机只有自己）。
+            if (down) {
+                m_show_player_list = !m_show_player_list;
+            }
+            return;
+        case mc::Key::F3:
+            if (down) {
+                m_state.show_debug = !m_state.show_debug;
+            }
+            return;
+        case mc::Key::F11:
+            if (down) {
+                const bool fullscreen = (SDL_GetWindowFlags(m_window->nativeHandle()) & SDL_WINDOW_FULLSCREEN) != 0;
+                SDL_SetWindowFullscreen(m_window->nativeHandle(), !fullscreen);
+                m_frame.window.fullscreen = !fullscreen;
+                m_applied_fullscreen = !fullscreen;
+            }
+            return;
+        default:
+            return;
+    }
+}
+
+void GameApp::handleMouseMoved(float dx, float dy) {
+    if (m_state.paused || m_state.inventory_open) {
+        return;
+    }
+    m_player_input.look_dx += dx;
+    m_player_input.look_dy += dy;
+}
+
+void GameApp::handleMouseButton(mc::MouseButton button, bool pressed) {
+    if (!pressed) {
+        return;
+    }
+    if (button == mc::MouseButton::Left) {
+        m_request_break = true;
+    } else if (button == mc::MouseButton::Right) {
+        m_request_place = true;
+    }
+}
+
 }  // namespace game::app

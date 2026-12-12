@@ -92,9 +92,9 @@ private:
 
     // 输入。
     void onEvent(const mc::Event& event);
-    void handleKeyPressed(mc::Key key, bool shift, bool ctrl, bool alt);
+    void handleKeyPressed(mc::Key key, bool down, bool shift, bool ctrl, bool alt);
     void handleMouseMoved(float dx, float dy);
-    void handleMouseButton(int button, bool pressed);
+    void handleMouseButton(mc::MouseButton button, bool pressed);
 
     // 更新：再按领域拆。
     void updatePlayer(float dt);
