@@ -22,6 +22,7 @@ vcpkg_installed/
 assets/shaders/build/
 
 # 运行时文件
+dist/
 **/imgui.ini
 
 # =========================
@@ -57,3 +58,4 @@ mycraft-android/.idea/
 # =========================
 .DS_Store
 Thumbs.db
+.git-commit-msg.txt

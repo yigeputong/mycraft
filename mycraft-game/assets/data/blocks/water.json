@@ -1,0 +1,9 @@
+{
+  "display_name": "Water",
+  "item": false,
+  "render": {
+    "tiles": { "all": { "tile": "water_still", "tint": "water" } },
+    "opaque": false, "liquid": true
+  },
+  "properties": { "solid": false, "hardness": 100.0, "tool": "none", "harvest_tier": 0 }
+}

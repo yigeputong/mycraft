@@ -1,277 +1,327 @@
 {
-    "version": 6,
-    "configurePresets": [
-        {
-            "name": "base",
-            "hidden": true,
-            "generator": "Ninja Multi-Config",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
-                "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/triplets",
-                "BUILD_SHARED_LIBS": "OFF",
-                "CMAKE_CXX_STANDARD": "23",
-                "CMAKE_CXX_STANDARD_REQUIRED": "ON"
-            }
-        },
-        {
-            "name": "windows-base",
-            "hidden": true,
-            "inherits": "base",
-            "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
-            "cacheVariables": {
-                "VCPKG_TARGET_TRIPLET": "x64-windows-static-md",
-                "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL"
-            }
-        },
-        {
-            "name": "linux-base",
-            "hidden": true,
-            "inherits": "base",
-            "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
-            "cacheVariables": {
-                "VCPKG_TARGET_TRIPLET": "x64-linux"
-            }
-        },
-        {
-            "name": "android-base",
-            "hidden": true,
-            "inherits": "base",
-            "cacheVariables": {
-                "CMAKE_SYSTEM_NAME": "Android",
-                "ANDROID_PLATFORM": "android-28",
-                "ANDROID_STL": "c++_shared",
-                "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "$env{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake"
-            }
-        },
-        {
-            "name": "windows-msvc",
-            "displayName": "Windows MSVC (Static)",
-            "inherits": "windows-base",
-            "binaryDir": "${sourceDir}/build/msvc"
-        },
-        {
-            "name": "windows-msvc-asan",
-            "displayName": "Windows MSVC ASan (Static)",
-            "inherits": "windows-base",
-            "binaryDir": "${sourceDir}/build/msvc-asan",
-            "cacheVariables": {
-                "SANITIZER": "address"
-            }
-        },
-        {
-            "name": "windows-clang",
-            "displayName": "Windows Clang (Static)",
-            "inherits": "windows-base",
-            "binaryDir": "${sourceDir}/build/clang",
-            "cacheVariables": {
-                "CMAKE_C_COMPILER": "clang-cl",
-                "CMAKE_CXX_COMPILER": "clang-cl"
-            }
-        },
-        {
-            "name": "windows-clang-asan",
-            "displayName": "Windows Clang ASan (Static)",
-            "inherits": "windows-base",
-            "binaryDir": "${sourceDir}/build/clang-asan",
-            "cacheVariables": {
-                "CMAKE_C_COMPILER": "clang-cl",
-                "CMAKE_CXX_COMPILER": "clang-cl",
-                "SANITIZER": "address"
-            }
-        },
-        {
-            "name": "windows-mingw",
-            "displayName": "Windows MinGW (GCC)",
-            "inherits": "base",
-            "binaryDir": "${sourceDir}/build/mingw",
-            "cacheVariables": {
-                "CMAKE_C_COMPILER": "gcc",
-                "CMAKE_CXX_COMPILER": "g++",
-                "VCPKG_TARGET_TRIPLET": "x64-mingw-static",
-                "CMAKE_MSVC_RUNTIME_LIBRARY": "" 
-            }
-        },
-        {
-            "name": "linux-gcc",
-            "displayName": "Linux GCC",
-            "inherits": "linux-base",
-            "binaryDir": "${sourceDir}/build/gcc"
-        },
-        {
-            "name": "linux-gcc-asan",
-            "displayName": "Linux GCC ASan + UBSan",
-            "inherits": "linux-base",
-            "binaryDir": "${sourceDir}/build/gcc-asan",
-            "cacheVariables": {
-                "SANITIZER": "address+undefined"
-            }
-        },
-        {
-            "name": "linux-gcc-tsan",
-            "displayName": "Linux GCC TSan",
-            "inherits": "linux-base",
-            "binaryDir": "${sourceDir}/build/gcc-tsan",
-            "cacheVariables": {
-                "SANITIZER": "thread"
-            }
-        },
-        {
-            "name": "linux-clang",
-            "displayName": "Linux Clang",
-            "inherits": "linux-base",
-            "binaryDir": "${sourceDir}/build/clang",
-            "cacheVariables": {
-                "CMAKE_C_COMPILER": "clang",
-                "CMAKE_CXX_COMPILER": "clang++"
-            }
-        },
-        {
-            "name": "android-arm64-v8a",
-            "displayName": "Android arm64-v8a",
-            "inherits": "android-base",
-            "binaryDir": "${sourceDir}/build/android-arm64-v8a",
-            "cacheVariables": {
-                "ANDROID_ABI": "arm64-v8a",
-                "VCPKG_TARGET_TRIPLET": "arm64-android"
-            }
-        },
-        {
-            "name": "android-x86_64",
-            "displayName": "Android x86_64",
-            "inherits": "android-base",
-            "binaryDir": "${sourceDir}/build/android-x86_64",
-            "cacheVariables": {
-                "ANDROID_ABI": "x86_64",
-                "VCPKG_TARGET_TRIPLET": "x64-android"
-            }
-        }
-    ],
-    "buildPresets": [
-        {
-            "name": "windows-msvc-debug",
-            "displayName": "Windows MSVC Debug",
-            "configurePreset": "windows-msvc",
-            "configuration": "Debug"
-        },
-        {
-            "name": "windows-msvc-relwithdebinfo",
-            "displayName": "Windows MSVC RelWithDebInfo",
-            "configurePreset": "windows-msvc",
-            "configuration": "RelWithDebInfo"
-        },
-        {
-            "name": "windows-msvc-release",
-            "displayName": "Windows MSVC Release",
-            "configurePreset": "windows-msvc",
-            "configuration": "Release"
-        },
-        {
-            "name": "windows-msvc-asan-relwithdebinfo",
-            "displayName": "Windows MSVC ASan (RelWithDebInfo)",
-            "configurePreset": "windows-msvc-asan",
-            "configuration": "RelWithDebInfo"
-        },
-        {
-            "name": "windows-clang-debug",
-            "displayName": "Windows Clang Debug",
-            "configurePreset": "windows-clang",
-            "configuration": "Debug"
-        },
-        {
-            "name": "windows-clang-relwithdebinfo",
-            "displayName": "Windows Clang RelWithDebInfo",
-            "configurePreset": "windows-clang",
-            "configuration": "RelWithDebInfo"
-        },
-        {
-            "name": "windows-clang-release",
-            "displayName": "Windows Clang Release",
-            "configurePreset": "windows-clang",
-            "configuration": "Release"
-        },
-        {
-            "name": "windows-clang-asan-relwithdebinfo",
-            "displayName": "Windows Clang ASan (RelWithDebInfo)",
-            "configurePreset": "windows-clang-asan",
-            "configuration": "RelWithDebInfo"
-        },
-        {
-            "name": "windows-mingw-debug",
-            "displayName": "Windows MinGW Debug",
-            "configurePreset": "windows-mingw",
-            "configuration": "Debug"
-        },
-        {
-            "name": "windows-mingw-release",
-            "displayName": "Windows MinGW Release",
-            "configurePreset": "windows-mingw",
-            "configuration": "Release"
-        },
-        {
-            "name": "linux-gcc-debug",
-            "displayName": "Linux GCC Debug",
-            "configurePreset": "linux-gcc",
-            "configuration": "Debug"
-        },
-        {
-            "name": "linux-gcc-relwithdebinfo",
-            "displayName": "Linux GCC RelWithDebInfo",
-            "configurePreset": "linux-gcc",
-            "configuration": "RelWithDebInfo"
-        },
-        {
-            "name": "linux-gcc-release",
-            "displayName": "Linux GCC Release",
-            "configurePreset": "linux-gcc",
-            "configuration": "Release"
-        },
-        {
-            "name": "linux-gcc-asan-relwithdebinfo",
-            "displayName": "Linux GCC ASan (RelWithDebInfo)",
-            "configurePreset": "linux-gcc-asan",
-            "configuration": "RelWithDebInfo"
-        },
-        {
-            "name": "linux-gcc-tsan-debug",
-            "displayName": "Linux GCC TSan Debug",
-            "configurePreset": "linux-gcc-tsan",
-            "configuration": "Debug"
-        },
-        {
-            "name": "linux-clang-debug",
-            "displayName": "Linux Clang Debug",
-            "configurePreset": "linux-clang",
-            "configuration": "Debug"
-        },
-        {
-            "name": "linux-clang-relwithdebinfo",
-            "displayName": "Linux Clang RelWithDebInfo",
-            "configurePreset": "linux-clang",
-            "configuration": "RelWithDebInfo"
-        },
-        {
-            "name": "android-arm64-v8a-debug",
-            "displayName": "Android arm64-v8a Debug",
-            "configurePreset": "android-arm64-v8a",
-            "configuration": "Debug"
-        },
-        {
-            "name": "android-arm64-v8a-relwithdebinfo",
-            "displayName": "Android arm64-v8a RelWithDebInfo",
-            "configurePreset": "android-arm64-v8a",
-            "configuration": "RelWithDebInfo"
-        },
-        {
-            "name": "android-arm64-v8a-release",
-            "displayName": "Android arm64-v8a Release",
-            "configurePreset": "android-arm64-v8a",
-            "configuration": "Release"
-        },
-        {
-            "name": "android-x86_64-debug",
-            "displayName": "Android x86_64 Debug",
-            "configurePreset": "android-x86_64",
-            "configuration": "Debug"
-        }
-    ]
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja Multi-Config",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+        "BUILD_SHARED_LIBS": "OFF",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/triplets",
+        "CMAKE_CXX_STANDARD": "23",
+        "CMAKE_CXX_STANDARD_REQUIRED": "ON"
+      }
+    },
+    {
+      "name": "windows-base",
+      "hidden": true,
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x64-windows-static",
+        "VCPKG_MANIFEST_FEATURES": "image;graphics-gl;graphics-vk;net",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+      }
+    },
+    {
+      "name": "linux-base",
+      "hidden": true,
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x64-linux-static"
+      }
+    },
+    {
+      "name": "macos-base",
+      "hidden": true,
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "11.0"
+      }
+    },
+    {
+      "name": "macos-appleclang",
+      "displayName": "macOS AppleClang (Vulkan SDK 需装 DXC/spirv-cross)",
+      "inherits": "macos-base",
+      "binaryDir": "${sourceDir}/build/appleclang"
+    },
+    {
+      "name": "macos-appleclang-debug",
+      "displayName": "macOS AppleClang Debug",
+      "inherits": "macos-appleclang",
+      "binaryDir": "${sourceDir}/build/appleclang-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "macos-appleclang-relwithdebinfo",
+      "displayName": "macOS AppleClang RelWithDebInfo",
+      "inherits": "macos-appleclang",
+      "binaryDir": "${sourceDir}/build/appleclang-relwithdebinfo",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "macos-appleclang-release",
+      "displayName": "macOS AppleClang Release",
+      "inherits": "macos-appleclang",
+      "binaryDir": "${sourceDir}/build/appleclang-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "windows-msvc",
+      "displayName": "Windows MSVC (Static)",
+      "inherits": "windows-base",
+      "binaryDir": "${sourceDir}/build/msvc"
+    },
+    {
+      "name": "windows-msvc-asan",
+      "displayName": "Windows MSVC ASan (Static)",
+      "inherits": "windows-base",
+      "binaryDir": "${sourceDir}/build/msvc-asan",
+      "cacheVariables": {
+        "SANITIZER": "address"
+      }
+    },
+    {
+      "name": "windows-clang-headless",
+      "displayName": "Windows Clang Headless (仅引擎，无需 GPU/SDK)",
+      "inherits": "windows-clang",
+      "binaryDir": "${sourceDir}/build/clang-headless",
+      "cacheVariables": {
+        "MYCRAFT_BUILD_GAME": "OFF",
+        "MYCRAFT_BUILD_TESTS": "OFF",
+        "MC_ENABLE_WINDOW": "OFF",
+        "MC_ENABLE_IMGUI": "OFF",
+        "MC_ENABLE_RHI_GL": "OFF",
+        "MC_ENABLE_RHI_VK": "OFF",
+        "MC_ENABLE_NET": "OFF",
+        "VCPKG_MANIFEST_FEATURES": "",
+        "VCPKG_MANIFEST_NO_DEFAULT_FEATURES": "ON"
+      }
+    },
+    {
+      "name": "windows-clang",
+      "displayName": "Windows Clang (Static)",
+      "inherits": "windows-base",
+      "binaryDir": "${sourceDir}/build/clang",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang-cl",
+        "CMAKE_CXX_COMPILER": "clang-cl"
+      }
+    },
+    {
+      "name": "windows-clang-asan",
+      "displayName": "Windows Clang ASan (Static)",
+      "inherits": "windows-base",
+      "binaryDir": "${sourceDir}/build/clang-asan",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang-cl",
+        "CMAKE_CXX_COMPILER": "clang-cl",
+        "SANITIZER": "address"
+      }
+    },
+    {
+      "name": "windows-mingw",
+      "displayName": "Windows MinGW (GCC)",
+      "inherits": "base",
+      "binaryDir": "${sourceDir}/build/mingw",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "VCPKG_TARGET_TRIPLET": "x64-mingw-static",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": ""
+      }
+    },
+    {
+      "name": "linux-gcc",
+      "displayName": "Linux GCC",
+      "inherits": "linux-base",
+      "binaryDir": "${sourceDir}/build/gcc"
+    },
+    {
+      "name": "linux-gcc-asan",
+      "displayName": "Linux GCC ASan + UBSan",
+      "inherits": "linux-base",
+      "binaryDir": "${sourceDir}/build/gcc-asan",
+      "cacheVariables": {
+        "SANITIZER": "address+undefined"
+      }
+    },
+    {
+      "name": "linux-gcc-tsan",
+      "displayName": "Linux GCC TSan",
+      "inherits": "linux-base",
+      "binaryDir": "${sourceDir}/build/gcc-tsan",
+      "cacheVariables": {
+        "SANITIZER": "thread"
+      }
+    },
+    {
+      "name": "linux-clang",
+      "displayName": "Linux Clang",
+      "inherits": "linux-base",
+      "binaryDir": "${sourceDir}/build/clang",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
+      "name": "linux-musl",
+      "displayName": "Linux musl (完全静态；需 musl-tools 或 MUSL_CROSS_ROOT)",
+      "inherits": "linux-base",
+      "binaryDir": "${sourceDir}/build/musl",
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x64-linux-musl-static"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-msvc-debug",
+      "displayName": "Windows MSVC Debug",
+      "configurePreset": "windows-msvc",
+      "configuration": "Debug"
+    },
+    {
+      "name": "windows-msvc-relwithdebinfo",
+      "displayName": "Windows MSVC RelWithDebInfo",
+      "configurePreset": "windows-msvc",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "windows-msvc-release",
+      "displayName": "Windows MSVC Release",
+      "configurePreset": "windows-msvc",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-msvc-asan-relwithdebinfo",
+      "displayName": "Windows MSVC ASan (RelWithDebInfo)",
+      "configurePreset": "windows-msvc-asan",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "windows-clang-debug",
+      "displayName": "Windows Clang Debug",
+      "configurePreset": "windows-clang",
+      "configuration": "Debug"
+    },
+    {
+      "name": "windows-clang-relwithdebinfo",
+      "displayName": "Windows Clang RelWithDebInfo",
+      "configurePreset": "windows-clang",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "windows-clang-release",
+      "displayName": "Windows Clang Release",
+      "configurePreset": "windows-clang",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-clang-asan-relwithdebinfo",
+      "displayName": "Windows Clang ASan (RelWithDebInfo)",
+      "configurePreset": "windows-clang-asan",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "windows-mingw-debug",
+      "displayName": "Windows MinGW Debug",
+      "configurePreset": "windows-mingw",
+      "configuration": "Debug"
+    },
+    {
+      "name": "windows-mingw-release",
+      "displayName": "Windows MinGW Release",
+      "configurePreset": "windows-mingw",
+      "configuration": "Release"
+    },
+    {
+      "name": "linux-gcc-debug",
+      "displayName": "Linux GCC Debug",
+      "configurePreset": "linux-gcc",
+      "configuration": "Debug"
+    },
+    {
+      "name": "linux-gcc-relwithdebinfo",
+      "displayName": "Linux GCC RelWithDebInfo",
+      "configurePreset": "linux-gcc",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "linux-gcc-release",
+      "displayName": "Linux GCC Release",
+      "configurePreset": "linux-gcc",
+      "configuration": "Release"
+    },
+    {
+      "name": "linux-gcc-asan-relwithdebinfo",
+      "displayName": "Linux GCC ASan (RelWithDebInfo)",
+      "configurePreset": "linux-gcc-asan",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "linux-gcc-tsan-debug",
+      "displayName": "Linux GCC TSan Debug",
+      "configurePreset": "linux-gcc-tsan",
+      "configuration": "Debug"
+    },
+    {
+      "name": "linux-clang-debug",
+      "displayName": "Linux Clang Debug",
+      "configurePreset": "linux-clang",
+      "configuration": "Debug"
+    },
+    {
+      "name": "linux-clang-relwithdebinfo",
+      "displayName": "Linux Clang RelWithDebInfo",
+      "configurePreset": "linux-clang",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "macos-appleclang-debug",
+      "displayName": "macOS AppleClang Debug",
+      "configurePreset": "macos-appleclang",
+      "configuration": "Debug"
+    },
+    {
+      "name": "macos-appleclang-relwithdebinfo",
+      "displayName": "macOS AppleClang RelWithDebInfo",
+      "configurePreset": "macos-appleclang",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "macos-appleclang-release",
+      "displayName": "macOS AppleClang Release",
+      "configurePreset": "macos-appleclang",
+      "configuration": "Release"
+    },
+    {
+      "name": "linux-musl-release",
+      "displayName": "Linux musl Release（全静态）",
+      "configurePreset": "linux-musl",
+      "configuration": "Release"
+    }
+  ]
 }

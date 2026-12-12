@@ -1,0 +1,42 @@
+# 1. 核心规则：自动处理文本文件，并在仓库内统一使用 LF 换行
+* text=auto eol=lf
+
+# 2. C/C++ 源码与构建脚本：使用 LF 换行，并增强 diff 显示
+*.c       text diff=cpp
+*.h       text diff=cpp
+*.cpp     text diff=cpp
+*.hpp     text diff=cpp
+*.cc      text diff=cpp
+*.cxx     text diff=cpp
+*.inl     text diff=cpp
+
+# CMake 和脚本必须是 LF，否则在 Linux 里执行会报错
+*.cmake   text eol=lf
+CMakeLists.txt text eol=lf
+*.sh      text eol=lf
+*.py      text eol=lf
+*.bat     text eol=crlf
+
+# 3. Windows 专属文件：强制使用 CRLF
+*.ps1     text eol=crlf
+*.sln     text eol=crlf
+*.vcxproj text eol=crlf
+*.vcxproj.filters text eol=crlf
+
+# 4. 二进制资产：禁止 Git 文本转换，禁止 diff
+*.png     binary
+*.jpg     binary
+*.jpeg    binary
+*.tga     binary
+*.wav     binary
+*.ogg     binary
+*.mp3     binary
+*.glb     binary
+*.gltf    binary
+*.fbx     binary
+*.zip     binary
+*.7z      binary
+*.jar     binary
+*.ttf     binary
+*.otf     binary
+*.woff2   binary
