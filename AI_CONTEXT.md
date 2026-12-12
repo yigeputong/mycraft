@@ -42,6 +42,13 @@
 5. ~~光照用简化模型（无 section 分块、无增量增删）~~（已做：增量加/减 BFS，`setBlock` 只动受影响的光网；存储仍是区块整列数组、不是 MC 的 section 稀疏表，留到需要省内存时再拆；`--verify-light` 可把当前光照与"从方块数据全量重做"逐格对比，`--light-stress N` 随机挖放 N 次（每次还原）专压加/减两个方向，配合 `--verify-light` 逐次校验）。
 6. 下一步（补齐后再评估 0.5.0，逐项对比与删除清单见 `docs/RELEASE_0.5.0.md`）：更多实体与生物行为（猪已能随机走动、受击掉血并被击杀掉落猪排；还没有寻路/繁殖/其它生物）、音频（旧客户端其实没有音频，不算差距）、合成与物品玩法、旧引擎与旧客户端清理（`mycraft-android` 也指向旧源码，需要一并处理）。文档方面 `README.md`/`CHANGELOG.md`/`scripts/package.ps1`/`.vscode/launch.json` 已按 `mycraft` 重写；`docs/DEVELOPMENT.md` 与 `docs/ENGINE_API.md` 里仍夹着旧引擎内容，等旧代码删掉时统一重写。
 
+## 平台验证
+
+- Windows：`windows-clang` + `x64-windows-static`（Release，静态 CRT）验证构建、`ctest` 14/14、smoke GL/VK。
+- Linux（WSL2 Ubuntu 24.04）：`linux-clang`（Clang 23.1.8、静态三方库）构建 149 目标、`ctest -C Debug` 14/14、
+  `mycraft --vulkan --frames 8` 产出 `/tmp/linux.png`（169 KB）。本机 NVIDIA ICD 可被发现，但默认选中的是 llvmpipe，
+  还没有真正用上 5060；`scripts/wsl-verify.sh` 可一键复验。
+
 ## 规矩
 
 - `docs/ENGINE_API.md` 抄引擎 API，`docs/DEVELOPMENT.md` 写"怎么按顺序用"（旧的 `docs/IMPLEMENTATION_STATUS.md` 已不存在，别按它找进度）。
