@@ -43,6 +43,11 @@
 #define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC 1
 #endif
 #include <cassert>
+#include <expected>
+
+// 无异常模式下，创建函数返回 std::expected<对象, vk::Result>。
+#define VULKAN_HPP_EXPECTED std::expected
+#define VULKAN_HPP_UNEXPECTED std::unexpected
 #define VULKAN_HPP_ASSERT_ON_RESULT(condition) assert(condition)
 #include <vulkan/vulkan.hpp>
 #include <vulkan/vulkan_raii.hpp>

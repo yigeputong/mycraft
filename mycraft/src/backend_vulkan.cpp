@@ -28,6 +28,7 @@
 #include <vector>
 // volk 与 VMA 必须按固定顺序进来，统一收在 vulkan_common.hpp 里
 #include "vulkan_common.hpp"
+#include "vma_raii.hpp"
 
 #include "MyCraft/core.hpp"
 #include "MyCraft/rhi.hpp"
