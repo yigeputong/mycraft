@@ -112,7 +112,7 @@ private:
     void submitRender();
 
     // 世界/实体/存档助手。
-    void enterWorld(std::string_view id, const Radii& radii);
+    bool enterWorld(std::string_view id, const Radii& radii);
     void spawnPigs(const glm::vec3& spawn_center);
     bool damagePig(std::size_t index, glm::vec3 direction);
     void recordBlockEdit(int x, int y, int z, mc::BlockId id, bool local_only);
@@ -126,7 +126,8 @@ private:
     Settings m_settings;
     std::string m_assets_root;
 
-    mc::Window m_window;
+    // 窗口没有默认构造/赋值，用 unique_ptr 持有；设备析构前先销毁资源（见 saveAndShutdown）。
+    std::unique_ptr<mc::Window> m_window;
     std::shared_ptr<mc::IDevice> m_device;
     mc::GameData m_data;
 
@@ -171,9 +172,21 @@ private:
     bool m_request_drop = false;
     bool m_request_drop_all = false;
 
+    // 键盘按住状态：按事件维护，而不是每帧查 SDL 键盘（那样会把 ImGui 抢走的按键也算进来）。
+    bool m_key_forward = false;
+    bool m_key_back = false;
+    bool m_key_left = false;
+    bool m_key_right = false;
+    bool m_key_jump = false;
+    bool m_key_crouch = false;
+    bool m_key_sprint = false;
+
     // ---- 联机 ----
     game::net::NetClient m_net_client;
     std::unique_ptr<game::net::NetServer> m_net_server;
+    // 连接时拿到的种子与出生点：客户端必须用服务器的种子生成同一张地图。
+    std::uint32_t m_connected_seed = 0U;
+    glm::vec3 m_connected_spawn{8.5F, 0.0F, 8.5F};
     std::uint16_t m_local_player_id = 0U;
     std::unordered_map<std::uint16_t, game::net::RemotePlayerState> m_remote_players;
     std::unordered_map<std::uint16_t, RemotePlayerView> m_remote_views;
@@ -185,6 +198,9 @@ private:
     std::uint16_t m_next_pig_id = 1U;
     float m_pig_state_timer = 0.0F;
     bool m_show_player_list = false;
+
+    // ---- UI 动作（表单回调，主要捕获 this 的成员） ----
+    game::ui::Actions m_actions;
 
     // ---- 画质/窗口设置的运行时镜像 ----
     bool m_applied_vsync = false;
