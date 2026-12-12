@@ -53,7 +53,7 @@
 
 namespace game::app {
 
-const mc::Logger g_log{"app"};
+
 
 ImTextureData* buildBlockIconSheet(const mc::GameData& data, int& columns_out, int& rows_out) {
     constexpr int kCell = 16;

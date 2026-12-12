@@ -1,141 +1,34 @@
 ---
-# 检查范围：bugprone / concurrency / cppcoreguidelines / misc / modernize /
-# performance / portability / readability 八族，其余默认关闭。
+# 检查范围：只保留"缺陷类"检查（bugprone / performance / concurrency /
+# clang-analyzer / cert），这几族命中基本都是真 bug 或真实性能损失。
 #
-# 两条原则：
-#   1. 关掉的每一条都要有"为什么在这个工程里不适用"的理由，不能只是嫌吵；
-#   2. bugprone-* 与 performance-* 命中即失败（见 WarningsAsErrors），其余只报警。
+# 为什么不再把 readability / cppcoreguidelines / modernize / portability / misc
+# 全家开进来：全开一次会在本仓库产生约 2000 条命中，其中 1900 多条是
+# 字面量后缀、括号、const 补全、命名大小写这类机械风格项。它们会淹掉真正
+# 需要看的告警，而且大多是"要么全仓自动重写、要么全关"的纯风格选择。
+# 风格改为人工 review + clang-format；本文件只对缺陷类做门禁。
 #
-# 关掉的检查与理由（逐条对应下面 Checks 里的 -xxx）：
-#
+# 关掉的少量缺陷类检查与理由：
 #   -bugprone-easily-swappable-parameters
 #       两个相邻同类型参数容易传反。RHI 里大量 (width, height)、(x, y) 属正常形态。
-#   -misc-non-private-member-variables-in-classes
-#       公开头里的 packet / desc 结构体就是数据聚合，字段公开是设计。
-#   -modernize-use-trailing-return-type
-#       本工程统一前置返回类型。
-#   -portability-avoid-pragma-once / -portability-avoid-platform-specific-fundamental-types
-#       全工程用 #pragma once；固定宽度整数类型本来就是我们要的。
-#   -readability-identifier-length
-#       数学与图形代码里 x / y / w / h / a / b 是行业惯例。
-#   -readability-magic-numbers
-#       与 -cppcoreguidelines-avoid-magic-numbers 重复，两条一起关。
-#   -readability-function-cognitive-complexity
-#       渲染后端与解析器天然是多分支长函数，拆开反而更难读。
-#   -misc-include-cleaner
-#       要求"用到的每个符号都必须直接 include 对应头"。与公开头的合并策略正面冲突：
-#       data.hpp 合了 resource_location / block / item / item_stack / diagnostic /
-#       game_data / data_loader 七个头，core.hpp 合了 error / log / init，按这条检查
-#       就得把七个头拆回去。合头是明确要求的（"头文件大一点不要紧"），保留合头。
-#   -cppcoreguidelines-pro-bounds-*
-#       指针 + 偏移是 RHI 的固有形态：命令缓冲收 std::byte* + offset，顶点/索引靠
-#       base_vertex + first_index 定位。改成 span / .at() 只会把接口撑长，也挡不住
-#       真正的越界（越界检查属于调试期断言，不靠静态规则）。
-#   -cppcoreguidelines-avoid-magic-numbers
-#       同上，与 readability-magic-numbers 重复。
-#   -cppcoreguidelines-avoid-c-arrays
-#       公开 API 有意用裸数组：RenderPacket::bounds_min[3] / bounds_max[3] 是为了不把
-#       glm 泄进公开头，SceneFrame::push_constants[128] 是固定容量的字节块。
-#   -modernize-avoid-c-arrays
-#       与上面那条是同一件事的两个检查名（modernize 族里还有一个），一起关。
-#   -cppcoreguidelines-pro-type-reinterpret-cast
-#       渲染后端必须做指针与整数的互转（GL 的索引偏移只能是 void*、Vulkan 的
-#       pUserData 塞 this）。换成 static_cast 在这几处编不过。
-#   -cppcoreguidelines-avoid-non-const-global-variables
-#       各后端与数据层各持一个模块级 `g_log`（Logger 本身线程安全、构造后只改级别）。
-#       改成显式传参会污染每一个内部函数的签名，收益不足以抵消。
-#   -cppcoreguidelines-pro-type-union-access
-#       glm 的 vec2/3/4 用匿名 union 实现 swizzle（.x/.y/.z/.w 与 .r/.g/.b/.a 共用存储），
-#       于是每一处 `v.x` 都被判成"访问 union 成员"。这是我们选用 glm 的既定代价，
-#       而成员访问本身不可能出错。
+#   -cert-err58-cpp,
+  -cert-err33-c,
+  -cert-dcl50-cpp
+#       本仓库的模块级 Logger/常量都是平凡初始化，不会抛异常。
 #
-# 注意：上面这些注释必须写在 Checks 块外面。YAML 的折叠块（>-）里 "#" 不是注释，
-# 会被当成值的一部分，导致后面的 -xxx 全部失效——这一点踩过。
 Checks: >-
   -*
   bugprone-*,
-  concurrency-*,
-  cppcoreguidelines-*,
-  misc-*,
-  modernize-*,
   performance-*,
-  portability-*,
-  readability-*,
+  concurrency-*,
+  clang-analyzer-*,
+  cert-*,
   -bugprone-easily-swappable-parameters,
-  -misc-non-private-member-variables-in-classes,
-  -modernize-use-trailing-return-type,
-  -portability-avoid-pragma-once,
-  -portability-avoid-platform-specific-fundamental-types,
-  -readability-identifier-length,
-  -readability-magic-numbers,
-  -readability-function-cognitive-complexity,
-  -misc-include-cleaner,
-  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
-  -cppcoreguidelines-pro-bounds-constant-array-index,
-  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
-  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
-  -cppcoreguidelines-avoid-magic-numbers,
-  -cppcoreguidelines-avoid-c-arrays,
-  -modernize-avoid-c-arrays,
-  -cppcoreguidelines-pro-type-reinterpret-cast,
-  -cppcoreguidelines-avoid-non-const-global-variables,
-  -cppcoreguidelines-pro-type-union-access
+  -cert-err58-cpp,
+  -cert-err33-c,
+  -cert-dcl50-cpp
 
-# 命名规范。readability-identifier-naming 已包含在上面的 readability-* 里，
-# 这里只给规则表。两条要点：
-#
-#   1. class 成员与 struct 公开字段分开配——class 私有成员带 m_ 前缀，公开聚合
-#      结构体（Error / Config / RenderPacket）的字段就是 lower_case 无前缀。
-#      只配 MemberCase + MemberPrefix 会把后者全判成违规。
-#   2. 常量有两种合法形态：命名空间级 kCamelCase（kEngineVersion）与全大写
-#      （AIR_ID / NO_ITEM / ECS_INVALID_ENTITY）。IgnoredRegexp 用于让后者合法。
-#
-# 已知噪音：lambda 被当成 variable 检查，我们按函数命名写驼峰（如
-# addCullPackets），会各报一条。要么 NOLINT，要么接受。
-CheckOptions:
-  - key: readability-identifier-naming.NamespaceCase
-    value: lower_case
-  - key: readability-identifier-naming.ClassCase
-    value: CamelCase
-  - key: readability-identifier-naming.StructCase
-    value: CamelCase
-  - key: readability-identifier-naming.EnumCase
-    value: CamelCase
-  - key: readability-identifier-naming.EnumConstantCase
-    value: CamelCase
-  - key: readability-identifier-naming.TypeAliasCase
-    value: CamelCase
-  - key: readability-identifier-naming.FunctionCase
-    value: camelBack
-  - key: readability-identifier-naming.MethodCase
-    value: camelBack
-  - key: readability-identifier-naming.VariableCase
-    value: lower_case
-  - key: readability-identifier-naming.ParameterCase
-    value: lower_case
-  - key: readability-identifier-naming.ClassMemberCase
-    value: lower_case
-  - key: readability-identifier-naming.ClassMemberPrefix
-    value: m_
-  - key: readability-identifier-naming.StructMemberCase
-    value: lower_case
-  - key: readability-identifier-naming.GlobalVariableCase
-    value: lower_case
-  - key: readability-identifier-naming.ConstexprVariableCase
-    value: CamelCase
-  - key: readability-identifier-naming.ConstexprVariablePrefix
-    value: k
-  - key: readability-identifier-naming.GlobalConstantCase
-    value: UPPER_CASE
-  # 全大写常量（AIR_ID / UNKNOWN_ID / NO_ITEM / ECS_INVALID_ENTITY）是数据层
-  # 的公开标识，既不是变量也不是 k 风格常量，两条规则都放行它们。
-  - key: readability-identifier-naming.ConstexprVariableIgnoredRegexp
-    value: '[A-Z_][A-Z0-9_]*'
-  - key: readability-identifier-naming.GlobalConstantIgnoredRegexp
-    value: '[A-Z_][A-Z0-9_]*'
-
-# bugprone 与 performance 视为错误：这两族命中的基本都是真 bug 或真实性能损失，
-# 其余族里混着大量风格偏好，报警即可，不进退出码。
+# bugprone 与 performance 视为错误：这两族命中的基本都是真 bug 或真实性能损失。
 WarningsAsErrors: 'bugprone-*,performance-*'
 
 # 只检查本仓库的头，不把 vcpkg 的第三方头算进来

@@ -37,20 +37,21 @@ option(MYCRAFT_BUILD_UNIT_TESTS "构建按模块拆分的单元测试（CTest）
 option(MC_ENABLE_EXCEPTIONS "允许 C++ 异常（默认关闭：引擎用 std::expected 报错）" OFF)
 option(MC_ENABLE_RTTI "允许 RTTI（默认关闭：不用 dynamic_cast/typeid）" OFF)
 if(NOT MC_ENABLE_EXCEPTIONS)
-    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        add_compile_options(-fno-exceptions)
-    else()
+    # clang-cl 的驱动层不认 -fno-exceptions，要写 /EHs-c-；只看编译器 ID 会把两者搞混。
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
         add_compile_options(/EHs-c-)
+    else()
+        add_compile_options(-fno-exceptions)
     endif()
     add_compile_definitions(_HAS_EXCEPTIONS=0)
     add_compile_definitions(JSON_NOEXCEPTION)
     add_compile_definitions(DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS)
 endif()
 if(NOT MC_ENABLE_RTTI)
-    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        add_compile_options(-fno-rtti)
-    else()
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
         add_compile_options(/GR-)
+    else()
+        add_compile_options(-fno-rtti)
     endif()
 endif()
 if(MYCRAFT_BUILD_UNIT_TESTS)
@@ -175,8 +176,8 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         # ---- clang-cl (Windows) ----
         target_compile_options(project_options INTERFACE
             $<$<CONFIG:RelWithDebInfo>: /O2 /Ob3 /Oi /Oy /Zi>
-            # clang-cl 原生支持 /O3 和 ThinLTO，用 -clang: 透传以保证生效
-            $<$<CONFIG:Release>: /O3 /Ob3 /Oi /Oy -clang:-flto=thin -clang:-fno-math-errno>
+            # CMake 已经在 Release 里给了 /O2，再叠 /O3 会被 clang-cl 判成未使用参数。
+            $<$<CONFIG:Release>: /Ob3 /Oi /Oy -clang:-flto=thin -clang:-fno-math-errno>
         )
         target_link_options(project_options INTERFACE
             $<$<CONFIG:Release>: -clang:-flto=thin /OPT:REF /OPT:ICF /INCREMENTAL:NO>

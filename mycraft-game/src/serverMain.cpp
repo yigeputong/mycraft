@@ -62,11 +62,6 @@ void printUsage() {
     return game::app::createWorld("Dedicated Server", std::to_string(seed));
 }
 
-[[nodiscard]] std::uint16_t spawnIdForBlock(const mc::GameData& data, mc::BlockId block) {
-    const mc::ItemId item = data.GetItemForBlock(block);
-    return item;
-}
-
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -179,7 +174,6 @@ int main(int argc, char* argv[]) {
                spawn.y, spawn.z);
 
     std::unordered_map<std::uint16_t, PeerWorld> peers;
-    std::uint16_t next_item_id = 1U;
     std::uint64_t saved_revision = terrain.revision();
     float pig_state_timer = 0.0F;
     float autosave_timer = 0.0F;

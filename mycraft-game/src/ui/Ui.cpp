@@ -409,7 +409,7 @@ void drawMainMenu(State& state, Actions& actions, const Frame& frame, const mc::
     if (ImGui::BeginPopupModal(tr(data, "connect.title"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         // 0.5.0 还没有联机实现：输入框和连接按钮全部禁用，并说清楚原因。
         // 让玩家点下去只得到一句"连接失败"比直接标灰更糟。
-        ImGui::TextWrapped(tr(data, "connect.unavailable"));
+        ImGui::TextWrapped("%s", tr(data, "connect.unavailable"));
         ImGui::Spacing();
         ImGui::BeginDisabled(true);
         ImGui::InputText(tr(data, "connect.address"), &state.ip_buffer);
@@ -1226,11 +1226,6 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
     float startX = (io.DisplaySize.x - totalW) * 0.5f;
     float y = io.DisplaySize.y - SLOT - safeBottom - fontSize * 1.5f;
 
-    const mc::ItemId dirtItem = data.GetItemForBlock(data.Get("mycraft:dirt").id);
-    const mc::ItemId grassItem = data.GetItemForBlock(data.Get("mycraft:grass_block").id);
-    const mc::ItemId sandItem = data.GetItemForBlock(data.Get("mycraft:sand").id);
-    const mc::ItemId stoneItem = data.GetItemForBlock(data.Get("mycraft:stone").id);
-
     // drawHud 没有 ImGui::Begin 包裹，
     // 不能调用 InvisibleButton 等需要窗口上下文的 API。
     // 这里改为直接通过鼠标坐标和触摸点手动判定点击，彻底消除 FallbackWindow。
@@ -1377,7 +1372,6 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
         dbgY += lineHeight;
 
         DrawLineBgLeft(leftX, dbgY, green, "Seed: %u", state.world_seed);
-        dbgY += lineHeight;
 
         float rightX = io.DisplaySize.x - safeSide - fontSize * 0.8f;
         dbgY = safeTop + fontSize * 0.5f;

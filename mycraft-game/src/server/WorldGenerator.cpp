@@ -537,7 +537,6 @@ void TerrainGenerator::GeneratePhase_BiomeAndDensity(ChunkGenContext& ctx) const
         int wx = baseX - 2 + gx * ChunkGenContext::STEP_XZ;
         for (int gz = 0; gz < ChunkGenContext::GZ; ++gz) {
             int wz = baseZ - 2 + gz * ChunkGenContext::STEP_XZ;
-            ChunkGenContext::DensityParams p = ComputeParams(wx, wz);
             for (int gy = 0; gy < ChunkGenContext::GY; ++gy) {
                 int wy = gy * ChunkGenContext::STEP_Y;
                 ctx.grid[gx][gy][gz] = m_finalDensity->Compute(wx, wy, wz);

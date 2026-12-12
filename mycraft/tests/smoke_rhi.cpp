@@ -957,7 +957,7 @@ int main(int argc, char* argv[]) {
         }
 
         // ImGui：平台层（事件 + NewFrame）与渲染后端（draw data -> packet）是两层。
-        (void)mc::imgui::init(window, mc::imgui::Config{.font_size = 15.0F});
+        (void)mc::imgui::init(window, mc::imgui::Config{.font_size = 15.0F, .font_path = {}});
         mc::ImGuiRenderer ui_renderer;
         const bool ui_ready = ui_renderer.initialize(*device, backend);
         std::println("ui    : {}", ui_ready ? "ok" : "SKIPPED (see errors above)");

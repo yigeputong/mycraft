@@ -99,7 +99,7 @@ void TerrainWorld::ensureAround(int center_x, int center_z, int radius) {
             applyEdits(generated, chunk_x, chunk_z);
             rebuildSkyLight(generated);
             rebuildBlockLight(generated);
-            const auto [it, inserted] = m_chunks.emplace(key, std::move(generated));
+            const auto [it, inserted] = m_chunks.emplace(key, generated);
             if (inserted) {
                 // 邻居可能已经加载了：跨块那几格的光要接上，否则区块边界会有一条硬边。
                 propagateChunkBorders(it->second);
@@ -185,7 +185,7 @@ std::size_t TerrainWorld::pumpGeneration(std::size_t max_chunks) {
     {
         std::lock_guard lock(m_worker_mutex);
         while (!m_gen_ready.empty() && ready.size() < max_chunks) {
-            ready.push_back(std::move(m_gen_ready.front()));
+            ready.push_back(m_gen_ready.front());
             m_gen_ready.pop_front();
         }
     }
@@ -199,20 +199,20 @@ std::size_t TerrainWorld::pumpGeneration(std::size_t max_chunks) {
         if (!m_wanted.contains(key) || m_chunks.contains(key)) {
             continue;  // 玩家走远了，或已经被同步路径补上。
         }
-        mergeGeneratedChunk(std::move(chunk));
+        mergeGeneratedChunk(chunk);
         ++merged;
     }
     return merged;
 }
 
-void TerrainWorld::mergeGeneratedChunk(Chunk&& chunk) {
+void TerrainWorld::mergeGeneratedChunk(Chunk chunk) {
     const int chunk_x = chunk.chunk_x;
     const int chunk_z = chunk.chunk_z;
     const std::uint64_t key = chunkKey(chunk_x, chunk_z);
     applyEdits(chunk, chunk_x, chunk_z);
     rebuildSkyLight(chunk);
     rebuildBlockLight(chunk);
-    const auto [it, inserted] = m_chunks.emplace(key, std::move(chunk));
+    const auto [it, inserted] = m_chunks.emplace(key, chunk);
     if (inserted) {
         propagateChunkBorders(it->second);
     }
@@ -930,7 +930,7 @@ std::uint64_t TerrainWorld::editSlotKey(int world_x, int world_y, int world_z) n
     return (unsigned_x << 37U) | (unsigned_z << 16U) | (static_cast<std::uint64_t>(world_y) & 0xFFFFU);
 }
 
-void TerrainWorld::setEdits(std::vector<BlockEdit> edits) {
+void TerrainWorld::setEdits(const std::vector<BlockEdit>& edits) {
     clearEdits();
     m_edits.reserve(edits.size());
     for (const BlockEdit& edit : edits) {

@@ -711,7 +711,6 @@ constexpr float kReachDistance = 6.0F;
 constexpr float kRemoteInterpSeconds = 0.1F;
 // 猪的状态按 10Hz 广播：位置变化缓慢，20Hz 会白占带宽。
 constexpr float kPigStateIntervalSeconds = 0.1F;
-constexpr float kPi = 3.14159265358979323846F;
 }  // namespace
 
 void GameApp::update(float seconds) {

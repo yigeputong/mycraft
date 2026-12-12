@@ -207,7 +207,7 @@ bool TerrainView::initialize(mc::IDevice& device, const mc::GameData& data, cons
         images.push_back(std::move(image));
     }
 
-    m_atlas_images = images;
+    m_atlas_images = std::move(images);
     m_ao_strength = std::clamp(settings.ao_strength, 0.0F, 1.0F);
     if (!rebuildAtlas(device, settings.mipmap_levels, settings.anisotropy)) {
         return false;

@@ -595,12 +595,12 @@ Expected<GltfModel> build(const Json& root, std::vector<std::vector<std::byte>> 
                     out_material.base_color_texture = pbr["baseColorTexture"]["index"].get<int>();
                 }
             }
-            model.materials.push_back(std::move(out_material));
+            model.materials.push_back(out_material);
         }
     }
 
     // ---- images / textures ----
-    const std::vector<std::vector<std::byte>> buffer_snapshot = *buffers;
+    const std::vector<std::vector<std::byte>>& buffer_snapshot = *buffers;
     if (root.contains("images") && root["images"].is_array()) {
         for (const auto& image : root["images"]) {
             std::vector<std::byte> bytes;

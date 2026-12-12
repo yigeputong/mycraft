@@ -67,7 +67,7 @@ bool SkyRenderer::initialize(mc::IDevice& device) {
     mc::PipelineDesc pipeline_desc{};
     pipeline_desc.vertex_shader = m_vertex_shader.handle();
     pipeline_desc.fragment_shader = m_fragment_shader.handle();
-    pipeline_desc.vertex_layout = layout;
+    pipeline_desc.vertex_layout = std::move(layout);
     pipeline_desc.state.rasterizer.cull_mode = mc::CullMode::None;
     pipeline_desc.state.depth_stencil.depth_test = false;
     pipeline_desc.state.depth_stencil.depth_write = false;

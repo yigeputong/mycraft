@@ -55,7 +55,6 @@ namespace game::app {
 
 const mc::Logger g_log{"app"};
 
-constexpr const char* kSavesDirectory = "saves";
 constexpr const char* kSettingsFile = "settings.json";
 constexpr int kSettingsVersion = 1;
 

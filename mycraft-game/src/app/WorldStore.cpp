@@ -138,7 +138,7 @@ constexpr const char* kSavesDirectory = "saves";
 }
 
 [[nodiscard]] std::string createWorld(std::string_view display_name, std::string_view seed_text) {
-    const std::string world_id = "world_" + std::to_string(std::time(nullptr));
+    std::string world_id = "world_" + std::to_string(std::time(nullptr));
     const std::string directory = mc::pathJoin(resolveWritable(kSavesDirectory), world_id);
     if (mc::Status status = mc::ensureDirectory(directory); !status) {
         g_log.error("create world failed: {}", status.error().message);
@@ -169,7 +169,7 @@ constexpr const char* kSavesDirectory = "saves";
 [[nodiscard]] std::string worldDirectory(std::string_view world_id);
 
 [[nodiscard]] std::string createNetworkWorld(std::uint32_t seed, float spawn_x, float spawn_z) {
-    const std::string world_id = "net_seed" + std::to_string(seed);
+    std::string world_id = "net_seed" + std::to_string(seed);
     const std::string directory = worldDirectory(world_id);
     if (isDirectory(directory)) {
         return world_id;

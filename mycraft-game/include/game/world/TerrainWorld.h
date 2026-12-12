@@ -214,7 +214,7 @@ public:
      *
      * \param edits 覆盖表；y 越界或方块 id 不在数据里的条目会被丢掉。
      */
-    void setEdits(std::vector<BlockEdit> edits);
+    void setEdits(const std::vector<BlockEdit>& edits);
 
     /** 清空改动表（`reset()` 也会调用它）。 */
     void clearEdits() noexcept;
@@ -374,7 +374,7 @@ private:
     void stopWorker();
     void workerLoop();
     /** 主线程：把一块生成好的区块补齐覆盖层/光照/边界光后并入。 */
-    void mergeGeneratedChunk(Chunk&& chunk);
+    void mergeGeneratedChunk(Chunk chunk);
 
     std::string m_last_light_change;
 

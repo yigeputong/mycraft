@@ -1450,7 +1450,7 @@ VkDeviceImpl::VkDeviceImpl(const DeviceDesc& desc)
 
 VkDeviceImpl::~VkDeviceImpl() {
     if (m_device != VK_NULL_HANDLE) {
-    if ( m_device_owner ) { m_device_owner->waitIdle(); }
+    if ( m_device_owner ) { (void)m_device_owner->waitIdle(); }
     }
 
     m_white_sampler_owner.reset();
@@ -1636,7 +1636,15 @@ void VkDeviceImpl::pickPhysicalDevice() {
     vkEnumeratePhysicalDevices(m_instance, &count, devices.data());
 
     // 默认优先独立显卡，其次集显/虚拟/其它；MYCRAFT_VULKAN_GPU 可按名字包含或序号强选。
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#endif
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): 仅在创建设备时读一次环境变量，此时还没有其它线程
     const char* wanted_env = std::getenv("MYCRAFT_VULKAN_GPU");
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
     const std::string wanted = wanted_env != nullptr ? wanted_env : "";
     std::string wanted_lower = wanted;
     for (char& c : wanted_lower) {
@@ -1772,7 +1780,7 @@ void VkDeviceImpl::createDevice() {
     m_device = static_cast<VkDevice>(*(*m_device_owner));
     VULKAN_HPP_DEFAULT_DISPATCHER.init(m_instance, vkGetInstanceProcAddr, m_device, vkGetDeviceProcAddr);
     vkGetDeviceQueue(m_device, m_queue_family, 0, &m_queue);
-    m_queue_owner = std::move( m_device_owner->getQueue( m_queue_family, 0 ) );
+    m_queue_owner = m_device_owner->getQueue( m_queue_family, 0 );
 
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(m_physical, &properties);
@@ -2316,7 +2324,7 @@ void VkDeviceImpl::endSingleTime(VkCommandBuffer cmd) {
         if ( !m_queue_owner->submit( submit ) ) {
             vkLog().error( "endSingleTime: vkQueueSubmit 失败" );
         }
-        m_queue_owner->waitIdle();
+        (void)m_queue_owner->waitIdle();
     }
     // 析构时 vkFreeCommandBuffers 归还给 command pool。
     m_single_time_stack.pop_back();
@@ -2341,7 +2349,7 @@ void VkDeviceImpl::destroySwapchain() {
 }
 
 void VkDeviceImpl::recreateSwapchain() {
-    if ( m_device_owner ) { m_device_owner->waitIdle(); }
+    if ( m_device_owner ) { (void)m_device_owner->waitIdle(); }
     destroySwapchain();
     createSwapchain();
     createSwapchainViews();
@@ -2842,20 +2850,19 @@ void VkDeviceImpl::destroyTexture(TextureHandle handle) {
 }
 
 void VkDeviceImpl::destroyShader(ShaderHandle handle) {
-    if (ShaderSlot const* slot = m_shaders.get(handle.index, handle.generation)) {
-
+    if (m_shaders.get(handle.index, handle.generation) != nullptr) {
         m_shaders.reclaim(handle.index);
     }
 }
 
 void VkDeviceImpl::destroyPipeline(PipelineHandle handle) {
-    if (PipelineSlot const* slot = m_pipelines.get(handle.index, handle.generation)) {
+    if (m_pipelines.get(handle.index, handle.generation) != nullptr) {
         m_pipelines.reclaim(handle.index);
     }
 }
 
 void VkDeviceImpl::destroyComputePipeline(ComputePipelineHandle handle) {
-    if (ComputePipelineSlot const* slot = m_compute_pipelines.get(handle.index, handle.generation)) {
+    if (m_compute_pipelines.get(handle.index, handle.generation) != nullptr) {
         m_compute_pipelines.reclaim(handle.index);
     }
 }
@@ -3192,7 +3199,7 @@ bool VkDeviceImpl::beginFrame() {
     }
 
     const std::uint32_t frame = m_frame_index;
-    m_device_owner->waitForFences( vk::Fence( m_in_flight[frame] ), true, UINT64_MAX );
+    (void)m_device_owner->waitForFences( vk::Fence( m_in_flight[frame] ), true, UINT64_MAX );
 
     VkResult const result = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX, m_image_available[frame],
                                                   VK_NULL_HANDLE, &m_image_index);
@@ -3205,9 +3212,9 @@ bool VkDeviceImpl::beginFrame() {
         return false;
     }
 
-    m_device_owner->resetFences( vk::Fence( m_in_flight[frame] ) );
+    (void)m_device_owner->resetFences( vk::Fence( m_in_flight[frame] ) );
     if (m_descriptor_pool_owners[frame]) {
-        m_descriptor_pool_owners[frame]->reset({});
+        (void)m_descriptor_pool_owners[frame]->reset({});
     }
 
     VkCommandBuffer buffer = m_command_buffers[frame];
@@ -3473,7 +3480,7 @@ void VkDeviceImpl::submit(ICommandBuffer& commands) {
 
 void VkDeviceImpl::waitIdle() {
     if (m_device != VK_NULL_HANDLE) {
-    if ( m_device_owner ) { m_device_owner->waitIdle(); }
+    if ( m_device_owner ) { (void)m_device_owner->waitIdle(); }
     }
 }
 
