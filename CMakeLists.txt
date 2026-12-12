@@ -90,6 +90,12 @@ endif()
 if(MC_ENABLE_RHI_VK)
     # Vulkan 后端直接链接 loader 符号（vulkan-1 / libvulkan），下面会 REQUIRED。
     find_package(Vulkan REQUIRED)
+    if(WIN32)
+        # 延迟加载：exe 不在启动时强依赖 vulkan-1.dll，运行到 Vulkan 初始化时
+        # 才 LoadLibrary；机器上没装 Vulkan runtime 时按"不支持 Vulkan"降级。
+        add_link_options("/DELAYLOAD:vulkan-1.dll")
+        add_link_options("delayimp.lib")
+    endif()
     find_package(VulkanMemoryAllocator     CONFIG REQUIRED)
 endif()
 # Vulkan 加载器只用于链接（volk 运行期也会自己 dlopen）。没装 loader 时留空，

@@ -14,6 +14,7 @@
 // =============================================================================
 
 #include <SDL3/SDL_error.h>
+#include <SDL3/SDL_loadso.h>
 #include <SDL3/SDL_vulkan.h>
 #include <algorithm>
 #include <array>
@@ -27,15 +28,29 @@
 #include <optional>
 #include <utility>
 #include <vector>
-// volk 与 VMA 必须按固定顺序进来，统一收在 vulkan_common.hpp 里
-#include "vma_raii.hpp"
+// VMA 的RAII 包装（包含 vulkan_common.hpp 的头文件顺序约定）
 #include "vma_raii.hpp"
 
-// 动态 dispatcher 的唯一实例：volk 负责填函数指针，这里定义存储。
+// 动态 dispatcher 的唯一实例：初始化时用 loader 的 vkGetInstanceProcAddr 填充。
 namespace vk::detail {
 DispatchLoaderDynamic defaultDispatchLoaderDynamic;
 }
 
+namespace {
+
+#if defined(_WIN32)
+constexpr const char* kVulkanLoaderName = "vulkan-1.dll";
+#else
+constexpr const char* kVulkanLoaderName = "libvulkan.so.1";
+#endif
+
+// 延迟加载的 Vulkan loader：进程内只 LoadLibrary 一次，句柄故意不释放（进程级运行时）。
+void* vulkanLoaderHandle() {
+    static void* const loader = SDL_LoadObject(kVulkanLoaderName);
+    return loader;
+}
+
+}  // namespace
 #include "MyCraft/core.hpp"
 #include "MyCraft/rhi.hpp"
 #include "MyCraft/window.hpp"
@@ -1490,6 +1505,11 @@ void VkDeviceImpl::createInstance() {
     // 传 nullptr 表示用系统默认的 vulkan-1.dll。
     if (!SDL_Vulkan_LoadLibrary(nullptr)) {
         vkLog().debug("SDL_Vulkan_LoadLibrary failed: {}", SDL_GetError());
+        return;
+    }
+    // 延迟加载：先自己探测 loader，缺失时给可读的错误而不是让延迟加载抛 SEH。
+    if (vulkanLoaderHandle() == nullptr) {
+        vkLog().debug("找不到 Vulkan loader（{}）：本机没有 Vulkan runtime", kVulkanLoaderName);
         return;
     }
     std::uint32_t probe_count = 0;
@@ -3401,6 +3421,9 @@ bool VkDeviceImpl::setVsync(bool vsync) {
 }  // namespace
 
 bool isVulkanAvailable() noexcept {
+    if (vulkanLoaderHandle() == nullptr) {
+        return false;
+    }
     std::uint32_t count = 0;
     if (vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr) != VK_SUCCESS) {
         return false;
