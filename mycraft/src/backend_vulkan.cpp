@@ -674,6 +674,9 @@ private:
     std::array<VkSemaphore, kMaxFramesInFlight> m_image_available{};
     std::array<VkSemaphore, kMaxFramesInFlight> m_render_finished{};
     std::array<VkFence, kMaxFramesInFlight> m_in_flight{};
+    std::array<std::optional<vk::raii::Semaphore>, kMaxFramesInFlight> m_image_available_owners{};
+    std::array<std::optional<vk::raii::Semaphore>, kMaxFramesInFlight> m_render_finished_owners{};
+    std::array<std::optional<vk::raii::Fence>, kMaxFramesInFlight> m_in_flight_owners{};
 
     std::array<std::unique_ptr<VkCommandBufferImpl>, kMaxFramesInFlight> m_frame_objects{};
 
@@ -1432,15 +1435,12 @@ VkDeviceImpl::~VkDeviceImpl() {
     m_fallback_ubo_allocation = nullptr;
 
     for (std::uint32_t i = 0; i < m_frames_in_flight; ++i) {
-        if (m_in_flight[i] != VK_NULL_HANDLE) {
-            vkDestroyFence(m_device, m_in_flight[i], nullptr);
-        }
-        if (m_render_finished[i] != VK_NULL_HANDLE) {
-            vkDestroySemaphore(m_device, m_render_finished[i], nullptr);
-        }
-        if (m_image_available[i] != VK_NULL_HANDLE) {
-            vkDestroySemaphore(m_device, m_image_available[i], nullptr);
-        }
+        m_in_flight_owners[i].reset();
+        m_render_finished_owners[i].reset();
+        m_image_available_owners[i].reset();
+        m_in_flight[i] = VK_NULL_HANDLE;
+        m_render_finished[i] = VK_NULL_HANDLE;
+        m_image_available[i] = VK_NULL_HANDLE;
         m_descriptor_pool_owners[i].reset();
         m_descriptor_pools[i] = VK_NULL_HANDLE;
     }
@@ -1991,13 +1991,27 @@ void VkDeviceImpl::createFrameResources() {
 
         VkSemaphoreCreateInfo semaphore{};
         semaphore.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-        check(vkCreateSemaphore(m_device, &semaphore, nullptr, &m_image_available[i]), "vkCreateSemaphore");
-        check(vkCreateSemaphore(m_device, &semaphore, nullptr, &m_render_finished[i]), "vkCreateSemaphore");
+        auto image_available = m_device_owner->createSemaphore(vk::SemaphoreCreateInfo{});
+        auto render_finished = m_device_owner->createSemaphore(vk::SemaphoreCreateInfo{});
+        if (!image_available || !render_finished) {
+            vkLog().debug("vkCreateSemaphore failed");
+            return;
+        }
+        m_image_available_owners[i] = std::move(*image_available);
+        m_render_finished_owners[i] = std::move(*render_finished);
+        m_image_available[i] = static_cast<VkSemaphore>(*(*m_image_available_owners[i]));
+        m_render_finished[i] = static_cast<VkSemaphore>(*(*m_render_finished_owners[i]));
 
         VkFenceCreateInfo fence{};
         fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
         fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-        check(vkCreateFence(m_device, &fence, nullptr, &m_in_flight[i]), "vkCreateFence");
+        auto in_flight = m_device_owner->createFence(vk::FenceCreateInfo{}.setFlags(vk::FenceCreateFlagBits::eSignaled));
+        if (!in_flight) {
+            vkLog().debug("vkCreateFence failed");
+            return;
+        }
+        m_in_flight_owners[i] = std::move(*in_flight);
+        m_in_flight[i] = static_cast<VkFence>(*(*m_in_flight_owners[i]));
 
         m_frame_objects[i] = std::make_unique<VkCommandBufferImpl>(*this, m_command_buffers[i], i);
     }
