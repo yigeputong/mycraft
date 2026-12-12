@@ -659,7 +659,9 @@ private:
     VkImageView m_depth_view = VK_NULL_HANDLE;
 
     VkDescriptorSetLayout m_set_layouts[3]{};
+    std::array<std::optional<vk::raii::DescriptorSetLayout>, 3> m_set_layout_owners{};
     VkDescriptorPool m_descriptor_pools[kMaxFramesInFlight]{};
+    std::array<std::optional<vk::raii::DescriptorPool>, kMaxFramesInFlight> m_descriptor_pool_owners{};
 
     std::optional<vk::raii::CommandPool> m_command_pool_owner;
     VkCommandPool m_command_pool = VK_NULL_HANDLE;
@@ -1439,9 +1441,8 @@ VkDeviceImpl::~VkDeviceImpl() {
         if (m_image_available[i] != VK_NULL_HANDLE) {
             vkDestroySemaphore(m_device, m_image_available[i], nullptr);
         }
-        if (m_descriptor_pools[i] != VK_NULL_HANDLE) {
-            vkDestroyDescriptorPool(m_device, m_descriptor_pools[i], nullptr);
-        }
+        m_descriptor_pool_owners[i].reset();
+        m_descriptor_pools[i] = VK_NULL_HANDLE;
     }
 
     for (std::unique_ptr<VkCommandBufferImpl>& frame : m_frame_objects) {
@@ -1455,10 +1456,11 @@ VkDeviceImpl::~VkDeviceImpl() {
     }
     m_command_pool_owner.reset();
     m_command_pool = VK_NULL_HANDLE;
-    for (VkDescriptorSetLayout layout : m_set_layouts) {
-        if (layout != VK_NULL_HANDLE) {
-            vkDestroyDescriptorSetLayout(m_device, layout, nullptr);
-        }
+    for (auto& layout : m_set_layout_owners) {
+        layout.reset();
+    }
+    for (VkDescriptorSetLayout& layout : m_set_layouts) {
+        layout = VK_NULL_HANDLE;
     }
 
     destroySwapchain();
@@ -1887,77 +1889,78 @@ void VkDeviceImpl::createDepthResources() {
 }
 
 void VkDeviceImpl::createDescriptorLayouts() {
-    if (m_device == VK_NULL_HANDLE) {
+    if (m_device == VK_NULL_HANDLE || !m_device_owner) {
         return;
     }
-    VkDescriptorSetLayoutBinding bindings[kMaxUniformBindings]{};
+    std::array<vk::DescriptorSetLayoutBinding, kMaxUniformBindings> bindings{};
     for (std::uint32_t i = 0; i < kMaxUniformBindings; ++i) {
-        bindings[i].binding = i;
-        bindings[i].descriptorCount = 1;
-        bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        bindings[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        bindings[i] = vk::DescriptorSetLayoutBinding{}
+                          .setBinding(i)
+                          .setDescriptorCount(1)
+                          .setDescriptorType(vk::DescriptorType::eUniformBuffer)
+                          .setStageFlags(vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment);
     }
-    VkDescriptorSetLayoutCreateInfo set0{};
-    set0.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    set0.bindingCount = kMaxUniformBindings;
-    set0.pBindings = bindings;
+    vk::DescriptorSetLayoutCreateInfo set0{};
+    set0.setBindingCount(kMaxUniformBindings).setPBindings(bindings.data());
 
-    VkDescriptorSetLayoutBinding texture_bindings[kMaxTextureBindings]{};
+    std::array<vk::DescriptorSetLayoutBinding, kMaxTextureBindings> texture_bindings{};
     for (std::uint32_t i = 0; i < kMaxTextureBindings; ++i) {
-        texture_bindings[i].binding = i;
-        texture_bindings[i].descriptorCount = 1;
-        texture_bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        texture_bindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        texture_bindings[i] = vk::DescriptorSetLayoutBinding{}
+                                  .setBinding(i)
+                                  .setDescriptorCount(1)
+                                  .setDescriptorType(vk::DescriptorType::eCombinedImageSampler)
+                                  .setStageFlags(vk::ShaderStageFlagBits::eFragment);
     }
-    VkDescriptorSetLayoutCreateInfo set1{};
-    set1.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    set1.bindingCount = kMaxTextureBindings;
-    set1.pBindings = texture_bindings;
+    vk::DescriptorSetLayoutCreateInfo set1{};
+    set1.setBindingCount(kMaxTextureBindings).setPBindings(texture_bindings.data());
 
-    // set2 = SSBO 数组。COMPUTE 必须有；顶点/片元阶段也声明上——
-    // rhi.hpp 的约定里图形着色器同样可以读 set2，只声明 COMPUTE 会让那种读拿到未定义行为。
-    VkDescriptorSetLayoutBinding storage_bindings[kMaxStorageBindings]{};
+    std::array<vk::DescriptorSetLayoutBinding, kMaxStorageBindings> storage_bindings{};
     for (std::uint32_t i = 0; i < kMaxStorageBindings; ++i) {
-        storage_bindings[i].binding = i;
-        storage_bindings[i].descriptorCount = 1;
-        storage_bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        storage_bindings[i].stageFlags =
-            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+        storage_bindings[i] = vk::DescriptorSetLayoutBinding{}
+                                  .setBinding(i)
+                                  .setDescriptorCount(1)
+                                  .setDescriptorType(vk::DescriptorType::eStorageBuffer)
+                                  .setStageFlags(vk::ShaderStageFlagBits::eVertex |
+                                                 vk::ShaderStageFlagBits::eFragment |
+                                                 vk::ShaderStageFlagBits::eCompute);
     }
-    VkDescriptorSetLayoutCreateInfo set2{};
-    set2.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    set2.bindingCount = kMaxStorageBindings;
-    set2.pBindings = storage_bindings;
+    vk::DescriptorSetLayoutCreateInfo set2{};
+    set2.setBindingCount(kMaxStorageBindings).setPBindings(storage_bindings.data());
 
-    check(vkCreateDescriptorSetLayout(m_device, &set0, nullptr, &m_set_layouts[0]),
-          "vkCreateDescriptorSetLayout(set0)");
-    check(vkCreateDescriptorSetLayout(m_device, &set1, nullptr, &m_set_layouts[1]),
-          "vkCreateDescriptorSetLayout(set1)");
-    check(vkCreateDescriptorSetLayout(m_device, &set2, nullptr, &m_set_layouts[2]),
-          "vkCreateDescriptorSetLayout(set2)");
+    const vk::DescriptorSetLayoutCreateInfo infos[3] = {set0, set1, set2};
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        auto layout = m_device_owner->createDescriptorSetLayout(infos[i]);
+        if (!layout) {
+            vkLog().debug("vkCreateDescriptorSetLayout failed");
+            return;
+        }
+        m_set_layout_owners[i] = std::move(*layout);
+        m_set_layouts[i] = static_cast<VkDescriptorSetLayout>(*(*m_set_layout_owners[i]));
+    }
 }
-
 void VkDeviceImpl::createDescriptorPools() {
-    if (m_device == VK_NULL_HANDLE) {
+    if (m_device == VK_NULL_HANDLE || !m_device_owner) {
         return;
     }
+    const std::array<vk::DescriptorPoolSize, 3> sizes = {
+        vk::DescriptorPoolSize{vk::DescriptorType::eUniformBuffer, kMaxUniformBindings},
+        vk::DescriptorPoolSize{vk::DescriptorType::eCombinedImageSampler, kMaxTextureBindings},
+        vk::DescriptorPoolSize{vk::DescriptorType::eStorageBuffer, kMaxStorageBindings},
+    };
     for (std::uint32_t i = 0; i < m_frames_in_flight; ++i) {
-        const VkDescriptorPoolSize sizes[3] = {
-            {.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .descriptorCount = kMaxUniformBindings},
-            {.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = kMaxTextureBindings},
-            {.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = kMaxStorageBindings},
-        };
-        VkDescriptorPoolCreateInfo info{};
-        info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        vk::DescriptorPoolCreateInfo info{};
         // 每帧要三张 set（set0/set1/set2），maxSets 少写一个就会让 set2 分配失败，
         // 而失败是静默的（返回空句柄），现象是"计算什么也没写"。
-        info.maxSets = 3;
-        info.poolSizeCount = 3;
-        info.pPoolSizes = sizes;
-        check(vkCreateDescriptorPool(m_device, &info, nullptr, &m_descriptor_pools[i]), "vkCreateDescriptorPool");
+        info.setMaxSets(3).setPoolSizes(sizes);
+        auto pool = m_device_owner->createDescriptorPool(info);
+        if (!pool) {
+            vkLog().debug("vkCreateDescriptorPool failed");
+            return;
+        }
+        m_descriptor_pool_owners[i] = std::move(*pool);
+        m_descriptor_pools[i] = static_cast<VkDescriptorPool>(*(*m_descriptor_pool_owners[i]));
     }
 }
-
 void VkDeviceImpl::createFrameResources() {
     if (m_device == VK_NULL_HANDLE) {
         return;
@@ -3090,7 +3093,9 @@ bool VkDeviceImpl::beginFrame() {
     }
 
     vkResetFences(m_device, 1, &m_in_flight[frame]);
-    vkResetDescriptorPool(m_device, m_descriptor_pools[frame], 0);
+    if (m_descriptor_pool_owners[frame]) {
+        m_descriptor_pool_owners[frame]->reset({});
+    }
 
     VkCommandBuffer buffer = m_command_buffers[frame];
     vkResetCommandBuffer(buffer, 0);
