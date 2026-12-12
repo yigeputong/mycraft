@@ -612,4 +612,80 @@ void GameApp::handleMouseButton(mc::MouseButton button, bool pressed) {
     }
 }
 
+void GameApp::updateWorldSwitching() {
+    // 游戏内"保存并退出"按钮只置了标志（Ui 不直接回调），在这里统一收口：
+    // 先写盘再切状态，避免菜单页把玩家数据清掉之后才去存。
+    if (m_state.return_to_menu_pending) {
+        m_state.return_to_menu_pending = false;
+        m_actions.back_to_menu();
+    }
+    // 菜单里点了"进入世界"：在帧边界一次换完。清区块 + 重建网格要等上一帧
+    // 提交完（waitIdle），否则被释放的顶点缓冲可能还挂在 in-flight 命令里。
+    if (!m_pending_world_id.empty()) {
+        if (m_world_active && !m_current_world_dir.empty()) {
+            saveBlocks(m_current_world_dir, m_terrain_world);
+            savePlayer(m_current_world_dir, m_player, m_state);
+            touchWorld(m_current_world_dir);
+        }
+        const std::string next = m_pending_world_id;
+        m_pending_world_id.clear();
+        m_device->waitIdle();
+        if (!enterWorld(next, makeRadii(m_options, m_state.render_distance))) {
+            // 打开失败就退回菜单，别让玩家停在"点了没反应"。
+            m_state.state = game::ui::GameState::MainMenu;
+            m_state.status_text = "failed to open world: " + next;
+        }
+    }
+}
+
+void GameApp::applyPendingSettings() {
+    if (m_pending_quality) {
+        m_pending_quality = false;
+        // AO 只改 push constant；mipmap/各向异性要重建图集纹理（16px 图集最多 5 级）。
+        m_terrain.setAoStrength(m_frame.render.m_aoStrength);
+        const auto quality_mips =
+            static_cast<std::uint32_t>(std::clamp(m_frame.render.mipmapLevels, 0, 4)) + 1U;
+        const float quality_aniso =
+            m_frame.render.enableAnisotropic ? std::max(m_frame.render.maxAnisotropy, 1.0F) : 1.0F;
+        if (!m_terrain.setAtlasSampling(*m_device, quality_mips, quality_aniso)) {
+            g_log.warn("terrain  : 图集采样重建失败（mip {}，各向异性 {}×）", quality_mips, quality_aniso);
+        }
+    }
+    if (m_pending_vsync) {
+        const bool want = *m_pending_vsync;
+        m_pending_vsync.reset();
+        if (m_device->setVsync(want)) {
+            m_applied_vsync = want;
+            g_log.info("vsync   : 运行时切换为 {}", want ? "on" : "off");
+        } else {
+            g_log.warn("vsync   : 运行时切换失败，保持 {}", m_applied_vsync ? "on" : "off");
+            m_frame.window.vsync = m_applied_vsync;
+        }
+    }
+}
+
+void GameApp::applyDebugOptions() {
+    // 读帧号而不是按键：headless 下没有人能按键，调试链路必须能被脚本驱动。
+    if (m_options.dig && m_options.headless && m_frame_index == 2U) {
+        // 低头 83°，一定打脚下方块。
+        m_player.pitch = -1.45F;
+        m_request_break = true;
+    }
+    if (m_options.place_test && m_options.headless && m_frame_index == 3U) {
+        // 挖完那一格正好是玩家脚下的空间，直接放回去会被"不能塞进自己"挡住；
+        // 先把玩家抬高一格，再照脚下放，才能验到放置链路本身。
+        m_player.position.y += 1.0F;
+        m_player.velocity.y = 0.0F;
+        m_player.pitch = -1.45F;
+        m_request_place = true;
+    }
+    if (m_options.drop_test && m_options.headless && m_frame_index == 2U) {
+        // 模拟按 Q 丢出整组物品。稍微低头，让飞行中的方块落在视野中段，
+        // 截图能同时看到轨迹与落地后的样子。
+        m_player.pitch = -0.35F;
+        m_request_drop = true;
+        m_request_drop_all = true;
+    }
+}
+
 }  // namespace game::app
