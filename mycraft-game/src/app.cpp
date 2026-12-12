@@ -1100,8 +1100,20 @@ int App::run() const {
         std::vector<game::net::BlockEdit> pending_edits;
         // 已经向 host 发过拾取请求的掉落物 id：避免每帧重复请求同一件。
         std::unordered_set<std::uint16_t> pending_pickups;
+        // 联机猪：host 分配 net_id 并广播；客户端只镜像位置/朝向，AI 只在 host 上跑。
+        struct RemotePigView {
+            glm::vec3 position{0.0F};
+            float yaw_degrees = 0.0F;
+            float animation_seconds = 0.0F;
+        };
+        std::unordered_map<std::uint16_t, RemotePigView> remote_pigs;
+        std::unordered_set<std::uint16_t> announced_pigs;
+        std::uint16_t next_pig_id = 1U;
+        float pig_state_timer = 0.0F;
         bool show_player_list = m_options.player_list;
         constexpr float kRemoteInterpSeconds = 0.1F;
+        // 猪的状态广播频率：10Hz 够用（客户端动画自己推进），带宽比 20Hz 玩家状态省一半。
+        constexpr float kPigStateIntervalSeconds = 0.1F;
         auto record_remote_state = [&remote_views](const game::net::RemotePlayerState& remote) {
             RemoteView& view = remote_views[remote.id];
             const glm::vec3 position(remote.x, remote.y, remote.z);
@@ -1217,12 +1229,13 @@ int App::run() const {
         game::entity::PigWorld pig_world;
 
         // 打猪：结算掉血、闪红/击退，死亡时生成猪排掉落并移除。攻击与 --hit-pig 共用。
-        const auto damage_pig = [&data, &pig_world, &entity_world, &net_server](std::size_t index,
-                                                                                glm::vec3 direction) -> bool {
+        const auto damage_pig = [&data, &pig_world, &entity_world, &net_server, &announced_pigs](
+                                    std::size_t index, glm::vec3 direction) -> bool {
             if (index >= pig_world.pigs().size()) {
                 return false;
             }
             const glm::vec3 center = pig_world.pigs()[index].position + glm::vec3(0.0F, 0.45F, 0.0F);
+            const std::uint16_t net_id = pig_world.pigs()[index].net_id;
             const bool died = pig_world.hit(index, direction);
             if (died) {
                 const mc::ItemDefinition* pork = data.FindItem("mycraft:porkchop");
@@ -1240,6 +1253,10 @@ int App::run() const {
                     g_log.info("猪被击杀（物品表里没有 mycraft:porkchop）");
                 }
                 pig_world.erase(index);
+                if (net_server && net_server->running() && net_id != 0U) {
+                    announced_pigs.erase(net_id);
+                    net_server->broadcast(game::net::encodePigDespawn(net_id));
+                }
             } else {
                 g_log.info("猪受击：剩 {} 血，闪红 {:.2f}s", pig_world.pigs()[index].health,
                            pig_world.pigs()[index].flash_seconds);
@@ -1262,6 +1279,10 @@ int App::run() const {
         // 猪会掉到玩家看不见的悬崖下。spawn_on_ground 会在同层 ±1 格内找平地。
         const auto spawn_pigs = [&](const glm::vec3& spawn_center) {
             pig_world.clear();
+            // 联机客户端不生成本地猪：AI 只在 host 上跑，客户端靠 PigSpawn 镜像。
+            if (net_client.connected()) {
+                return;
+            }
             for (int i = 0; i < 3; ++i) {
                 const glm::vec3 near(spawn_center.x + static_cast<float>(i * 2 - 2),
                                      spawn_center.y, spawn_center.z - 3.0F);
@@ -1699,7 +1720,8 @@ int App::run() const {
         // lambda 捕获不了成员变量，玩家名与默认端口在构造动作前存成局部值。
         const std::string local_player_name = m_options.player_name;
         actions.connect = [&local_player_name, &state, &pending_world_id, &net_client, &remote_players,
-                           &local_player_id](std::string_view host, std::uint16_t port) -> bool {
+                           &local_player_id, &remote_pigs, &announced_pigs](std::string_view host,
+                                                                             std::uint16_t port) -> bool {
             auto welcome = net_client.connect(host, port, local_player_name);
             if (!welcome) {
                 state.status_text = mc::errorText(welcome.error());
@@ -1714,6 +1736,8 @@ int App::run() const {
             }
             local_player_id = welcome->player_id;
             remote_players.clear();
+            remote_pigs.clear();
+            announced_pigs.clear();
             pending_world_id = id;
             g_log.info("net     : 已连接 {}:{}（id {}，种子 {}），准备进入 {}", host, port,
                        local_player_id, welcome->seed, id);
@@ -1721,7 +1745,8 @@ int App::run() const {
         };
         actions.enter_game = [&state]() { state.state = game::ui::GameState::Playing; };
         actions.back_to_menu = [&state, &world_active, &current_world_dir, &player, &terrain_world,
-                                &entity_world, &net_client, &net_server, &remote_players]() {
+                                &entity_world, &net_client, &net_server, &remote_players, &remote_pigs,
+                                &announced_pigs]() {
             // 联机时回菜单等同断开：服务器那边会收到 PlayerLeft。
             net_client.close();
             if (net_server) {
@@ -1729,6 +1754,8 @@ int App::run() const {
                 net_server.reset();
             }
             remote_players.clear();
+            remote_pigs.clear();
+            announced_pigs.clear();
             // 先落盘再回菜单：返回菜单后 UI 里的玩家状态会被清掉，晚了就没得存。
             if (world_active && !current_world_dir.empty()) {
                 saveBlocks(current_world_dir, terrain_world);
@@ -2299,6 +2326,20 @@ int App::run() const {
                 // 猪也一样：物理与 AI 都依赖已就绪的区块，放在 clearDirty 之后。
                 pig_world.update(dt, terrain_world);
 
+                // host 的猪要先广播"出现"，之后才轮得到状态；客户端不发。
+                if (net_server && net_server->running()) {
+                    for (game::entity::PigWorld::Pig& pig : pig_world.pigsMutable()) {
+                        if (pig.net_id == 0U) {
+                            pig.net_id = next_pig_id++;
+                        }
+                        if (announced_pigs.insert(pig.net_id).second) {
+                            net_server->broadcast(game::net::encodePigSpawn(
+                                pig.net_id, pig.position.x, pig.position.y, pig.position.z, pig.yaw_degrees));
+                            g_log.info("猪      : 同步 id {}（场上 {} 只）", pig.net_id, pig_world.pigs().size());
+                        }
+                    }
+                }
+
                 // --hit-pig：等 AI 跑两帧（位置稳定）后一次性结算 N 下，方便截图看闪红与掉落。
                 if (m_options.hit_pig > 0 && frame_index == 2) {
                     for (int i = 0; i < m_options.hit_pig && !pig_world.pigs().empty(); ++i) {
@@ -2368,6 +2409,26 @@ int App::run() const {
                         }
                         if (items_sent > 0U) {
                             g_log.info("net     : 向 {} 补发 {} 件掉落物", joined.name, items_sent);
+                        }
+                        // 猪也要补：客户端不生成本地猪，晚加入者得先拿到 host 的猪列表。
+                        // 还没分配 id 的猪在这里补 id，并广播给所有人（其它客户端也没见过它）。
+                        std::size_t pigs_sent = 0;
+                        for (game::entity::PigWorld::Pig& pig : pig_world.pigsMutable()) {
+                            if (pig.net_id == 0U) {
+                                pig.net_id = next_pig_id++;
+                                net_server->broadcast(game::net::encodePigSpawn(
+                                    pig.net_id, pig.position.x, pig.position.y, pig.position.z,
+                                    pig.yaw_degrees));
+                            }
+                            if (net_server->sendTo(joined.id,
+                                                   game::net::encodePigSpawn(
+                                                       pig.net_id, pig.position.x, pig.position.y,
+                                                       pig.position.z, pig.yaw_degrees))) {
+                                ++pigs_sent;
+                            }
+                        }
+                        if (pigs_sent > 0U) {
+                            g_log.info("net     : 向 {} 补发 {} 只猪", joined.name, pigs_sent);
                         }
                     }
                     for (const game::net::BlockEditRequest& request : events.edits) {
@@ -2509,6 +2570,23 @@ int App::run() const {
                             }
                         }
                     }
+                    for (const game::net::PigSpawn& spawn : events.pig_spawns) {
+                        remote_pigs[spawn.id] =
+                            RemotePigView{glm::vec3(spawn.x, spawn.y, spawn.z), spawn.yaw_degrees, 0.0F};
+                        g_log.info("猪      : 镜像 id {}（场上 {} 只）", spawn.id, remote_pigs.size());
+                    }
+                    for (const game::net::PigState& state_msg : events.pig_states) {
+                        const auto it = remote_pigs.find(state_msg.id);
+                        if (it == remote_pigs.end()) {
+                            continue;
+                        }
+                        // 位置直接跟：10Hz + 0.1 秒的视觉滞后在猪身上不明显，先不做插值。
+                        it->second.position = glm::vec3(state_msg.x, state_msg.y, state_msg.z);
+                        it->second.yaw_degrees = state_msg.yaw_degrees;
+                    }
+                    for (const std::uint16_t id : events.pig_despawns) {
+                        remote_pigs.erase(id);
+                    }
                     if (events.closed) {
                         g_log.warn("net     : 与服务器断开");
                         net_client.close();
@@ -2517,6 +2595,8 @@ int App::run() const {
                         player_names.clear();
                         pending_edits.clear();
                         pending_pickups.clear();
+                        remote_pigs.clear();
+                        announced_pigs.clear();
                     }
                 }
                 // 插值推进：0.1 秒内从 from 走到 to。
@@ -2537,7 +2617,27 @@ int App::run() const {
                         }
                     }
                 }
-                net_state_timer += dt;
+                // 猪的状态按 10Hz 广播；客户端不跑 AI，只把镜像相位往前推。
+            if (net_server && net_server->running()) {
+                pig_state_timer += dt;
+                if (pig_state_timer >= kPigStateIntervalSeconds) {
+                    pig_state_timer = 0.0F;
+                    for (const game::entity::PigWorld::Pig& pig : pig_world.pigs()) {
+                        if (pig.net_id == 0U) {
+                            continue;
+                        }
+                        net_server->broadcast(game::net::encodePigState(
+                            pig.net_id, pig.position.x, pig.position.y, pig.position.z, pig.yaw_degrees));
+                    }
+                }
+            }
+            if (net_client.connected()) {
+                for (auto& [id, view] : remote_pigs) {
+                    view.animation_seconds += dt;
+                }
+            }
+
+            net_state_timer += dt;
                 if (net_state_timer >= game::net::kStateSendInterval) {
                     net_state_timer = 0.0F;
                     if ((net_server && net_server->running()) || net_client.connected()) {
@@ -2731,23 +2831,35 @@ int App::run() const {
 
             // 模型实例在物品之后画：都写深度，谁挡谁由深度测试决定。
             // 每只猪的走路相位不同，所以逐只采样、逐只提交（3 只 × 7 个 primitive 的包量可以接受）。
+            // 联机时渲染 host 镜像（客户端不跑 AI），单机/主机渲染本地 PigWorld。
             if (pig_renderer.ready() && pig_model) {
-                for (const game::entity::PigWorld::Pig& pig : pig_world.pigs()) {
+                const auto render_pig = [&](glm::vec3 position, float yaw_degrees, float animation_seconds,
+                                            glm::vec4 tint) {
                     glm::mat4 model(1.0F);
-                    model = glm::translate(model, pig.position);
-                    model = glm::rotate(model, glm::radians(pig.yaw_degrees), glm::vec3(0.0F, 1.0F, 0.0F));
-                    // 受击闪红：乘一个偏红的 tint，0.35 秒内衰减由 PigWorld 管。
-                    const glm::vec4 tint = pig.flash_seconds > 0.0F ? glm::vec4(1.9F, 0.45F, 0.45F, 1.0F)
-                                                                    : glm::vec4(1.0F);
+                    model = glm::translate(model, position);
+                    model = glm::rotate(model, glm::radians(yaw_degrees), glm::vec3(0.0F, 1.0F, 0.0F));
                     const std::span<const glm::mat4> transform(&model, 1);
                     if (pig_animation.channels.empty() || pig_animation.duration <= 0.0F) {
                         pig_renderer.addInstances(world, projection * view, transform, tint);
-                    } else {
-                        const float loop_time = std::fmod(pig.animation_seconds, pig_animation.duration);
-                        const std::vector<glm::mat4> node_locals =
-                            mc::sampleAnimation(*pig_model, pig_animation, loop_time);
-                        pig_renderer.addAnimatedInstances(world, projection * view, transform, node_locals,
-                                                          tint);
+                        return;
+                    }
+                    const float loop_time = std::fmod(animation_seconds, pig_animation.duration);
+                    const std::vector<glm::mat4> node_locals =
+                        mc::sampleAnimation(*pig_model, pig_animation, loop_time);
+                    pig_renderer.addAnimatedInstances(world, projection * view, transform, node_locals, tint);
+                };
+                if (net_client.connected()) {
+                    for (const auto& [id, view] : remote_pigs) {
+                        (void)id;
+                        render_pig(view.position, view.yaw_degrees, view.animation_seconds, glm::vec4(1.0F));
+                    }
+                } else {
+                    for (const game::entity::PigWorld::Pig& pig : pig_world.pigs()) {
+                        // 受击闪红：乘一个偏红的 tint，0.35 秒内衰减由 PigWorld 管。
+                        const glm::vec4 tint = pig.flash_seconds > 0.0F
+                                                   ? glm::vec4(1.9F, 0.45F, 0.45F, 1.0F)
+                                                   : glm::vec4(1.0F);
+                        render_pig(pig.position, pig.yaw_degrees, pig.animation_seconds, tint);
                     }
                 }
             }

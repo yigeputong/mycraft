@@ -412,6 +412,21 @@ void NetClient::pump(ClientEvents& events) {
                 events.item_taken.push_back(*taken);
             }
             break;
+        case MessageType::PigSpawn:
+            if (auto spawn = decodePigSpawn(payload.subspan(1U))) {
+                events.pig_spawns.push_back(*spawn);
+            }
+            break;
+        case MessageType::PigDespawn:
+            if (auto id = decodePigDespawn(payload.subspan(1U))) {
+                events.pig_despawns.push_back(*id);
+            }
+            break;
+        case MessageType::PigState:
+            if (auto state = decodePigState(payload.subspan(1U))) {
+                events.pig_states.push_back(*state);
+            }
+            break;
         default:
             break;
         }

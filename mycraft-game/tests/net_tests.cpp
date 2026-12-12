@@ -156,3 +156,32 @@ TEST_CASE("掉落物消息截断/非法时安全失败") {
         game::net::encodeItemDropRequest(0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1U, 0U);
     CHECK_FALSE(game::net::decodeItemDropRequest(payload(drop)).has_value());  // 数量 0 非法
 }
+
+TEST_CASE("猪同步消息往返") {
+    const auto payload = [](const std::vector<std::byte>& message) {
+        return std::span<const std::byte>(message).subspan(1U);
+    };
+
+    auto spawn = game::net::decodePigSpawn(payload(game::net::encodePigSpawn(3U, 1.5F, 70.25F, -3.0F, 45.5F)));
+    REQUIRE(spawn.has_value());
+    CHECK(spawn->id == 3U);
+    CHECK(spawn->y == doctest::Approx(70.25F));
+    CHECK(spawn->yaw_degrees == doctest::Approx(45.5F));
+
+    auto state = game::net::decodePigState(payload(game::net::encodePigState(4U, -1.0F, 72.0F, 8.0F, 180.0F)));
+    REQUIRE(state.has_value());
+    CHECK(state->id == 4U);
+    CHECK(state->z == doctest::Approx(8.0F));
+
+    auto despawn = game::net::decodePigDespawn(payload(game::net::encodePigDespawn(5U)));
+    REQUIRE(despawn.has_value());
+    CHECK(*despawn == 5U);
+}
+
+TEST_CASE("猪同步消息截断时安全失败") {
+    const auto spawn = game::net::encodePigSpawn(1U, 0.0F, 0.0F, 0.0F, 0.0F);
+    const std::span<const std::byte> body(spawn);
+    for (std::size_t length = 0; length + 1U < spawn.size(); ++length) {
+        CHECK_FALSE(game::net::decodePigSpawn(body.subspan(1U, length)).has_value());
+    }
+}

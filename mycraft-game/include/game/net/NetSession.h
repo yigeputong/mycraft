@@ -151,6 +151,9 @@ struct ClientEvents {
     std::vector<ItemSpawn> item_spawns;       ///< 服务端下发的掉落物（镜像）。
     std::vector<std::uint16_t> item_despawns; ///< 超时消失。
     std::vector<ItemTaken> item_taken;        ///< 已被拾取（发起点入包）。
+    std::vector<PigSpawn> pig_spawns;         ///< 服务端下发的猪（镜像）。
+    std::vector<std::uint16_t> pig_despawns;  ///< 猪被击杀/移除。
+    std::vector<PigState> pig_states;         ///< 猪的位置/朝向（10Hz）。
     bool closed = false;
 };
 

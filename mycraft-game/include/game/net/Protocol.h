@@ -66,6 +66,9 @@ enum class MessageType : std::uint8_t {
     ItemPickupRequest = 0x0BU,///< 客户端 → 服务端：请求拾取某件掉落物。
     ItemTaken = 0x0CU,        ///< 服务端 → 客户端：某件掉落物已被拾取（发起点入包）。
     ItemDropRequest = 0x0DU,  ///< 客户端 → 服务端：请求丢出一件物品（host 生成并分配 id）。
+    PigSpawn = 0x0EU,         ///< 服务端 → 客户端：一只猪出现（带权威 id）。
+    PigDespawn = 0x0FU,       ///< 服务端 → 客户端：一只猪消失（被击杀）。
+    PigState = 0x10U,         ///< 服务端 → 客户端：猪的位置/朝向（10Hz）。
 };
 
 /** PlayerState 的位标志。 */
@@ -553,6 +556,87 @@ inline Expected<ItemDropRequest> decodeItemDropRequest(std::span<const std::byte
         return failAs<ItemDropRequest>("item drop request 数量为 0");
     }
     return request;
+}
+
+// ---------------------------------------------------------------------------
+// 猪（实体同步）
+//
+// 猪只在 host 上跑 AI，客户端按 10Hz 的 PigState 插值显示；id 由 host 分配，
+// 和掉落物一样不复用。协议里只带位置和朝向，血量/受击闪红属于表现层，暂不同步。
+// ---------------------------------------------------------------------------
+
+inline std::vector<std::byte> encodePigSpawn(std::uint16_t id, float x, float y, float z, float yaw_degrees) {
+    std::vector<std::byte> out;
+    appendHeader(out, MessageType::PigSpawn);
+    appendU16(out, id);
+    appendF32(out, x);
+    appendF32(out, y);
+    appendF32(out, z);
+    appendF32(out, yaw_degrees);
+    return out;
+}
+
+struct PigSpawn {
+    std::uint16_t id = 0U;
+    float x = 0.0F;
+    float y = 0.0F;
+    float z = 0.0F;
+    float yaw_degrees = 0.0F;
+};
+
+inline Expected<PigSpawn> decodePigSpawn(std::span<const std::byte> payload) {
+    Reader reader(payload);
+    PigSpawn spawn;
+    if (!reader.readU16(spawn.id) || !reader.readF32(spawn.x) || !reader.readF32(spawn.y) ||
+        !reader.readF32(spawn.z) || !reader.readF32(spawn.yaw_degrees)) {
+        return failAs<PigSpawn>("pig spawn 截断");
+    }
+    return spawn;
+}
+
+inline std::vector<std::byte> encodePigDespawn(std::uint16_t id) {
+    std::vector<std::byte> out;
+    appendHeader(out, MessageType::PigDespawn);
+    appendU16(out, id);
+    return out;
+}
+
+inline Expected<std::uint16_t> decodePigDespawn(std::span<const std::byte> payload) {
+    Reader reader(payload);
+    std::uint16_t id = 0U;
+    if (!reader.readU16(id)) {
+        return failAs<std::uint16_t>("pig despawn 截断");
+    }
+    return id;
+}
+
+inline std::vector<std::byte> encodePigState(std::uint16_t id, float x, float y, float z, float yaw_degrees) {
+    std::vector<std::byte> out;
+    appendHeader(out, MessageType::PigState);
+    appendU16(out, id);
+    appendF32(out, x);
+    appendF32(out, y);
+    appendF32(out, z);
+    appendF32(out, yaw_degrees);
+    return out;
+}
+
+struct PigState {
+    std::uint16_t id = 0U;
+    float x = 0.0F;
+    float y = 0.0F;
+    float z = 0.0F;
+    float yaw_degrees = 0.0F;
+};
+
+inline Expected<PigState> decodePigState(std::span<const std::byte> payload) {
+    Reader reader(payload);
+    PigState state;
+    if (!reader.readU16(state.id) || !reader.readF32(state.x) || !reader.readF32(state.y) ||
+        !reader.readF32(state.z) || !reader.readF32(state.yaw_degrees)) {
+        return failAs<PigState>("pig state 截断");
+    }
+    return state;
 }
 
 }  // namespace game::net

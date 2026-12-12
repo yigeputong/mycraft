@@ -53,6 +53,9 @@ public:
         // 走路动画相位（秒），停下时归零。
         float animation_seconds = 0.0F;
 
+        // 联机 id：host 分配、单调递增；0 = 单机或尚未分配。
+        std::uint16_t net_id = 0U;
+
         // 受击：掉血、闪红、被击退。旧客户端是创造模式没有这一层，这是新加的战斗反馈。
         int health = 3;
         float flash_seconds = 0.0F;
@@ -95,6 +98,9 @@ public:
     void erase(std::size_t index);
 
     [[nodiscard]] const std::vector<Pig>& pigs() const noexcept { return m_pigs; }
+
+    /// 需要给猪分配联机 id 时用（host 侧）。
+    [[nodiscard]] std::vector<Pig>& pigsMutable() noexcept { return m_pigs; }
 
     void clear() noexcept { m_pigs.clear(); }
 
