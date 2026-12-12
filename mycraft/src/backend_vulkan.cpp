@@ -2254,12 +2254,15 @@ void VkDeviceImpl::endSingleTime(VkCommandBuffer cmd) {
         return;
     }
     vkEndCommandBuffer(cmd);
-    VkSubmitInfo submit{};
-    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &cmd;
-    vkQueueSubmit(m_queue, 1, &submit, VK_NULL_HANDLE);
-    if ( m_queue_owner ) { m_queue_owner->waitIdle(); }
+    if ( m_queue_owner ) {
+        const vk::CommandBuffer cmd_handle{ cmd };
+        vk::SubmitInfo submit{};
+        submit.setCommandBuffers( cmd_handle );
+        if ( !m_queue_owner->submit( submit ) ) {
+            vkLog().error( "endSingleTime: vkQueueSubmit 失败" );
+        }
+        m_queue_owner->waitIdle();
+    }
     vkFreeCommandBuffers(m_device, m_command_pool, 1, &cmd);
 }
 
@@ -3279,26 +3282,27 @@ bool VkDeviceImpl::captureFrame(std::vector<std::byte>& out, std::uint32_t& widt
 
     // ---- 3. 本帧命令 + 抓取命令一次提交，然后用围栏等 GPU 落盘 ----
     m_frame_objects[frame]->end();  // 幂等：调用方已经 end() 过时这里是空操作
-    std::vector<VkCommandBuffer> buffers;
+    std::vector<vk::CommandBuffer> buffers;
     buffers.reserve(2U + m_secondary_commands.size());
-    buffers.push_back(m_command_buffers[frame]);
-    buffers.insert(buffers.end(), m_secondary_commands.begin(), m_secondary_commands.end());
-    buffers.push_back(copy_commands);
+    buffers.push_back( vk::CommandBuffer( m_command_buffers[frame] ) );
+    for ( const VkCommandBuffer secondary : m_secondary_commands ) {
+        buffers.push_back( vk::CommandBuffer( secondary ) );
+    }
+    buffers.push_back( vk::CommandBuffer( copy_commands ) );
 
-    VkSubmitInfo submit{};
-    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    const VkSemaphore wait_semaphores[1] = {m_image_available[frame]};
-    const VkPipelineStageFlags wait_stages[1] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
-    submit.waitSemaphoreCount = 1;
-    submit.pWaitSemaphores = wait_semaphores;
-    submit.pWaitDstStageMask = wait_stages;
-    submit.commandBufferCount = static_cast<std::uint32_t>(buffers.size());
-    submit.pCommandBuffers = buffers.data();
-    const VkSemaphore signal_semaphores[1] = {m_render_finished[frame]};
-    submit.signalSemaphoreCount = 1;
-    submit.pSignalSemaphores = signal_semaphores;
+    vk::SubmitInfo submit{};
+    const vk::Semaphore wait_semaphore{ m_image_available[frame] };
+    const vk::PipelineStageFlags wait_stage{ vk::PipelineStageFlagBits::eColorAttachmentOutput };
+    const vk::Semaphore signal_semaphore{ m_render_finished[frame] };
+    submit.setWaitSemaphores( wait_semaphore );
+    submit.setWaitDstStageMask( wait_stage );
+    submit.setCommandBuffers( buffers );
+    submit.setSignalSemaphores( signal_semaphore );
 
-    if (!check(vkQueueSubmit(m_queue, 1, &submit, m_in_flight[frame]), "vkQueueSubmit(captureFrame)")) {
+    const vk::Fence submit_fence{ m_in_flight[frame] };
+    const auto submit_result = m_queue_owner->submit( submit, submit_fence );
+    if ( !submit_result ) {
+        vkLog().error( "vkQueueSubmit(captureFrame) 失败：{}", static_cast<int>( submit_result.error() ) );
         vkFreeCommandBuffers(m_device, m_command_pool, 1, &copy_commands);
         vmaDestroyBuffer(m_allocator, staging, staging_allocation);
         return false;
@@ -3361,25 +3365,26 @@ void VkDeviceImpl::endFrame() {
     const VkSemaphore present_semaphore = m_render_finished[frame];
     if (!m_frame_submitted) {
         // 主缓冲在前，submit() 追加的次级缓冲按提交顺序跟在后面，一次性进队。
-        std::vector<VkCommandBuffer> buffers;
+        std::vector<vk::CommandBuffer> buffers;
         buffers.reserve(1 + m_secondary_commands.size());
-        buffers.push_back(m_command_buffers[frame]);
-        buffers.insert(buffers.end(), m_secondary_commands.begin(), m_secondary_commands.end());
+        buffers.push_back( vk::CommandBuffer( m_command_buffers[frame] ) );
+        for ( const VkCommandBuffer secondary : m_secondary_commands ) {
+            buffers.push_back( vk::CommandBuffer( secondary ) );
+        }
 
-        VkSubmitInfo submit{};
-        submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-        const VkSemaphore wait_semaphores[1] = {m_image_available[frame]};
-        const VkPipelineStageFlags wait_stages[1] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
-        submit.waitSemaphoreCount = 1;
-        submit.pWaitSemaphores = wait_semaphores;
-        submit.pWaitDstStageMask = wait_stages;
-        submit.commandBufferCount = static_cast<std::uint32_t>(buffers.size());
-        submit.pCommandBuffers = buffers.data();
-        const VkSemaphore signal_semaphores[1] = {present_semaphore};
-        submit.signalSemaphoreCount = 1;
-        submit.pSignalSemaphores = signal_semaphores;
+        vk::SubmitInfo submit{};
+        const vk::Semaphore wait_semaphore{ m_image_available[frame] };
+        const vk::PipelineStageFlags wait_stage{ vk::PipelineStageFlagBits::eColorAttachmentOutput };
+        const vk::Semaphore signal_semaphore{ present_semaphore };
+        submit.setWaitSemaphores( wait_semaphore );
+        submit.setWaitDstStageMask( wait_stage );
+        submit.setCommandBuffers( buffers );
+        submit.setSignalSemaphores( signal_semaphore );
 
-        if (!check(vkQueueSubmit(m_queue, 1, &submit, m_in_flight[frame]), "vkQueueSubmit")) {
+        const vk::Fence submit_fence{ m_in_flight[frame] };
+        const auto submit_result = m_queue_owner->submit( submit, submit_fence );
+        if ( !submit_result ) {
+            vkLog().error( "vkQueueSubmit 失败：{}", static_cast<int>( submit_result.error() ) );
             m_secondary_commands.clear();
             m_frame_open = false;
             m_frame_submitted = false;
@@ -3388,16 +3393,15 @@ void VkDeviceImpl::endFrame() {
         m_secondary_commands.clear();
     }
 
-    VkPresentInfoKHR present{};
-    present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-    present.waitSemaphoreCount = 1;
-    present.pWaitSemaphores = &present_semaphore;
-    present.swapchainCount = 1;
-    present.pSwapchains = &m_swapchain;
-    present.pImageIndices = &m_image_index;
+    vk::PresentInfoKHR present{};
+    const vk::Semaphore present_wait{ present_semaphore };
+    const vk::SwapchainKHR present_swapchain{ m_swapchain };
+    present.setWaitSemaphores( present_wait );
+    present.setSwapchains( present_swapchain );
+    present.setImageIndices( m_image_index );
 
-    const VkResult result = vkQueuePresentKHR(m_queue, &present);
-    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
+    const vk::Result result = m_queue_owner->presentKHR( present );
+    if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR) {
         recreateSwapchain();
     }
 
