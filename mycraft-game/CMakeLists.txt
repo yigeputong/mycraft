@@ -15,6 +15,11 @@
     if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
         add_executable(mycraft-next
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppRun.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/IconSheet.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/WorldStore.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/Ui.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/entity/EntityWorld.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/entity/PigWorld.cpp
