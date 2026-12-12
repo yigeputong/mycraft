@@ -363,7 +363,6 @@ mc::Expected<mc::TextureRef> load(const std::string& path) {
 | Vulkan SDK | 提供 `dxc.exe`、`spirv-cross.exe`、`glslc.exe` | 只编 headless 时不装也能配置 |
 | vcpkg | 所有第三方依赖 | 见 9.2 |
 | Git | 版本管理 | — |
-| sccache | 编译缓存（可选） | 缺了自动跳过 |
 
 **不用单独装的**：SDL3、SDL3_image、SDL3_net、vulkan-headers、VMA、glm、
 nlohmann-json、glad —— 全部由 vcpkg 拉。
@@ -381,7 +380,6 @@ $env:VCPKG_ROOT = "C:\Dev\vcpkg"
 cmake --version | Select-Object -First 1; ninja --version; clang-cl --version | Select-Object -First 1
 clang-format --version
 (clang-tidy --version 2>&1 | Select-String 'version' | Select-Object -First 1).Line
-sccache --version | Select-Object -First 1
 dxc --version 2>&1 | Select-Object -First 1
 spirv-cross --version 2>&1 | Select-Object -First 1
 echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
@@ -396,8 +394,8 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
 
 ### 9.2 依赖与缓存
 
-- **编译缓存**：自动探测 `sccache`。关闭用 `-DMYCRAFT_USE_SCCACHE=OFF`，
-  换工具用 `-DMYCRAFT_COMPILER_LAUNCHER=ccache`。命中率可以 `sccache --show-stats` 看。
+- **编译缓存**：默认不启用（实测收益不明显，且 sccache 服务端崩过）。需要时
+  传 `-DMYCRAFT_COMPILER_LAUNCHER=ccache`（或任意启动器）。
 - **依赖分层**（`vcpkg.json` features）：
 
   | feature | 内容 |

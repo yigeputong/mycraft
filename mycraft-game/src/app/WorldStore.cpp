@@ -125,13 +125,11 @@ constexpr const char* kSavesDirectory = "saves";
         game::ui::WorldEntry entry{.id = name, .name = name};
 
         if (auto text = mc::readFileText(mc::pathJoin(path, "level.json")); text) {
-            try {
-                const auto json = nlohmann::json::parse(*text);
+            if (nlohmann::json::accept(*text)) {
+                const auto json = nlohmann::json::parse(*text, nullptr, false);
                 entry.name = json.value("name", name);
                 entry.seed = json.value("seed", 0U);
                 entry.last_played = json.value("lastPlayed", static_cast<std::int64_t>(0));
-            } catch (const std::exception& e) {
-                g_log.warn("world {}: level.json parse failed: {}", name, e.what());
             }
         }
         worlds.push_back(std::move(entry));
@@ -235,15 +233,14 @@ constexpr const char* kSavesDirectory = "saves";
     if (!text) {
         return std::nullopt;
     }
-    try {
-        const auto json = nlohmann::json::parse(*text);
+    if (nlohmann::json::accept(*text)) {
+        const auto json = nlohmann::json::parse(*text, nullptr, false);
         meta.seed = json.value("seed", meta.seed);
         meta.spawn.x = json.value("spawnX", meta.spawn.x);
         meta.spawn.y = json.value("spawnY", meta.spawn.y);
         meta.spawn.z = json.value("spawnZ", meta.spawn.z);
-    } catch (const std::exception& e) {
-        g_log.warn("world {}: level.json parse failed: {}", world_id, e.what());
-        return std::nullopt;
+    } else {
+        g_log.warn("world {}: level.json override 无效，按缺省字段进", world_id);
     }
     return meta;
 }
@@ -254,14 +251,12 @@ void touchWorld(std::string_view directory) {
     if (!text) {
         return;
     }
-    try {
-        auto json = nlohmann::json::parse(*text);
+    if (nlohmann::json::accept(*text)) {
+        auto json = nlohmann::json::parse(*text, nullptr, false);
         json["lastPlayed"] = static_cast<std::int64_t>(std::time(nullptr));
         if (mc::Status status = mc::writeFileAtomic(mc::pathJoin(directory, "level.json"), json.dump(2)); !status) {
             g_log.warn("level.json write failed: {}", status.error().message);
         }
-    } catch (const std::exception& e) {
-        g_log.warn("level.json update failed: {}", e.what());
     }
 }
 
@@ -275,8 +270,8 @@ constexpr int kPlayerSaveVersion = 1;
     if (!text) {
         return std::nullopt;
     }
-    try {
-        const auto json = nlohmann::json::parse(*text);
+    if (nlohmann::json::accept(*text)) {
+        const auto json = nlohmann::json::parse(*text, nullptr, false);
         SavedPlayer saved;
         if (const auto position = json.find("position");
             position != json.end() && position->is_array() && position->size() == 3) {
@@ -302,8 +297,8 @@ constexpr int kPlayerSaveVersion = 1;
             }
         }
         return saved;
-    } catch (const std::exception& e) {
-        g_log.warn("player.json parse failed: {}", e.what());
+    } else {
+        g_log.warn("player.json 无效，按无档处理");
         return std::nullopt;
     }
 }
@@ -370,8 +365,8 @@ template <typename T>
     if (!bytes) {
         auto legacy = mc::readFileText(mc::pathJoin(directory, "changes.json"));
         if (legacy) {
-            try {
-                const auto json = nlohmann::json::parse(*legacy);
+            if (nlohmann::json::accept(*legacy)) {
+                const auto json = nlohmann::json::parse(*legacy, nullptr, false);
                 if (json.is_array()) {
                     for (const auto& entry : json) {
                         const int raw = entry.value("b", 0);
@@ -390,8 +385,6 @@ template <typename T>
                 if (result.migrated_from_legacy) {
                     g_log.info("blocks  : 旧 changes.json 导入 {} 格（转存 blocks.bin）", result.edits.size());
                 }
-            } catch (const std::exception& e) {
-                g_log.warn("blocks  : changes.json 解析失败（{}），忽略", e.what());
             }
         }
         return result;

@@ -5,24 +5,13 @@ project(mycraft VERSION 0.5.0 LANGUAGES C CXX)
 # =============================================================================
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # ---- 编译缓存 ----
-# sccache 走内容寻址缓存，同一份源码 + 同一套参数第二次编译直接命中。
-# 显式关闭：-DMYCRAFT_USE_SCCACHE=OFF；换成别的工具：-DMYCRAFT_COMPILER_LAUNCHER=ccache。
-# 找不到时静默跳过——缓存是加速项，不该让构建失败。
-option(MYCRAFT_USE_SCCACHE "用 sccache 加速编译（找到才启用）" ON)
-set(MYCRAFT_COMPILER_LAUNCHER "" CACHE STRING "编译器启动器（留空则由 MYCRAFT_USE_SCCACHE 决定）")
+# 实测 sccache 在增量小步/多配置场景收益不明显，还引入过一次服务端崩溃，
+# 默认不再启用；需要时显式传 -DMYCRAFT_COMPILER_LAUNCHER=ccache 之类的启动器。
+set(MYCRAFT_COMPILER_LAUNCHER "" CACHE STRING "编译器启动器（留空则不用缓存）")
 if(MYCRAFT_COMPILER_LAUNCHER)
     set(CMAKE_CXX_COMPILER_LAUNCHER "${MYCRAFT_COMPILER_LAUNCHER}")
     set(CMAKE_C_COMPILER_LAUNCHER "${MYCRAFT_COMPILER_LAUNCHER}")
     message(STATUS "编译缓存: ${MYCRAFT_COMPILER_LAUNCHER}")
-elseif(MYCRAFT_USE_SCCACHE)
-    find_program(MYCRAFT_SCCACHE sccache)
-    if(MYCRAFT_SCCACHE)
-        set(CMAKE_CXX_COMPILER_LAUNCHER "${MYCRAFT_SCCACHE}")
-        set(CMAKE_C_COMPILER_LAUNCHER "${MYCRAFT_SCCACHE}")
-        message(STATUS "编译缓存: ${MYCRAFT_SCCACHE}")
-    else()
-        message(STATUS "编译缓存: 未找到 sccache，按普通方式构建")
-    endif()
 endif()
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")

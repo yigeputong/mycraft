@@ -91,8 +91,8 @@ constexpr int kSettingsVersion = 1;
     if (!text) {
         return settings;
     }
-    try {
-        const auto json = nlohmann::json::parse(*text);
+    if (nlohmann::json::accept(*text)) {
+        const auto json = nlohmann::json::parse(*text, nullptr, false);
         if (json.contains("bindings") && json["bindings"].is_object()) {
             for (auto it = json["bindings"].begin(); it != json["bindings"].end(); ++it) {
                 if (it.value().is_string()) {
@@ -112,8 +112,6 @@ constexpr int kSettingsVersion = 1;
         settings.fullscreen = json.value("fullscreen", settings.fullscreen);
         settings.api = json.value("api", settings.api);
         settings.language = json.value("language", settings.language);
-    } catch (const std::exception& e) {
-        g_log.warn("settings parse failed: {}", e.what());
     }
     return settings;
 }

@@ -71,7 +71,12 @@ TEST_CASE("resolvePath：相对路径落在可执行文件目录下") {
     CHECK(resolved == mc::pathJoin(executable, "rel/file.txt"));
 
     // 已经是绝对路径的输入原样返回（只做斜杠归一化）。
-    CHECK(mc::resolvePath("C:/abs/file.txt") == "C:/abs/file.txt");
+    // 盘符路径在 Linux 上不是绝对路径，按平台分别断言。
+    if constexpr (mc::kPlatformWindows) {
+        CHECK(mc::resolvePath("C:/abs/file.txt") == "C:/abs/file.txt");
+    } else {
+        CHECK(mc::resolvePath("/abs/file.txt") == "/abs/file.txt");
+    }
 }
 
 TEST_CASE("Clock / nowNanoseconds：单调递增") {
