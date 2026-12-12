@@ -358,6 +358,7 @@ class VkCommandBufferImpl;
 
 struct CommandBufferSlot {
     std::uint32_t generation = 0;
+    std::optional<vk::raii::CommandBuffer> owner;
     VkCommandBuffer buffer = VK_NULL_HANDLE;
     // 录制入口：createCommandBuffer() 建出来的缓冲必须有一个可调 begin/draw 的对象，
     // 否则句柄虽然存在却没法往里录（接口只能通过 ICommandBuffer& 使用它）。
@@ -660,12 +661,14 @@ private:
     VkDescriptorSetLayout m_set_layouts[3]{};
     VkDescriptorPool m_descriptor_pools[kMaxFramesInFlight]{};
 
+    std::optional<vk::raii::CommandPool> m_command_pool_owner;
     VkCommandPool m_command_pool = VK_NULL_HANDLE;
     std::uint32_t m_frames_in_flight = 2;
     std::uint32_t m_frame_index = 0;
     std::uint32_t m_image_index = 0;
 
     std::array<VkCommandBuffer, kMaxFramesInFlight> m_command_buffers{};
+    std::array<std::optional<vk::raii::CommandBuffer>, kMaxFramesInFlight> m_command_buffer_owners{};
     std::array<VkSemaphore, kMaxFramesInFlight> m_image_available{};
     std::array<VkSemaphore, kMaxFramesInFlight> m_render_finished{};
     std::array<VkFence, kMaxFramesInFlight> m_in_flight{};
@@ -1445,9 +1448,13 @@ VkDeviceImpl::~VkDeviceImpl() {
         frame.reset();
     }
 
-    if (m_command_pool != VK_NULL_HANDLE) {
-        vkDestroyCommandPool(m_device, m_command_pool, nullptr);
+    // raii 缓冲要先于 pool 释放（文档明确要求），顺序反了会碰失效的 pool。
+    m_command_buffer_pool = Pool<CommandBufferSlot>{};
+    for (auto& owner : m_command_buffer_owners) {
+        owner.reset();
     }
+    m_command_pool_owner.reset();
+    m_command_pool = VK_NULL_HANDLE;
     for (VkDescriptorSetLayout layout : m_set_layouts) {
         if (layout != VK_NULL_HANDLE) {
             vkDestroyDescriptorSetLayout(m_device, layout, nullptr);
@@ -1955,21 +1962,29 @@ void VkDeviceImpl::createFrameResources() {
     if (m_device == VK_NULL_HANDLE) {
         return;
     }
-    VkCommandPoolCreateInfo pool{};
-    pool.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    pool.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    vk::CommandPoolCreateInfo pool{};
+    pool.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
     pool.queueFamilyIndex = m_queue_family;
-    if (!check(vkCreateCommandPool(m_device, &pool, nullptr, &m_command_pool), "vkCreateCommandPool")) {
+    auto created_pool = m_device_owner->createCommandPool(pool);
+    if (!created_pool) {
+        vkLog().debug("vkCreateCommandPool failed");
         return;
     }
+    m_command_pool_owner = std::move(*created_pool);
+    m_command_pool = static_cast<VkCommandPool>(*(*m_command_pool_owner));
 
     for (std::uint32_t i = 0; i < m_frames_in_flight; ++i) {
-        VkCommandBufferAllocateInfo alloc{};
-        alloc.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-        alloc.commandPool = m_command_pool;
-        alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        vk::CommandBufferAllocateInfo alloc{};
+        alloc.commandPool = vk::CommandPool(m_command_pool);
+        alloc.level = vk::CommandBufferLevel::ePrimary;
         alloc.commandBufferCount = 1;
-        check(vkAllocateCommandBuffers(m_device, &alloc, &m_command_buffers[i]), "vkAllocateCommandBuffers");
+        auto allocated = m_device_owner->allocateCommandBuffers(alloc);
+        if (!allocated || allocated->empty()) {
+            vkLog().debug("vkAllocateCommandBuffers failed");
+            return;
+        }
+        m_command_buffer_owners[i] = std::move(allocated->front());
+        m_command_buffers[i] = static_cast<VkCommandBuffer>(*(*m_command_buffer_owners[i]));
 
         VkSemaphoreCreateInfo semaphore{};
         semaphore.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
@@ -2639,16 +2654,21 @@ ComputePipelineRef VkDeviceImpl::createComputePipeline(const ComputePipelineDesc
 }
 
 CommandBufferRef VkDeviceImpl::createCommandBuffer() {
-    VkCommandBufferAllocateInfo alloc{};
-    alloc.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    alloc.commandPool = m_command_pool;
-    alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    if (!m_command_pool_owner) {
+        return {};
+    }
+    vk::CommandBufferAllocateInfo alloc{};
+    alloc.commandPool = vk::CommandPool(m_command_pool);
+    alloc.level = vk::CommandBufferLevel::ePrimary;
     alloc.commandBufferCount = 1;
 
     CommandBufferSlot slot{};
-    if (vkAllocateCommandBuffers(m_device, &alloc, &slot.buffer) != VK_SUCCESS) {
+    auto allocated = m_device_owner->allocateCommandBuffers(alloc);
+    if (!allocated || allocated->empty()) {
         return {};
     }
+    slot.owner = std::move(allocated->front());
+    slot.buffer = static_cast<VkCommandBuffer>(*(*slot.owner));
     slot.object = std::make_unique<VkCommandBufferImpl>(*this, slot.buffer, m_frame_index);
 
     const std::uint32_t index = m_command_buffer_pool.alloc(std::move(slot));
@@ -2722,9 +2742,8 @@ void VkDeviceImpl::destroyCommandBuffer(CommandBufferHandle handle) {
     if (CommandBufferSlot* slot = m_command_buffer_pool.get(handle.index, handle.generation)) {
         // 先销毁录制对象，再归还底层 VkCommandBuffer（对象析构不负责释放 buffer）。
         slot->object.reset();
-        if (slot->buffer != VK_NULL_HANDLE) {
-            vkFreeCommandBuffers(m_device, m_command_pool, 1, &slot->buffer);
-        }
+        slot->owner.reset();
+        slot->buffer = VK_NULL_HANDLE;
         m_command_buffer_pool.reclaim(handle.index);
     }
 }
