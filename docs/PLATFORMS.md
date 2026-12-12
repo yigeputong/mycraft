@@ -20,7 +20,7 @@ macOS 的预设与代码分支已就位但未验证；下表如实标注。
 | Windows x64 (clang-cl) | `windows-clang` | ✅ | ✅ | `ctest` 14/14 | 已验证（全静态 `x64-windows-static`） |
 | Windows x64 (MSVC) | `windows-msvc` | ✅ | ✅ | 同上 | 预设保留 |
 | Linux x64 (GCC 13+) | `linux-gcc` | ✅ | ✅ | 已接入 | WSL(Ubuntu 24.04) 验证构建 + `ctest` 14/14（glibc 静态三方库） |
-| Linux x64 (Clang 17+) | `linux-clang` | ✅ | ✅ | 已接入 | WSL + Clang 23.1.8：构建 149 目标、`ctest` 14/14、Vulkan 客户端 llvmpipe 截图通过（`/tmp/linux.png`，169 KB）；NVIDIA ICD 可被发现但本机默认选中 llvmpipe |
+| Linux x64 (Clang 17+) | `linux-clang` | ✅ | ✅ | 已接入 | WSL + Clang 23.1.8：构建 149 目标、`ctest` 14/14、Vulkan 客户端截图通过（`/tmp/linux.png`，169 KB）；WSL 默认无 NVIDIA ICD，实际跑的是 llvmpipe（可用 GPU 需手动安装 ICD，见下） |
 | Linux x64 musl（完全静态） | `linux-musl` | 已接入 | 已接入 | 已接入 | 需 `musl-tools` 或 `MUSL_CROSS_ROOT`，未在本机验证 |
 | macOS arm64 (AppleClang, 需 MoltenVK) | `macos-appleclang` | 仅 Vulkan | 已接入 | 已接入 | 未验证（无 CI） |
 | Windows x64 (MinGW) | `windows-mingw` | ⚠️ | ⚠️ | — | 预设保留，未验证 |

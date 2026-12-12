@@ -46,8 +46,9 @@
 
 - Windows：`windows-clang` + `x64-windows-static`（Release，静态 CRT）验证构建、`ctest` 14/14、smoke GL/VK。
 - Linux（WSL2 Ubuntu 24.04）：`linux-clang`（Clang 23.1.8、静态三方库）构建 149 目标、`ctest -C Debug` 14/14、
-  `mycraft --vulkan --frames 8` 产出 `/tmp/linux.png`（169 KB）。本机 NVIDIA ICD 可被发现，但默认选中的是 llvmpipe，
-  还没有真正用上 5060；`scripts/wsl-verify.sh` 可一键复验。
+  `mycraft --vulkan --frames 8` 产出 `/tmp/linux.png`（169 KB）。WSL 默认没有 NVIDIA ICD，实际是 llvmpipe 软渲染；
+  要用 5060 需把 `/usr/lib/wsl/lib` 的驱动文件手动登记成 `/usr/share/vulkan/icd.d/nvidia_icd.json`。
+  `scripts/wsl-verify.sh` 可一键复验（rsync → configure → build → ctest → 截图）。
 
 ## 规矩
 
