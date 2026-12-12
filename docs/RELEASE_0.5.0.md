@@ -1,109 +1,65 @@
-# 0.5.0 发布检查单（草稿）
+# 0.5.0 发布候选：状态与验收
 
-> 状态：**暂不发布**。用户决定"先补齐关键功能再发"，所以本文件先记录与旧引擎的逐项对比、
-> 删除计划和发布前验证清单；删除旧引擎这一步**尚未执行**，等阻塞项清完再全部删。
+> 状态：**发布候选**。功能与旧客户端逐项对齐（见下表），旧引擎已删除，构建/测试/冒烟全绿。
+> 未创建 tag：按用户要求，标签在真正发版时再打（见 `AGENTS.md` 的 tag 规则）。
 
-## 结论
+## 与旧客户端的逐项对比
 
-- 新客户端 `mycraft` 已经能完整走一遍：开菜单 → 进世界 → 走/挖/放 → 丢物品/手持 → 退出 → 重进还原。
-- 与旧客户端相比仍缺：生物/粒子实体、联机、LOD、assimp 模型（生物/猪）；昼夜天空已补。
-- 旧引擎代码（`mc-client`/`game-server`、`mycraft.cpp`/`Game.cpp` 那套）与 `mycraft-android` 一律保留到补齐之后。
-- 2026-12-11 更新：掉落物、方块持久化、背包/暂停菜单/HUD、Q 丢出/手持方块、版本号 0.4.0→0.5.0 已完成；
-  `README.md`、`CHANGELOG.md`、`scripts/package.ps1`、`.vscode/launch.json` 已按 `mycraft` 重写；
-  联机按"0.5.0 单机版"处理（连接弹窗标灰并写明原因）。
-
-## 功能对比（旧客户端 → 新客户端）
-
-| 子系统 | 旧客户端 | 新客户端 | 状态 |
+| 子系统 | 旧客户端 | 新客户端（0.5.0） | 状态 |
 |---|---|---|---|
-| 地形生成/网格 | 有 | 有（同一份 `game::server::TerrainGenerator`，种子 114514 下地形一致） | ✅ |
-| 光照 | 有（整块重建、无 section） | 有（增量加/减 BFS、跨区块、`--verify-light` 可验） | ✅ 更强 |
-| 挖/放 | 有 | 有（射线 + 不能塞进自己） | ✅ |
-| 方块改动持久化 | `changes.json`（旧格式，每 10s 写） | `saves/<id>/blocks.bin`（覆盖层 + 按 seed 重生成） | ✅ |
-| 玩家存档 | `level.json` + `players/<name>.json` | `level.json` + `player.json` | ✅ |
-| 背包 | 27 格 + 快捷栏，可开 | 27 格 + 快捷栏，`E` 可开，拖拽/交换可用 | ✅ |
-| 暂停菜单 | 有 | 有（`Esc`：继续/保存并退出/退出） | ✅ |
-| 水面 | 静态贴图（旧 GLSL 有 timeOfDay，但新客户端不用旧着色器） | 动画（UV 扰动/漂移/高光） | ✅ |
-| 双后端 | GL + VK | GL + VK，截图两套都通 | ✅ |
-| HUD | F3 带完整数据 | 坐标/朝向/命中方块/区块数/时间已接真值 | ⚠ Player ID 恒 0 |
-| 设置 | 全量字段（含 AO/Mipmap/各向异性） | 假开关已诚实化：LOD/AO/Mipmap/各向异性标灰并给说明；渲染距离上限跟 `kMaxViewDistance=8` 一致；VSync 在建设备时生效（改完重启）、启动全屏生效、`set_fullscreen` 运行中可用；API 切换仍提示重启 | ⚠ 已诚实化 |
-| 联机 | 有（本地 MemoryTransport + 独立 server） | 无（`actions.connect` 是桩；连接弹窗已标灰并写明"0.5.0 单机"） | ❌ 0.5.0 按单机发布 |
-| 掉落物 | 有 | 有（破坏掉落、重力碰撞、延迟拾取、同类先叠、300s 消失；`Q` 丢 1 个、`Shift/Ctrl+Q` 丢整组） | ✅ |
-| 手持方块 | 有（assimp 模型 + 挥手） | 有（复用地形管线与图集，`--drop-test` 可验证） | ⚠ 无挥手动画 |
-| 生物/粒子实体 | 有（pig.glb + PigAISystem） | 无 | ❌ 0.5.0 暂按单机无生物发布，需在说明里写清 |
-| 手持/挥手/生物模型 | 有（assimp `pig.glb`） | 无 | ❌ 阻塞 |
-| LOD | 有（LODManager，旧 lod.frag 未编译） | 无 | ❌ 待定 |
-| 昼夜/天空 | 有（sky.frag 太阳/星空） | 有（`sky.vert/ sky.frag`：渐变/辉光/日盘/星空，一天 300s，`--tod` 可复现） | ✅ |
-| 音频 | 无 | 无 | 两边都没有 |
-| 语言切换 | 有 | 有（中/英即时切换） | ✅ |
+| 地形生成/网格 | 有 | 同种子同地形，分块流式 + 网格缓存 | ✅ |
+| 光照 | 整块重建 | 增量加/减 BFS、跨区块传播、`--verify-light` 可验 | ✅ 更强 |
+| 挖/放 | 有 | 有（射线，不能塞进自己）；联机下走服务器权威 | ✅ |
+| 方块改动持久化 | `changes.json` | `saves/<id>/blocks.bin` 覆盖层（旧格式可自动导入一次） | ✅ |
+| 玩家存档 | `level.json` + `players/*` | `level.json` + `player.json`（坐标/朝向/飞行/快捷栏/背包） | ✅ |
+| 背包 | 27+9，可开 | 27+9，`E` 打开、拖拽/交换、物品图标 | ✅ |
+| 暂停菜单 | 有 | `Esc`：继续 / 保存并退出 / 退出 | ✅ |
+| 手持方块 | 模型 + 挥手 | 复用图集的小方块 + 挥手动画 | ✅ |
+| 掉落物 | 有 | 破坏/丢出掉落、重力碰撞、延迟拾取、同类先叠、300s 消失 | ✅ |
+| 生物 | pig.glb + PigAISystem | glTF 加载/动画、猪行走 AI、受击掉血/击退/死亡掉猪排 | ✅ |
+| 水面 | 静态贴图 | 顶点 UV 扰动 + 漂移 + 高光，push constant 传时间 | ✅ |
+| 昼夜/天空 | sky.frag | 渐变/辉光/日盘/星空，一天 300s，`--tod` 可复现 | ✅ |
+| LOD | LODManager（旧 lod.frag 未编译） | 环形 LOD，设置里的开关/距离生效，单元按帧预算生成 | ✅ |
+| 联机 | 本地 MemoryTransport + 独立 server | `--host` 内建主机 + `mycraft-server` 专用进程；方块/掉落物/猪/玩家权威同步、插值、Tab 名单 | ✅ |
+| 双后端 | GL + VK | GL + VK（Vulkan 已改 Vulkan-Hpp RAII、去 volk），截图两套都通 | ✅ |
+| 设置 | 全量字段 | 渲染距离、FOV、LOD、AO/Mipmap/各向异性、VSync/全屏（运行中可切）、键位改绑、语言 | ✅ |
+| 语言 | 中/英 | 中/英即时切换 | ✅ |
+| 音频 | 无 | 无（两边都没有） | — |
 
-## 发布前必须补齐（阻塞）
+仍与旧客户端有差异、但不阻塞发布的：
 
-1. ~~**实体与掉落物**~~：掉落物已完成（`EntityWorld` + `ItemRenderer` 式小方块 + 拾取闭环，见提交 `d27f9cb`）；
-   生物实体仍未做，0.5.0 按"单机无生物"发布，发布说明里写明。
-2. ~~**联机**~~：0.5.0 按单机发布；连接弹窗里的地址/端口/按钮全部 `BeginDisabled`，
-   并显示 `connect.unavailable`（中英双语："0.5.0 还没有实现联机"）。
-3. ~~**设置诚实化**~~：已做——渲染距离滑块 2..8（`kMaxViewDistance`）；LOD/AO/Mipmap/各向异性控件 `BeginDisabled` + tooltip
-   「0.5.0 暂未实现」；VSync 在 `createDevice` 时从 `settings.vsync` 生效（运行中切换标注"重启后生效"）；
-   `settings.fullscreen` 启动即全屏（headless 跳过），`set_fullscreen` 回调仍可运行中切换。
-4. ~~**版本号**~~：根 `CMakeLists.txt` 已改为 `0.5.0`（2026-12-11），`README.md`/`CHANGELOG.md` 同步。
+- HUD 的 `Player ID` 恒为 0（单人世界没有分配 id 的语义）。
+- 世界是"种子重生成 + 方块覆盖层"，没有区块级持久化；大改地形会一直带着覆盖层。
+- 联机没有聊天频道；服务器列表是手输地址。
+- Vulkan 截图里动态字符串的最后一个字形偶尔损坏（疑与抓帧时机有关，未定位；只影响截图，不影响实时画面）。
 
-## 删除旧引擎（未执行，待补齐后）
-
-引擎侧（`refs-audit` 结论）：
-
-- 删 `mycraft/include/MyCraft/{Engine.hpp, IGame.hpp, client/SceneRenderer.hpp, service/*, tool/*}`。
-- 删 `mycraft/src/{Engine.cpp, service/, client/SceneRenderer.cpp, tool/}` 以及旧 `mycraft/lib/imgui*`
-  （旧 `mc-client` 用的 ImGui 后端）。
-- 删 `mycraft/CMakeLists.txt:10-130`（`mc-ecs`/`mc-core`/`mc-net`/`mc-client`）；`keep` 名字但换内容的：
-  `include/game/core/BlockRegistryFwd.h`、`BlockRegistry.h`、`data/GameData.h`、`World.h`、`world/*`、
-  `player/Player.h`、`server/{DensityFunction,DensityFunctionJson,WorldGenerator}.h`、`ui/Ui.h`、
-  `include/MyCraft/ecs.hpp`、`main.hpp`、`mycraft/lib/imgui/`。
-
-游戏侧：
-
-- 删 `mycraft-game/src/{main.cpp, Game.cpp, ClientUI.cpp, client/*, core/BlockRegistry.cpp,
-  core/LightEngine.cpp, server.cpp, serverMain.cpp, server/WorldSave.cpp, tool/SelfTest.cpp}`
-  （`ui/` 属于新客户端，保留）。
-- 删旧头：`Game.h`、`GameServer.h`、`Protocol.h`、`client/`、`core/{GameContext,LightEngine,Physics,RayCast}.h`、
-  `core/ecs/`、`data/{DataLoader,ItemTypes}.h`、`server/{Components,ServerEntity,WorldSave}.h`、
-  `tool/SelfTest.h`、孤儿 `core/{Entity,ResourceLocation}.h`、`data/Diagnostic.h`。
-- 资产可删：`assets/shaders/src/`、`assets/models/pig.glb`、`assets/textures/entity/*`。
-
-构建系统：
-
-- 根 `CMakeLists.txt`：`MYCRAFT_BUILD_GAME` 去掉或改描述；`:87` 改 `if(MC_ENABLE_NET)`；删 assimp
-  的 `find_package` 与 `vcpkg.json` 的 `game` 特性；删 `add_glsl_shader`/`shader_*`/`copy_assets`
-  的旧目标；`copy_assets` 依赖改 `mycraft`（本次已先给 `mycraft` 加 POST_BUILD 兜底）。
-- `CMakePresets.json`：删 `game` 特性与 android 预设；`vcpkg.json` 依赖删 assimp，net 的 `sdl3-net` 保留。
-- `mycraft-android/`：仍指向 `mycraft/src/main.cpp` 与旧头，删除或重做后再决定；发布包不要带它。
-- `.vscode/launch.json` 已重写为只指向 `mycraft` / `mc-smoke`；旧 `mycraft`/`mycraft-server` 的调试项随旧引擎删除一起移除（本次已先删掉）。
-
-## 发布验证清单（每次候选版本跑一遍）
+## 验收清单（候选版本每次跑）
 
 ```powershell
-cmake --build build\clang --config RelWithDebInfo --target mycraft
-ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure
-cd build\clang\RelWithDebInfo
-.\mc-smoke.exe --headless                 # 11 项 + 像素回读
+cmake --preset windows-clang
+cmake --build build\clang --config Release --parallel 1
+ctest --test-dir build\clang -C Release --output-on-failure
+
+cd build\clang\Release
+.\mc-smoke.exe --headless                 # 全部用例 + 像素回读
 .\mc-smoke.exe --vulkan --headless
-.\mycraft.exe --play --headless      # GL，8 帧
+.\mycraft.exe --play --headless           # GL，8 帧
 .\mycraft.exe --play --headless --vulkan
-.\mycraft.exe --selftest --expect 0xaab6108e7bf29c8c   # 旧引擎删除前
 .\mycraft.exe --play --headless --shaft --verify-light
-.\mycraft.exe --play --headless --world <id>       # 存档回归
+.\mycraft.exe --play --headless --world <id>
+
+.\scripts\package.ps1                     # dist\mycraft-v0.5.0-win64.zip
 ```
 
-## 已知小问题（不阻塞，但要记着）
-
-- Vulkan 截图里动态字符串的最后一个字形偶尔损坏（疑与抓帧时机有关，未定位）。
-- `--net` 在本机因 `WSAEACCES` 被系统拒绝绑定，只能看到 `SKIPPED`。
-- 世界仍是"seed 重生成 + 方块覆盖层"，没有区块持久化；改过地形的大存档会一直带着覆盖层。
-- 设置页的搜索框不过滤、语言 tab 文案沿用旧结构（审计记录，未改）。
-
-## 专用服务端验证
+专用服务端联调：
 
 ```powershell
-build\clang\RelWithDebInfo\mycraft-server.exe --world world_server_test --port 47811 --name Server
-build\clang\RelWithDebInfo\mycraft.exe --play --headless --connect 127.0.0.1 --name Guest --frames 80
+build\clang\Release\mycraft-server.exe --world world_server_test --port 47811 --name Server
+build\clang\Release\mycraft.exe --play --headless --connect 127.0.0.1 --name Guest --frames 80
 ```
+
+## 发版流程
+
+1. 更新 `CHANGELOG.md` 与版本号（根 `CMakeLists.txt`）。
+2. 跑上面的验收清单与 `scripts/package.ps1`。
+3. 需要打 tag 时先向用户确认标签名与目标 commit（`AGENTS.md` 规定）。
