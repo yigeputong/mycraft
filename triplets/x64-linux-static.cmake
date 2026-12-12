@@ -15,5 +15,7 @@ set(VCPKG_BUILD_TYPE release)
 
 # C++ 运行时静态由编译器驱动参数保证（vcpkg 端口自身也带上，避免端口里的
 # 可执行工具动态链 libstdc++）。
+# vcpkg 要求 C/CXX flags 同时给（both-or-neither），C 侧只需要静态 libgcc。
+set(VCPKG_C_FLAGS "-static-libgcc")
 set(VCPKG_CXX_FLAGS "-static-libstdc++ -static-libgcc")
 set(VCPKG_LINKER_FLAGS "-static-libstdc++ -static-libgcc")
