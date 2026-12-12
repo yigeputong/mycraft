@@ -2843,6 +2843,13 @@ void VkDeviceImpl::updateTextureRegion(TextureHandle handle, std::uint32_t layer
     if (slot == nullptr || pixels.empty() || width == 0 || height == 0) {
         return;
     }
+    // 调用方可能给 packed 子矩形（w*h*4），也可能给整行跨度（pitch*h）。
+    // 按 row_pitch 读却拿到 packed 数据会越界读取，llvmpipe 上直接段错误。
+    if (pixels.size() >= static_cast<std::size_t>(width) * height * 4U &&
+        pixels.size() <
+            static_cast<std::size_t>(row_pitch) * (height - 1U) + static_cast<std::size_t>(width) * 4U) {
+        row_pitch = width * 4U;
+    }
 
     VkBufferCreateInfo buffer_info{};
     buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;

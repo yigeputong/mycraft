@@ -243,8 +243,11 @@ bool ImGuiRenderer::syncTextures() {
                     continue;
                 }
                 const auto* base = static_cast<const std::byte*>(texture->GetPixelsAt(rect.x, rect.y));
+                // 子矩形按整张图集的 pitch 跨行：除最后一行外都是整行跨度，最后一行到 rect.w。
+                // 传 packed 尺寸（w*h*4）会让后端按 pitch 读越界，llvmpipe 上会段错误。
                 const std::size_t bytes =
-                    static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4U;
+                    static_cast<std::size_t>(pitch) * static_cast<std::size_t>(rect.h - 1) +
+                    static_cast<std::size_t>(rect.w) * 4U;
                 m_device->updateTextureRegion(slot->texture.handle(), 0,
                                               static_cast<std::uint32_t>(rect.x),
                                               static_cast<std::uint32_t>(rect.y),
