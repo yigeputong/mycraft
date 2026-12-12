@@ -355,6 +355,7 @@ struct PipelineSlot {
     VkPipeline pipeline = VK_NULL_HANDLE;
     std::optional<vk::raii::PipelineLayout> layout_owner;
     VkPipelineLayout layout = VK_NULL_HANDLE;
+    std::optional<vk::raii::Pipeline> pipeline_owner;
     VertexLayout vertex_layout;
     std::uint32_t push_constant_size = 0;
     // 正面绕序记在槽里：离屏目标不翻转视口，光栅化后的绕序与窗口那趟相反，
@@ -369,6 +370,7 @@ struct ComputePipelineSlot {
     VkPipeline pipeline = VK_NULL_HANDLE;
     std::optional<vk::raii::PipelineLayout> layout_owner;
     VkPipelineLayout layout = VK_NULL_HANDLE;
+    std::optional<vk::raii::Pipeline> pipeline_owner;
     std::uint32_t push_constant_size = 0;
 };
 
@@ -2466,53 +2468,53 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
         return {};
     }
 
-    VkPipelineShaderStageCreateInfo stages[2]{};
-    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    stages[0].module = vertex->module;
-    stages[0].pName = vertex->entry_point.c_str();
-    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-    stages[1].module = fragment->module;
-    stages[1].pName = fragment->entry_point.c_str();
+    const std::array<vk::PipelineShaderStageCreateInfo, 2> stages{
+        vk::PipelineShaderStageCreateInfo{}
+            .setStage( vk::ShaderStageFlagBits::eVertex )
+            .setModule( vk::ShaderModule( vertex->module ) )
+            .setPName( vertex->entry_point.c_str() ),
+        vk::PipelineShaderStageCreateInfo{}
+            .setStage( vk::ShaderStageFlagBits::eFragment )
+            .setModule( vk::ShaderModule( fragment->module ) )
+            .setPName( fragment->entry_point.c_str() ),
+    };
 
-    std::vector<VkVertexInputBindingDescription> bindings;
-    std::vector<VkVertexInputAttributeDescription> attributes;
+    std::vector<vk::VertexInputBindingDescription> bindings;
+    std::vector<vk::VertexInputAttributeDescription> attributes;
 
     if (vertexStreamsConflict(desc.vertex_layout, desc.instance_layout)) {
         vkLog().debug("createPipeline: vertex layout and instance layout share a location ({})", desc.debug_name);
         return {};
     }
-    const auto append_stream = [&](const VertexLayout& layout, std::uint32_t binding_index, VkVertexInputRate rate) {
+    const auto append_stream = [&](const VertexLayout& layout, std::uint32_t binding_index, vk::VertexInputRate rate) {
         if (!layout.valid() || layout.attributes.empty()) {
             return;
         }
-        VkVertexInputBindingDescription binding{};
-        binding.binding = binding_index;
-        binding.stride = layout.stride;
-        binding.inputRate = rate;
-        bindings.push_back(binding);
+        bindings.push_back( vk::VertexInputBindingDescription{}
+                                .setBinding( binding_index )
+                                .setStride( layout.stride )
+                                .setInputRate( rate ) );
 
         for (const VertexAttribute& attribute : layout.attributes) {
             const std::uint32_t locations = locationCount(attribute.format);
             for (std::uint32_t row = 0; row < locations; ++row) {
-                VkVertexInputAttributeDescription description{};
+                vk::VertexInputAttributeDescription description{};
                 description.location = attribute.location + row;
                 description.binding = binding_index;
-                description.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+                description.format = vk::Format::eR32G32B32A32Sfloat;
                 const std::uint32_t components = componentCount(attribute.format);
                 switch (components) {
                     case 1:
-                        description.format = VK_FORMAT_R32_SFLOAT;
+                        description.format = vk::Format::eR32Sfloat;
                         break;
                     case 2:
-                        description.format = VK_FORMAT_R32G32_SFLOAT;
+                        description.format = vk::Format::eR32G32Sfloat;
                         break;
                     case 3:
-                        description.format = VK_FORMAT_R32G32B32_SFLOAT;
+                        description.format = vk::Format::eR32G32B32Sfloat;
                         break;
                     default:
-                        description.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+                        description.format = vk::Format::eR32G32B32A32Sfloat;
                         break;
                 }
                 description.offset = attribute.offset + (row * components * sizeof(float));
@@ -2521,77 +2523,69 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
         }
     };
 
-    append_stream(desc.vertex_layout, 0, VK_VERTEX_INPUT_RATE_VERTEX);
-    append_stream(desc.instance_layout, 1, VK_VERTEX_INPUT_RATE_INSTANCE);
+    append_stream(desc.vertex_layout, 0, vk::VertexInputRate::eVertex);
+    append_stream(desc.instance_layout, 1, vk::VertexInputRate::eInstance);
 
-    VkPipelineVertexInputStateCreateInfo vertex_input{};
-    vertex_input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-    vertex_input.vertexBindingDescriptionCount = static_cast<std::uint32_t>(bindings.size());
-    vertex_input.pVertexBindingDescriptions = bindings.data();
-    vertex_input.vertexAttributeDescriptionCount = static_cast<std::uint32_t>(attributes.size());
-    vertex_input.pVertexAttributeDescriptions = attributes.data();
+    vk::PipelineVertexInputStateCreateInfo vertex_input{};
+    vertex_input.setVertexBindingDescriptions( bindings );
+    vertex_input.setVertexAttributeDescriptions( attributes );
 
-    VkPipelineInputAssemblyStateCreateInfo input_assembly{};
-    input_assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-    input_assembly.topology = toVkTopology(desc.state.rasterizer.topology);
+    vk::PipelineInputAssemblyStateCreateInfo input_assembly{};
+    input_assembly.topology = static_cast<vk::PrimitiveTopology>( toVkTopology( desc.state.rasterizer.topology ) );
 
-    VkPipelineViewportStateCreateInfo viewport{};
-    viewport.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vk::PipelineViewportStateCreateInfo viewport{};
     viewport.viewportCount = 1;
     viewport.scissorCount = 1;
 
-    VkPipelineRasterizationStateCreateInfo rasterizer{};
-    rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-    rasterizer.polygonMode = desc.state.rasterizer.wireframe ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
-    rasterizer.cullMode = toVkCullMode(desc.state.rasterizer.cull_mode);
-    rasterizer.frontFace = toVkFrontFace(desc.state.rasterizer.front_face);
+    vk::PipelineRasterizationStateCreateInfo rasterizer{};
+    rasterizer.polygonMode = desc.state.rasterizer.wireframe ? vk::PolygonMode::eLine : vk::PolygonMode::eFill;
+    rasterizer.cullMode = static_cast<vk::CullModeFlags>( toVkCullMode( desc.state.rasterizer.cull_mode ) );
+    rasterizer.frontFace = static_cast<vk::FrontFace>( toVkFrontFace( desc.state.rasterizer.front_face ) );
     // frontFace 是动态状态（下面的 dynamic_states 里声明了），这里填的值只是初始值，
     // 真正生效的是 ensureRendering()/bindPipeline() 里按目标方向调 vkCmdSetFrontFace。
     rasterizer.lineWidth = desc.state.rasterizer.line_width;
 
-    VkPipelineMultisampleStateCreateInfo multisample{};
-    multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    vk::PipelineMultisampleStateCreateInfo multisample{};
+    multisample.rasterizationSamples = vk::SampleCountFlagBits::e1;
 
-    VkPipelineDepthStencilStateCreateInfo depth{};
-    depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depth.depthTestEnable = desc.state.depth_stencil.depth_test ? VK_TRUE : VK_FALSE;
-    depth.depthWriteEnable = desc.state.depth_stencil.depth_write ? VK_TRUE : VK_FALSE;
-    depth.depthCompareOp = toVkCompare(desc.state.depth_stencil.depth_compare);
+    vk::PipelineDepthStencilStateCreateInfo depth{};
+    depth.depthTestEnable = desc.state.depth_stencil.depth_test;
+    depth.depthWriteEnable = desc.state.depth_stencil.depth_write;
+    depth.depthCompareOp = static_cast<vk::CompareOp>( toVkCompare( desc.state.depth_stencil.depth_compare ) );
 
-    VkPipelineColorBlendAttachmentState blend_attachment{};
-    blend_attachment.blendEnable = desc.state.blend.enabled ? VK_TRUE : VK_FALSE;
-    blend_attachment.srcColorBlendFactor = toVkBlendFactor(desc.state.blend.src_color);
-    blend_attachment.dstColorBlendFactor = toVkBlendFactor(desc.state.blend.dst_color);
-    blend_attachment.colorBlendOp = toVkBlendOp(desc.state.blend.color_op);
-    blend_attachment.srcAlphaBlendFactor = toVkBlendFactor(desc.state.blend.src_alpha);
-    blend_attachment.dstAlphaBlendFactor = toVkBlendFactor(desc.state.blend.dst_alpha);
-    blend_attachment.alphaBlendOp = toVkBlendOp(desc.state.blend.alpha_op);
-    blend_attachment.colorWriteMask = ((desc.state.blend.write_mask & 0x01) != 0) ? VK_COLOR_COMPONENT_R_BIT : 0;
-    if ((desc.state.blend.write_mask & 0x02) != 0) {
-        blend_attachment.colorWriteMask |= VK_COLOR_COMPONENT_G_BIT;
+    vk::PipelineColorBlendAttachmentState blend_attachment{};
+    blend_attachment.blendEnable = desc.state.blend.enabled;
+    blend_attachment.srcColorBlendFactor = static_cast<vk::BlendFactor>( toVkBlendFactor( desc.state.blend.src_color ) );
+    blend_attachment.dstColorBlendFactor = static_cast<vk::BlendFactor>( toVkBlendFactor( desc.state.blend.dst_color ) );
+    blend_attachment.colorBlendOp = static_cast<vk::BlendOp>( toVkBlendOp( desc.state.blend.color_op ) );
+    blend_attachment.srcAlphaBlendFactor = static_cast<vk::BlendFactor>( toVkBlendFactor( desc.state.blend.src_alpha ) );
+    blend_attachment.dstAlphaBlendFactor = static_cast<vk::BlendFactor>( toVkBlendFactor( desc.state.blend.dst_alpha ) );
+    blend_attachment.alphaBlendOp = static_cast<vk::BlendOp>( toVkBlendOp( desc.state.blend.alpha_op ) );
+    vk::ColorComponentFlags write_mask{};
+    if ( ( desc.state.blend.write_mask & 0x01 ) != 0 ) {
+        write_mask |= vk::ColorComponentFlagBits::eR;
     }
-    if ((desc.state.blend.write_mask & 0x04) != 0) {
-        blend_attachment.colorWriteMask |= VK_COLOR_COMPONENT_B_BIT;
+    if ( ( desc.state.blend.write_mask & 0x02 ) != 0 ) {
+        write_mask |= vk::ColorComponentFlagBits::eG;
     }
-    if ((desc.state.blend.write_mask & 0x08) != 0) {
-        blend_attachment.colorWriteMask |= VK_COLOR_COMPONENT_A_BIT;
+    if ( ( desc.state.blend.write_mask & 0x04 ) != 0 ) {
+        write_mask |= vk::ColorComponentFlagBits::eB;
     }
+    if ( ( desc.state.blend.write_mask & 0x08 ) != 0 ) {
+        write_mask |= vk::ColorComponentFlagBits::eA;
+    }
+    blend_attachment.colorWriteMask = write_mask;
 
-    VkPipelineColorBlendStateCreateInfo blend{};
-    blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    blend.attachmentCount = 1;
-    blend.pAttachments = &blend_attachment;
+    vk::PipelineColorBlendStateCreateInfo blend{};
+    blend.setAttachments( blend_attachment );
 
-    const VkDynamicState dynamic_states[3] = {
-        VK_DYNAMIC_STATE_VIEWPORT,
-        VK_DYNAMIC_STATE_SCISSOR,
-        VK_DYNAMIC_STATE_FRONT_FACE,
+    const std::array<vk::DynamicState, 3> dynamic_states{
+        vk::DynamicState::eViewport,
+        vk::DynamicState::eScissor,
+        vk::DynamicState::eFrontFace,
     };
-    VkPipelineDynamicStateCreateInfo dynamic{};
-    dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-    dynamic.dynamicStateCount = 3;
-    dynamic.pDynamicStates = dynamic_states;
+    vk::PipelineDynamicStateCreateInfo dynamic{};
+    dynamic.setDynamicStates( dynamic_states );
 
     // 图形管线也声明 set2：rhi.hpp 约定图形阶段可以读 SSBO，layout 里少一张 set
     // 会让这类着色器在管线创建时被判为不兼容。
@@ -2625,31 +2619,31 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
     slot.layout_owner = std::move( *layout_owner );
     slot.layout = static_cast<VkPipelineLayout>( **slot.layout_owner );
 
-    VkPipelineRenderingCreateInfo rendering{};
-    rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachmentFormats = &m_color_format;
-    rendering.depthAttachmentFormat = kDepthFormat;
+    vk::PipelineRenderingCreateInfo rendering{};
+    const std::array<vk::Format, 1> color_formats{ static_cast<vk::Format>( m_color_format ) };
+    rendering.setColorAttachmentFormats( color_formats );
+    rendering.depthAttachmentFormat = static_cast<vk::Format>( kDepthFormat );
 
-    VkGraphicsPipelineCreateInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    info.pNext = &rendering;
-    info.stageCount = 2;
-    info.pStages = stages;
-    info.pVertexInputState = &vertex_input;
-    info.pInputAssemblyState = &input_assembly;
-    info.pViewportState = &viewport;
-    info.pRasterizationState = &rasterizer;
-    info.pMultisampleState = &multisample;
-    info.pDepthStencilState = &depth;
-    info.pColorBlendState = &blend;
-    info.pDynamicState = &dynamic;
-    info.layout = slot.layout;
+    vk::GraphicsPipelineCreateInfo info{};
+    info.setPNext( &rendering );
+    info.setStages( stages );
+    info.setPVertexInputState( &vertex_input );
+    info.setPInputAssemblyState( &input_assembly );
+    info.setPViewportState( &viewport );
+    info.setPRasterizationState( &rasterizer );
+    info.setPColorBlendState( &blend );
+    info.setPMultisampleState( &multisample );
+    info.setPDepthStencilState( &depth );
+    info.setPDynamicState( &dynamic );
+    info.layout = vk::PipelineLayout( slot.layout );
 
-    if (!check(vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &info, nullptr, &slot.pipeline),
-               "vkCreateGraphicsPipelines")) {
+    auto pipeline_owner = m_device_owner->createGraphicsPipelines( nullptr, info );
+    if ( !pipeline_owner || pipeline_owner->empty() ) {
+        vkLog().debug( "vkCreateGraphicsPipelines 失败（{}）", desc.debug_name );
         return {};
     }
+    slot.pipeline_owner = std::move( ( *pipeline_owner )[0] );
+    slot.pipeline = static_cast<VkPipeline>( **slot.pipeline_owner );
 
     const std::uint32_t index = m_pipelines.alloc(std::move(slot));
     PipelineHandle const result{.index = index, .generation = m_pipelines.generationOf(index)};
@@ -2696,22 +2690,23 @@ ComputePipelineRef VkDeviceImpl::createComputePipeline(const ComputePipelineDesc
     slot.layout_owner = std::move( *layout_owner );
     slot.layout = static_cast<VkPipelineLayout>( **slot.layout_owner );
 
-    VkComputePipelineCreateInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-    info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-    info.stage.module = shader->module;
-    info.stage.pName = shader->entry_point.c_str();
-    info.layout = slot.layout;
-    info.basePipelineHandle = VK_NULL_HANDLE;
+    vk::ComputePipelineCreateInfo info{};
+    info.stage = vk::PipelineShaderStageCreateInfo{}
+                     .setStage( vk::ShaderStageFlagBits::eCompute )
+                     .setModule( vk::ShaderModule( shader->module ) )
+                     .setPName( shader->entry_point.c_str() );
+    info.layout = vk::PipelineLayout( slot.layout );
+    info.basePipelineHandle = nullptr;
     info.basePipelineIndex = -1;
 
-    const VkResult result = vkCreateComputePipelines(m_device, VK_NULL_HANDLE, 1, &info, nullptr, &slot.pipeline);
-    if (result != VK_SUCCESS) {
+    auto pipeline_owner = m_device_owner->createComputePipelines( nullptr, info );
+    if ( !pipeline_owner || pipeline_owner->empty() ) {
         // check() 只打 debug；这里必须 error，否则上层拿到空句柄后静默没有计算效果。
-        vkLog().error("vkCreateComputePipelines 失败（{}, VkResult={}）", desc.debug_name, static_cast<int>(result));
+        vkLog().error( "vkCreateComputePipelines 失败（{}）", desc.debug_name );
         return {};
     }
+    slot.pipeline_owner = std::move( ( *pipeline_owner )[0] );
+    slot.pipeline = static_cast<VkPipeline>( **slot.pipeline_owner );
 
     const std::uint32_t index = m_compute_pipelines.alloc(std::move(slot));
     ComputePipelineHandle const handle{.index = index, .generation = m_compute_pipelines.generationOf(index)};
@@ -2777,20 +2772,12 @@ void VkDeviceImpl::destroyShader(ShaderHandle handle) {
 
 void VkDeviceImpl::destroyPipeline(PipelineHandle handle) {
     if (PipelineSlot const* slot = m_pipelines.get(handle.index, handle.generation)) {
-        if (slot->pipeline != VK_NULL_HANDLE) {
-            vkDestroyPipeline(m_device, slot->pipeline, nullptr);
-        }
-
         m_pipelines.reclaim(handle.index);
     }
 }
 
 void VkDeviceImpl::destroyComputePipeline(ComputePipelineHandle handle) {
     if (ComputePipelineSlot const* slot = m_compute_pipelines.get(handle.index, handle.generation)) {
-        if (slot->pipeline != VK_NULL_HANDLE) {
-            vkDestroyPipeline(m_device, slot->pipeline, nullptr);
-        }
-
         m_compute_pipelines.reclaim(handle.index);
     }
 }
