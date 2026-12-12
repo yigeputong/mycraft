@@ -571,35 +571,68 @@ template <typename T>
     return value;
 }
 
-// 没有 blocks.bin 是正常情况（这个世界的方块还没被改过），读失败只返回空表。
-[[nodiscard]] std::vector<game::world::TerrainWorld::BlockEdit> loadBlocks(std::string_view directory) {
+struct BlockEditsLoad {
     std::vector<game::world::TerrainWorld::BlockEdit> edits;
+    bool migrated_from_legacy = false;
+};
+
+// 没有 blocks.bin 是正常情况（这个世界的方块还没被改过），读失败只返回空表。
+// 旧客户端（0.3.3 / 0.4.x）把改动存在 changes.json（{x,y,z,b} 的数组），
+// 第一次用新客户端打开时顺手导入，随后由调用方转存成 blocks.bin。
+[[nodiscard]] BlockEditsLoad loadBlocks(std::string_view directory) {
+    BlockEditsLoad result;
     auto bytes = mc::readFileBytes(mc::pathJoin(directory, kBlocksFile));
     if (!bytes) {
-        return edits;
+        auto legacy = mc::readFileText(mc::pathJoin(directory, "changes.json"));
+        if (legacy) {
+            try {
+                const auto json = nlohmann::json::parse(*legacy);
+                if (json.is_array()) {
+                    for (const auto& entry : json) {
+                        const int raw = entry.value("b", 0);
+                        if (raw <= 0 || raw > 0xFFFF) {
+                            continue;
+                        }
+                        game::world::TerrainWorld::BlockEdit edit;
+                        edit.x = entry.value("x", 0);
+                        edit.y = entry.value("y", 0);
+                        edit.z = entry.value("z", 0);
+                        edit.id = static_cast<mc::BlockId>(raw);
+                        result.edits.push_back(edit);
+                    }
+                }
+                result.migrated_from_legacy = !result.edits.empty();
+                if (result.migrated_from_legacy) {
+                    g_log.info("blocks  : 旧 changes.json 导入 {} 格（转存 blocks.bin）", result.edits.size());
+                }
+            } catch (const std::exception& e) {
+                g_log.warn("blocks  : changes.json 解析失败（{}），忽略", e.what());
+            }
+        }
+        return result;
     }
     if (bytes->size() < kBlocksHeaderBytes) {
         g_log.warn("blocks  : {} 太短（{} 字节），忽略", kBlocksFile, bytes->size());
-        return edits;
+        return result;
     }
     const std::byte* data = bytes->data();
     if (data[0] != static_cast<std::byte>('M') || data[1] != static_cast<std::byte>('C') ||
         data[2] != static_cast<std::byte>('B') || data[3] != static_cast<std::byte>('E')) {
         g_log.warn("blocks  : {} 魔数不对，忽略", kBlocksFile);
-        return edits;
+        return result;
     }
     const std::uint16_t version = readNative<std::uint16_t>(data + 4);
     if (version != kBlocksVersion) {
         g_log.warn("blocks  : {} 版本 {} 不支持，忽略", kBlocksFile, version);
-        return edits;
+        return result;
     }
     const std::uint32_t count = readNative<std::uint32_t>(data + 8);
     const std::size_t expected = kBlocksHeaderBytes + static_cast<std::size_t>(count) * kBlocksEntryBytes;
     if (count > kMaxBlockEdits || bytes->size() != expected) {
         g_log.warn("blocks  : {} 大小不符（count {}，{} 字节），忽略", kBlocksFile, count, bytes->size());
-        return edits;
+        return result;
     }
-    edits.reserve(count);
+    result.edits.reserve(count);
     for (std::uint32_t i = 0; i < count; ++i) {
         const std::byte* entry = data + kBlocksHeaderBytes + static_cast<std::size_t>(i) * kBlocksEntryBytes;
         game::world::TerrainWorld::BlockEdit edit;
@@ -607,9 +640,9 @@ template <typename T>
         edit.y = static_cast<int>(readNative<std::int32_t>(entry + 4));
         edit.z = static_cast<int>(readNative<std::int32_t>(entry + 8));
         edit.id = readNative<std::uint16_t>(entry + 12);
-        edits.push_back(edit);
+        result.edits.push_back(edit);
     }
-    return edits;
+    return result;
 }
 
 // 先写 .tmp 再改名：写到一半崩溃时旧文件仍然完整，不会让世界变成半截。
@@ -1316,8 +1349,14 @@ int App::run() const {
             world_seed = meta->seed;
             // 覆盖层要在任何 ensureAround() 之前装好：区块生成完就立刻算光照，
             // 晚一步的话挖开的洞穴会按原始地形算光，画面要等下一次重建才正确。
-            terrain_world.setEdits(loadBlocks(current_world_dir));
+            BlockEditsLoad loaded_blocks = loadBlocks(current_world_dir);
+            terrain_world.setEdits(std::move(loaded_blocks.edits));
             last_saved_revision = terrain_world.revision();
+            // 旧存档（changes.json）导入成功后立刻落一份 blocks.bin，下次直接读新格式。
+            if (loaded_blocks.migrated_from_legacy) {
+                saveBlocks(current_world_dir, terrain_world);
+                g_log.info("blocks  : 迁移完成（{} 格写入 blocks.bin）", terrain_world.edits().size());
+            }
             world_active = false;
             // 上一个世界的掉落物不属于这里，进世界先清空。
             entity_world.clear();
