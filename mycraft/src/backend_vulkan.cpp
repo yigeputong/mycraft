@@ -641,10 +641,13 @@ private:
     VmaAllocator m_allocator = nullptr;
 
     VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;
+    // raii 所有权：view 先于 swapchain 销毁（reset 顺序反过来会碰无效句柄）。
+    std::optional<vk::raii::SwapchainKHR> m_swapchain_owner;
     VkFormat m_color_format = VK_FORMAT_B8G8R8A8_UNORM;
     VkExtent2D m_extent{.width = 0, .height = 0};
     std::vector<VkImage> m_swap_images;
     std::vector<VkImageView> m_swap_views;
+    std::vector<vk::raii::ImageView> m_swap_view_owners;
 
     VkImage m_depth_image = VK_NULL_HANDLE;
     VmaAllocation m_depth_allocation = nullptr;
@@ -1747,19 +1750,18 @@ void VkDeviceImpl::createSwapchain() {
         image_count = capabilities.maxImageCount;
     }
 
-    VkSwapchainCreateInfoKHR info{};
-    info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
-    info.surface = m_surface;
+    vk::SwapchainCreateInfoKHR info{};
+    info.surface = vk::SurfaceKHR(m_surface);
     info.minImageCount = image_count;
-    info.imageFormat = chosen.format;
-    info.imageColorSpace = chosen.colorSpace;
-    info.imageExtent = m_extent;
+    info.imageFormat = static_cast<vk::Format>(chosen.format);
+    info.imageColorSpace = static_cast<vk::ColorSpaceKHR>(chosen.colorSpace);
+    info.imageExtent = vk::Extent2D{.width = m_extent.width, .height = m_extent.height};
     info.imageArrayLayers = 1;
     // TRANSFER_SRC 是 captureFrame() 读回截图的必要条件：没有它，交换链图像不能当拷贝源。
-    info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    info.preTransform = capabilities.currentTransform;
-    info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    info.imageUsage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferSrc;
+    info.imageSharingMode = vk::SharingMode::eExclusive;
+    info.preTransform = static_cast<vk::SurfaceTransformFlagBitsKHR>(capabilities.currentTransform);
+    info.compositeAlpha = vk::CompositeAlphaFlagBitsKHR::eOpaque;
     // 关 VSync 时优先 MAILBOX（低延迟、不撕裂），驱动不支持再退 IMMEDIATE，最后 FIFO。
     std::uint32_t present_mode_count = 0;
     vkGetPhysicalDeviceSurfacePresentModesKHR(m_physical, m_surface, &present_mode_count, nullptr);
@@ -1779,37 +1781,50 @@ void VkDeviceImpl::createSwapchain() {
             present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
         }
     }
-    info.presentMode = present_mode;
+    info.presentMode = static_cast<vk::PresentModeKHR>(present_mode);
     info.clipped = VK_TRUE;
 
-    if (!check(vkCreateSwapchainKHR(m_device, &info, nullptr, &m_swapchain), "vkCreateSwapchainKHR")) {
+    auto created = m_device_owner->createSwapchainKHR(info);
+    if (!created) {
+        vkLog().debug("vkCreateSwapchainKHR failed");
         return;
     }
-
-    std::uint32_t swap_image_count = 0;
-    vkGetSwapchainImagesKHR(m_device, m_swapchain, &swap_image_count, nullptr);
-    m_swap_images.resize(swap_image_count);
-    vkGetSwapchainImagesKHR(m_device, m_swapchain, &swap_image_count, m_swap_images.data());
+    m_swapchain_owner = std::move(*created);
+    m_swapchain = static_cast<VkSwapchainKHR>(*(*m_swapchain_owner));
+    auto images_result = m_swapchain_owner->getImages();
+    if (!images_result) {
+        vkLog().debug("vkGetSwapchainImagesKHR failed");
+        return;
+    }
+    auto& images = *images_result;
+    m_swap_images.resize(images.size());
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        m_swap_images[i] = static_cast<VkImage>(images[i]);
+    }
 }
 
 void VkDeviceImpl::createSwapchainViews() {
-    m_swap_views.resize(m_swap_images.size(), VK_NULL_HANDLE);
+    m_swap_views.assign(m_swap_images.size(), VK_NULL_HANDLE);
+    m_swap_view_owners.clear();
     for (std::size_t i = 0; i < m_swap_images.size(); ++i) {
-        VkImageViewCreateInfo info{};
-        info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-        info.image = m_swap_images[i];
-        info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        info.format = m_color_format;
+        vk::ImageViewCreateInfo info{};
+        info.image = vk::Image(m_swap_images[i]);
+        info.viewType = vk::ImageViewType::e2D;
+        info.format = static_cast<vk::Format>(m_color_format);
         info.subresourceRange = {
-            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+            .aspectMask = vk::ImageAspectFlagBits::eColor,
             .baseMipLevel = 0,
             .levelCount = 1,
             .baseArrayLayer = 0,
             .layerCount = 1,
         };
-        if (!check(vkCreateImageView(m_device, &info, nullptr, &m_swap_views[i]), "vkCreateImageView(swapchain)")) {
+        auto view = m_device_owner->createImageView(info);
+        if (!view) {
+            vkLog().debug("vkCreateImageView(swapchain) failed");
             return;
         }
+        m_swap_view_owners.push_back(std::move(*view));
+        m_swap_views[i] = static_cast<VkImageView>(*m_swap_view_owners.back());
     }
 }
 
@@ -2152,11 +2167,8 @@ void VkDeviceImpl::endSingleTime(VkCommandBuffer cmd) {
 }
 
 void VkDeviceImpl::destroySwapchain() {
-    for (VkImageView view : m_swap_views) {
-        if (view != VK_NULL_HANDLE) {
-            vkDestroyImageView(m_device, view, nullptr);
-        }
-    }
+    // view 由 raii 持有；先销毁 view，再销毁 swapchain（顺序不能反）。
+    m_swap_view_owners.clear();
     m_swap_views.clear();
     m_swap_images.clear();
 
@@ -2169,10 +2181,10 @@ void VkDeviceImpl::destroySwapchain() {
         m_depth_image = VK_NULL_HANDLE;
         m_depth_allocation = nullptr;
     }
-    if (m_swapchain != VK_NULL_HANDLE) {
-        vkDestroySwapchainKHR(m_device, m_swapchain, nullptr);
-        m_swapchain = VK_NULL_HANDLE;
-    }
+    m_swap_view_owners.clear();
+    m_swap_views.clear();
+    m_swapchain_owner.reset();
+    m_swapchain = VK_NULL_HANDLE;
 }
 
 void VkDeviceImpl::recreateSwapchain() {
