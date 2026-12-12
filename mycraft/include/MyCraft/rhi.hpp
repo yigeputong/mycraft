@@ -123,7 +123,18 @@ enum class Backend : std::uint8_t {
  * `index` 为 0 表示空；`generation` 由设备自增，用来发现句柄过期——旧句柄不会
  * 命中新资源。
  */
+/** 句柄的标签类型必须是空类型：它只用来在类型系统里区分资源种类。 */
 template <typename Tag>
+concept HandleTag = std::is_empty_v<Tag>;
+
+/** 允许进 Ref 的句柄：有 valid()，且句柄字段是 32 位。 */
+template <typename T>
+concept ResourceHandle = requires(const T& handle) {
+    { handle.valid() } -> std::convertible_to<bool>;
+    { handle.index } -> std::convertible_to<std::uint32_t>;
+};
+
+template <HandleTag Tag>
 struct Handle {
     std::uint32_t index = 0;      /**< 槽位号，0 为空。 */
     std::uint32_t generation = 0; /**< 该槽位的代数。 */
@@ -156,7 +167,7 @@ using CommandBufferHandle = Handle<CommandBufferTag>;
  * 析构会立刻销毁对应资源；它持设备的 `weak_ptr`，设备先销毁时什么也不做（资源已
  * 被整体回收）。要共享资源就自己包一层 `shared_ptr`，不要拷贝 Ref。
  */
-template <typename HandleT>
+template <ResourceHandle HandleT>
 class Ref {
 public:
     using DestroyFn = void (*)(IDevice&, HandleT);

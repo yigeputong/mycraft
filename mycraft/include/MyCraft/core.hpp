@@ -236,7 +236,7 @@ public:
     /**
      * \param path 日志文件路径，相对路径按可执行文件目录解析。
      */
-    explicit FileSink(const std::string& path);
+    explicit FileSink(std::string_view path);
     ~FileSink() override;
 
     void write(LogLevel level, std::string_view line) override;

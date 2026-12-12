@@ -36,7 +36,8 @@ const char* stageSuffix(ShaderStage stage) {
 
 }  // namespace
 
-Expected<Image> loadImage(const std::string& path) {
+Expected<Image> loadImage(std::string_view path) {
+    const std::string path_string{path};
     const std::string resolved = resolvePath(path);
     const auto bytes = readFileBytes(resolved);
     if (!bytes.has_value()) {
@@ -125,26 +126,27 @@ Expected<TextureRef> createTextureArray(IDevice& device, std::span<const Image> 
     return texture;
 }
 
-ShaderRef loadShader(IDevice& device, Backend backend, const std::string& name,
+ShaderRef loadShader(IDevice& device, Backend backend, std::string_view name,
                      ShaderStage stage) {
+    const std::string name_string{name};
     // Vulkan 吃 SPIR-V；OpenGL 走 SPIRV-Cross 转出来的 GLSL 文本——GL 的 SPIR-V 路径
     // 对"独立纹理 + 独立采样器"支持不好，转成 GLSL 才会合成一个 sampler2DArray。
     // 迁移期里还没换成 HLSL 的着色器只有 .gl.spv，所以 GL 侧保留 SPIR-V 兜底。
     if (backend == Backend::OpenGL) {
-        const std::string text_file = "shaders/" + name + stageSuffix(stage) + ".gl.glsl";
+        const std::string text_file = "shaders/" + name_string + stageSuffix(stage) + ".gl.glsl";
         const auto text = readFileBytes(assetPath(text_file));
         if (text.has_value()) {
             ShaderDesc desc{};
             desc.stage = stage;
             desc.language = ShaderLanguage::Glsl;
             desc.bytecode = std::span<const std::byte>(text->data(), text->size());
-            desc.debug_name = name + stageSuffix(stage);
+            desc.debug_name = name_string + stageSuffix(stage);
             return device.createShader(desc);
         }
     }
 
     const std::string suffix = (backend == Backend::OpenGL) ? ".gl.spv" : ".vk.spv";
-    const std::string file = "shaders/" + name + stageSuffix(stage) + suffix;
+    const std::string file = "shaders/" + name_string + stageSuffix(stage) + suffix;
 
     const auto bytes = readFileBytes(assetPath(file));
     if (!bytes.has_value()) {
@@ -156,7 +158,7 @@ ShaderRef loadShader(IDevice& device, Backend backend, const std::string& name,
     desc.stage = stage;
     desc.language = ShaderLanguage::SpirV;
     desc.bytecode = std::span<const std::byte>(bytes->data(), bytes->size());
-    desc.debug_name = name + stageSuffix(stage);
+    desc.debug_name = name_string + stageSuffix(stage);
     return device.createShader(desc);
 }
 

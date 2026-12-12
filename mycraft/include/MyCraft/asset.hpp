@@ -56,7 +56,7 @@ struct Image {
  * \param path 路径，相对路径按可执行文件目录解析。
  * \returns 解码后的图；失败时带错误描述。
  */
-Expected<Image> loadImage(const std::string& path);
+Expected<Image> loadImage(std::string_view path);
 
 /**
  * 把若干张同尺寸的图装配成一张数组贴图。
@@ -84,7 +84,7 @@ Expected<TextureRef> createTextureArray(IDevice& device, std::span<const Image> 
  * \param stage 阶段，决定文件后缀（.vert / .frag / .comp）。
  * \returns 着色器；文件缺失或编译失败时返回无效句柄，并把原因写进日志。
  */
-ShaderRef loadShader(IDevice& device, Backend backend, const std::string& name,
+ShaderRef loadShader(IDevice& device, Backend backend, std::string_view name,
                      ShaderStage stage);
 
 }  // namespace mc

@@ -129,7 +129,7 @@ struct GltfModel {
 /// 读取 .glb（首选）或 .gltf（同目录外部 .bin / data URI）。
 /// 失败一律返回 failAs<GltfModel>：文件不存在、魔数不对、版本不是 2.x、JSON 坏、
 /// buffer 截断、accessor 越界——都不抛异常、不崩。
-[[nodiscard]] Expected<GltfModel> loadGltf(const std::string& path);
+[[nodiscard]] Expected<GltfModel> loadGltf(std::string_view path);
 
 /// 采样一条动画，返回每个节点的局部矩阵（长度 == model.nodes.size()）。
 /// time 会被夹到 [0, duration]；没有通道的节点用 rest TRS。rotation 用

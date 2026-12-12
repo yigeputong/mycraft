@@ -12,33 +12,19 @@
 /**
  * # CategoryNet
  *
- * 传输层：一条 TCP 流，加上 4 字节大端长度前缀分帧。
+ * 最小传输层：TCP 连接 + 长度分帧。
  *
- * 这一层只负责"把一段字节可靠地送到对端"，它不认识协议、不做序列化、不关心
- * 握手与版本号——那些是游戏的语义。所以引擎里没有任何 `ClientHello` 之类的东西。
+ * 这一层只负责"把一条消息可靠地发过去、把对端发来的字节还原成消息"，
+ * 不定义任何游戏协议（消息类型、握手、状态同步都在 game/net 里）。
  *
- * ## 分帧
+ * 分帧：`| 长度(4 字节大端) | 载荷 |`。载荷上限 kNetMaxMessageBytes。
+ * 读取总是按帧返回整条消息，所以调用方不需要处理粘包/半包。
  *
- * 线上格式固定为：
+ * 句柄全部藏在 pimpl 里：公开头不出现 `void*`、不出现 SDL3_net 的类型，
+ * 也不把 SDL3_net 的头拖进业务翻译单元。
  *
- * \code
- * | length (4 字节, 大端) | payload (length 字节) |
- * \endcode
- *
- * 单条消息上限是 kNetMaxMessageBytes。发送时超限直接失败；接收时读到超限的长度会
- * 立刻断开连接，而不是去分配那么大的缓冲——否则对端发一个 0xFFFFFFFF 就能让你
- * 申请 4GB。
- *
- * ## 半帧
- *
- * 收到一半的消息是常态（TCP 是字节流，没有边界）。接收侧内部有缓冲区，只把完整的
- * 帧交出去；不完整的半帧留在缓冲里等下一次。所以调用方永远拿到整条消息，不需要自己
- * 拼接。
- *
- * ## 线程安全
- *
- * 全部类型都不是线程安全的。一个 NetChannel 归一个线程；服务端要处理多个连接时，
- * 每个连接一个 NetChannel，分别在各自线程里轮询（或者在一个线程里轮流轮询多个）。
+ * 线程模型：所有类型都不是线程安全的。一个连接只应由一个线程轮询；
+ * 多个连接可以在同一线程里轮流 receive()。
  *
  * \since This header is available since MyCraft 0.5.0.
  */
@@ -54,11 +40,17 @@ static_assert(mc::kEnableNet, "MyCraft: net 模块未启用（CMake 里打开 MC
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
 
 namespace mc {
+
+namespace detail {
+struct NetChannelState;
+struct NetListenerState;
+}  // namespace detail
 
 /** 单条消息的载荷上限（8 MiB）。超限视为协议错误。 */
 inline constexpr std::uint32_t kNetMaxMessageBytes = 8U * 1024U * 1024U;
@@ -85,7 +77,7 @@ enum class NetPoll : std::uint8_t {
  */
 class NetChannel {
 public:
-    NetChannel() noexcept = default;
+    NetChannel() noexcept;
     ~NetChannel();
 
     NetChannel(const NetChannel&) = delete;
@@ -133,16 +125,9 @@ public:
 
 private:
     friend class NetListener;
-    explicit NetChannel(void* socket) noexcept : m_socket(socket) {}
+    explicit NetChannel(std::unique_ptr<detail::NetChannelState> state) noexcept;
 
-    /** 把套接字上现有的字节搬进内部缓冲，并解析出完整帧。 */
-    NetPoll pump(std::chrono::milliseconds timeout);
-    [[nodiscard]] std::size_t bufferedBytes() const noexcept;
-
-    void* m_socket = nullptr;                  // NET_StreamSocket*
-    std::vector<std::byte> m_inbox;            // 半帧缓冲
-    std::size_t m_read = 0;                    // m_inbox 里已消费到的位置
-    bool m_closed = false;
+    std::unique_ptr<detail::NetChannelState> m_state;
 };
 
 /**
@@ -152,7 +137,7 @@ private:
  */
 class NetListener {
 public:
-    NetListener() noexcept = default;
+    NetListener() noexcept;
     ~NetListener();
 
     NetListener(const NetListener&) = delete;
@@ -188,8 +173,9 @@ public:
                    std::chrono::milliseconds timeout = std::chrono::milliseconds{0});
 
 private:
-    void* m_server = nullptr;  // NET_Server*
-    void* m_address = nullptr; // NET_Address*
+    explicit NetListener(std::unique_ptr<detail::NetListenerState> state) noexcept;
+
+    std::unique_ptr<detail::NetListenerState> m_state;
 };
 
 }  // namespace mc

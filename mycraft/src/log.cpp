@@ -85,7 +85,7 @@ void ConsoleSink::flush() {
     std::fflush(stderr);
 }
 
-FileSink::FileSink(const std::string& path) : m_stream(SDL_IOFromFile(path.c_str(), "ab")) {
+FileSink::FileSink(std::string_view path) : m_stream(SDL_IOFromFile(std::string{path}.c_str(), "ab")) {
     // "ab" = 追加写、二进制；SDL 负责把路径交给平台层。
 }
 

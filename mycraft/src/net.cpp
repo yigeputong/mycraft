@@ -57,163 +57,214 @@ void releaseNet() noexcept {
 
 }  // namespace
 
+namespace detail {
+
+// ============================================================
+// NetChannelState
+// ============================================================
+
+struct NetChannelState {
+    explicit NetChannelState(NET_StreamSocket* socket) noexcept : socket(socket) {}
+    ~NetChannelState() { close(); }
+
+    NetChannelState(const NetChannelState&) = delete;
+    NetChannelState& operator=(const NetChannelState&) = delete;
+
+    [[nodiscard]] bool valid() const noexcept { return socket != nullptr && !closed; }
+
+    void close() noexcept {
+        if (socket != nullptr) {
+            NET_DestroyStreamSocket(socket);
+            socket = nullptr;
+            releaseNet();
+        }
+        closed = true;
+        inbox.clear();
+        read = 0;
+    }
+
+    [[nodiscard]] std::size_t bufferedBytes() const noexcept { return inbox.size() - read; }
+
+    Status send(std::span<const std::byte> payload) {
+        if (!valid()) {
+            return fail("channel is closed");
+        }
+        if (payload.size() > kNetMaxMessageBytes) {
+            return fail(std::string("message too large: ") + std::to_string(payload.size()));
+        }
+
+        const auto length = static_cast<std::uint32_t>(payload.size());
+        const std::uint32_t be_length = SDL_Swap32BE(length);
+
+        if (!NET_WriteToStreamSocket(socket, &be_length, static_cast<int>(sizeof(be_length)))) {
+            closed = true;
+            return fail(std::string("write failed: ") + SDL_GetError());
+        }
+        if (!payload.empty() &&
+            !NET_WriteToStreamSocket(socket, payload.data(), static_cast<int>(payload.size()))) {
+            closed = true;
+            return fail(std::string("write failed: ") + SDL_GetError());
+        }
+        return ok();
+    }
+
+    NetPoll pump(std::chrono::milliseconds timeout) {
+        if (!valid()) {
+            return NetPoll::Closed;
+        }
+
+        // 先把已经躺在内核缓冲里的字节全部搬进 inbox。
+        // 只有"当前没有可读数据"时才去等 timeout，避免因为半帧而丢掉已读到的部分。
+        std::array<char, 4096> chunk{};
+        bool waited = false;
+        for (;;) {
+            if (NET_GetConnectionStatus(socket) == NET_FAILURE) {
+                closed = true;
+                return NetPoll::Closed;
+            }
+
+            void* sockets[1] = {socket};
+            const bool available = NET_WaitUntilInputAvailable(sockets, 1, 0) > 0;
+            if (!available) {
+                if (!waited && timeout.count() > 0 && bufferedBytes() < kNetFrameHeaderBytes) {
+                    waited = true;
+                    if (NET_WaitUntilInputAvailable(sockets, 1,
+                                                    static_cast<Sint32>(clampTimeout(timeout).count())) > 0) {
+                        continue;
+                    }
+                }
+                break;
+            }
+
+            const int got = NET_ReadFromStreamSocket(socket, chunk.data(), static_cast<int>(chunk.size()));
+            if (got < 0) {
+                closed = true;
+                return NetPoll::Closed;
+            }
+            if (got == 0) {
+                // 对端正常关闭
+                closed = true;
+                return NetPoll::Closed;
+            }
+
+            const auto* begin = reinterpret_cast<const std::byte*>(chunk.data());
+            inbox.insert(inbox.end(), begin, begin + got);
+        }
+
+        // 解析完整帧：| len(4, BE) | payload |
+        if (bufferedBytes() >= kNetFrameHeaderBytes) {
+            std::uint32_t be_length = 0;
+            std::memcpy(&be_length, inbox.data() + read, sizeof(be_length));
+            const std::uint32_t length = SDL_Swap32BE(be_length);
+
+            if (length > kNetMaxMessageBytes) {
+                kLog.error("frame length {} exceeds limit {}, closing", length, kNetMaxMessageBytes);
+                closed = true;
+                return NetPoll::Closed;
+            }
+            if (bufferedBytes() >= kNetFrameHeaderBytes + length) {
+                return NetPoll::Message;  // 由 receive() 取走
+            }
+        }
+
+        return closed ? NetPoll::Closed : NetPoll::Empty;
+    }
+
+    NetPoll receive(std::vector<std::byte>& payload, std::chrono::milliseconds timeout) {
+        const NetPoll polled = pump(timeout);
+        if (polled != NetPoll::Message) {
+            return polled;
+        }
+
+        std::uint32_t be_length = 0;
+        std::memcpy(&be_length, inbox.data() + read, sizeof(be_length));
+        const std::uint32_t length = SDL_Swap32BE(be_length);
+
+        const std::size_t begin = read + kNetFrameHeaderBytes;
+        payload.assign(inbox.begin() + static_cast<std::ptrdiff_t>(begin),
+                       inbox.begin() + static_cast<std::ptrdiff_t>(begin + length));
+        read = begin + length;
+
+        // 消费掉前缀之后，缓冲区不复用就丢掉，避免无限增长。
+        if (read == inbox.size()) {
+            inbox.clear();
+            read = 0;
+        }
+        return NetPoll::Message;
+    }
+
+    NET_StreamSocket* socket = nullptr;
+    std::vector<std::byte> inbox;  // 半帧缓冲
+    std::size_t read = 0;          // inbox 里已消费到的位置
+    bool closed = false;
+};
+
+// ============================================================
+// NetListenerState
+// ============================================================
+
+struct NetListenerState {
+    explicit NetListenerState(NET_Server* server) noexcept : server(server) {}
+    ~NetListenerState() { close(); }
+
+    NetListenerState(const NetListenerState&) = delete;
+    NetListenerState& operator=(const NetListenerState&) = delete;
+
+    [[nodiscard]] bool valid() const noexcept { return server != nullptr; }
+
+    void close() noexcept {
+        if (server != nullptr) {
+            NET_DestroyServer(server);
+            server = nullptr;
+            releaseNet();
+        }
+    }
+
+    NET_Server* server = nullptr;
+};
+
+}  // namespace detail
+
 // ============================================================
 // NetChannel
 // ============================================================
 
+NetChannel::NetChannel() noexcept = default;
+
 NetChannel::~NetChannel() { close(); }
 
-NetChannel::NetChannel(NetChannel&& other) noexcept
-    : m_socket(other.m_socket),
-      m_inbox(std::move(other.m_inbox)),
-      m_read(other.m_read),
-      m_closed(other.m_closed) {
-    other.m_socket = nullptr;
-    other.m_read = 0;
-    other.m_closed = true;
-}
+NetChannel::NetChannel(std::unique_ptr<detail::NetChannelState> state) noexcept : m_state(std::move(state)) {}
+
+NetChannel::NetChannel(NetChannel&& other) noexcept : m_state(std::move(other.m_state)) {}
 
 NetChannel& NetChannel::operator=(NetChannel&& other) noexcept {
     if (this != &other) {
         close();
-        m_socket = other.m_socket;
-        m_inbox = std::move(other.m_inbox);
-        m_read = other.m_read;
-        m_closed = other.m_closed;
-
-        other.m_socket = nullptr;
-        other.m_read = 0;
-        other.m_closed = true;
+        m_state = std::move(other.m_state);
     }
     return *this;
 }
 
-bool NetChannel::valid() const noexcept { return m_socket != nullptr && !m_closed; }
+bool NetChannel::valid() const noexcept { return m_state != nullptr && m_state->valid(); }
 
 void NetChannel::close() noexcept {
-    if (m_socket != nullptr) {
-        NET_DestroyStreamSocket(static_cast<NET_StreamSocket*>(m_socket));
-        m_socket = nullptr;
-        releaseNet();
+    if (m_state != nullptr) {
+        m_state->close();
     }
-    m_closed = true;
-    m_inbox.clear();
-    m_read = 0;
-}
-
-std::size_t NetChannel::bufferedBytes() const noexcept {
-    return m_inbox.size() - m_read;
 }
 
 Status NetChannel::send(std::span<const std::byte> payload) {
-    if (!valid()) {
+    if (m_state == nullptr) {
         return fail("channel is closed");
     }
-    if (payload.size() > kNetMaxMessageBytes) {
-        return fail(std::string("message too large: ") + std::to_string(payload.size()));
-    }
-
-    const auto length = static_cast<std::uint32_t>(payload.size());
-    const std::uint32_t be_length = SDL_Swap32BE(length);
-
-    auto* socket = static_cast<NET_StreamSocket*>(m_socket);
-    if (!NET_WriteToStreamSocket(socket, &be_length, static_cast<int>(sizeof(be_length)))) {
-        m_closed = true;
-        return fail(std::string("write failed: ") + SDL_GetError());
-    }
-    if (!payload.empty() &&
-        !NET_WriteToStreamSocket(socket, payload.data(), static_cast<int>(payload.size()))) {
-        m_closed = true;
-        return fail(std::string("write failed: ") + SDL_GetError());
-    }
-    return ok();
-}
-
-NetPoll NetChannel::pump(std::chrono::milliseconds timeout) {
-    if (!valid()) {
-        return NetPoll::Closed;
-    }
-
-    auto* socket = static_cast<NET_StreamSocket*>(m_socket);
-
-    // 先把已经躺在内核缓冲里的字节全部搬进 m_inbox。
-    // 只有"当前没有可读数据"时才去等 timeout，避免因为半帧而丢掉已读到的部分。
-    std::array<char, 4096> chunk{};
-    bool waited = false;
-    for (;;) {
-        if (NET_GetConnectionStatus(socket) == NET_FAILURE) {
-            m_closed = true;
-            return NetPoll::Closed;
-        }
-
-        void* sockets[1] = {socket};
-        const bool available = NET_WaitUntilInputAvailable(sockets, 1, 0) > 0;
-        if (!available) {
-            if (!waited && timeout.count() > 0 && bufferedBytes() < kNetFrameHeaderBytes) {
-                waited = true;
-                if (NET_WaitUntilInputAvailable(sockets, 1,
-                                                static_cast<Sint32>(clampTimeout(timeout).count())) > 0) {
-                    continue;
-                }
-            }
-            break;
-        }
-
-        const int read = NET_ReadFromStreamSocket(socket, chunk.data(), static_cast<int>(chunk.size()));
-        if (read < 0) {
-            m_closed = true;
-            return NetPoll::Closed;
-        }
-        if (read == 0) {
-            // 对端正常关闭
-            m_closed = true;
-            return NetPoll::Closed;
-        }
-
-        const auto* begin = reinterpret_cast<const std::byte*>(chunk.data());
-        m_inbox.insert(m_inbox.end(), begin, begin + read);
-    }
-
-    // 解析完整帧：| len(4, BE) | payload |
-    if (bufferedBytes() >= kNetFrameHeaderBytes) {
-        std::uint32_t be_length = 0;
-        std::memcpy(&be_length, m_inbox.data() + m_read, sizeof(be_length));
-        const std::uint32_t length = SDL_Swap32BE(be_length);
-
-        if (length > kNetMaxMessageBytes) {
-            kLog.error("frame length {} exceeds limit {}, closing", length, kNetMaxMessageBytes);
-            m_closed = true;
-            return NetPoll::Closed;
-        }
-        if (bufferedBytes() >= kNetFrameHeaderBytes + length) {
-            return NetPoll::Message;  // 由 receive() 取走
-        }
-    }
-
-    return m_closed ? NetPoll::Closed : NetPoll::Empty;
+    return m_state->send(payload);
 }
 
 NetPoll NetChannel::receive(std::vector<std::byte>& payload, std::chrono::milliseconds timeout) {
-    const NetPoll polled = pump(timeout);
-    if (polled != NetPoll::Message) {
-        return polled;
+    if (m_state == nullptr) {
+        return NetPoll::Closed;
     }
-
-    std::uint32_t be_length = 0;
-    std::memcpy(&be_length, m_inbox.data() + m_read, sizeof(be_length));
-    const std::uint32_t length = SDL_Swap32BE(be_length);
-
-    const std::size_t begin = m_read + kNetFrameHeaderBytes;
-    payload.assign(m_inbox.begin() + static_cast<std::ptrdiff_t>(begin),
-                   m_inbox.begin() + static_cast<std::ptrdiff_t>(begin + length));
-    m_read = begin + length;
-
-    // 消费掉前缀之后，缓冲区不复用就丢掉，避免无限增长。
-    if (m_read == m_inbox.size()) {
-        m_inbox.clear();
-        m_read = 0;
-    }
-    return NetPoll::Message;
+    return m_state->receive(payload, timeout);
 }
 
 Expected<NetChannel> NetChannel::connect(std::string_view host, std::uint16_t port,
@@ -250,43 +301,34 @@ Expected<NetChannel> NetChannel::connect(std::string_view host, std::uint16_t po
         return failAs<NetChannel>(std::string("connect failed: ") + reason);
     }
 
-    return NetChannel{socket};
+    return NetChannel{std::unique_ptr<detail::NetChannelState>(new detail::NetChannelState(socket))};
 }
 
 // ============================================================
 // NetListener
 // ============================================================
 
+NetListener::NetListener() noexcept = default;
+
 NetListener::~NetListener() { close(); }
 
-NetListener::NetListener(NetListener&& other) noexcept
-    : m_server(other.m_server), m_address(other.m_address) {
-    other.m_server = nullptr;
-    other.m_address = nullptr;
-}
+NetListener::NetListener(std::unique_ptr<detail::NetListenerState> state) noexcept : m_state(std::move(state)) {}
+
+NetListener::NetListener(NetListener&& other) noexcept : m_state(std::move(other.m_state)) {}
 
 NetListener& NetListener::operator=(NetListener&& other) noexcept {
     if (this != &other) {
         close();
-        m_server = other.m_server;
-        m_address = other.m_address;
-        other.m_server = nullptr;
-        other.m_address = nullptr;
+        m_state = std::move(other.m_state);
     }
     return *this;
 }
 
-bool NetListener::valid() const noexcept { return m_server != nullptr; }
+bool NetListener::valid() const noexcept { return m_state != nullptr && m_state->valid(); }
 
 void NetListener::close() noexcept {
-    if (m_server != nullptr) {
-        NET_DestroyServer(static_cast<NET_Server*>(m_server));
-        m_server = nullptr;
-        releaseNet();
-    }
-    if (m_address != nullptr) {
-        NET_UnrefAddress(static_cast<NET_Address*>(m_address));
-        m_address = nullptr;
+    if (m_state != nullptr) {
+        m_state->close();
     }
 }
 
@@ -317,27 +359,24 @@ Expected<NetListener> NetListener::open(std::string_view host, std::uint16_t por
         return failAs<NetListener>(std::string("listen failed: ") + SDL_GetError());
     }
 
-    NetListener listener;
-    listener.m_server = server;
     kLog.debug("listening on {}:{}", host_string, port);
-    return listener;
+    return NetListener{std::unique_ptr<detail::NetListenerState>(new detail::NetListenerState(server))};
 }
 
 NetPoll NetListener::accept(NetChannel& out, std::chrono::milliseconds timeout) {
-    if (!valid()) {
+    if (m_state == nullptr || !m_state->valid()) {
         return NetPoll::Closed;
     }
     if (out.valid()) {
         out.close();
     }
 
-    auto* server = static_cast<NET_Server*>(m_server);
     const auto deadline = std::chrono::steady_clock::now() + clampTimeout(timeout);
 
     for (;;) {
         NET_StreamSocket* client = nullptr;
-        if (NET_AcceptClient(server, &client) && client != nullptr) {
-            out = NetChannel{client};
+        if (NET_AcceptClient(m_state->server, &client) && client != nullptr) {
+            out = NetChannel{std::unique_ptr<detail::NetChannelState>(new detail::NetChannelState(client))};
             return NetPoll::Message;
         }
         if (std::chrono::steady_clock::now() >= deadline) {

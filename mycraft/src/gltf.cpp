@@ -882,24 +882,25 @@ GltfAnimation mergeAnimations(const GltfModel& model) {
     return merged;
 }
 
-Expected<GltfModel> loadGltf(const std::string& path) {
-    auto bytes = readWholeFile(path);
+Expected<GltfModel> loadGltf(std::string_view path) {
+    const std::string path_string{path};
+    auto bytes = readWholeFile(path_string);
     if (!bytes) {
         return failAs<GltfModel>(errorText(bytes.error()));
     }
     if (bytes->size() >= 4 && readU32Le(bytes->data()) == kGlbMagic) {
-        auto parsed = parseGlb(*bytes, path);
+        auto parsed = parseGlb(*bytes, path_string);
         if (!parsed) {
             return failAs<GltfModel>(errorText(parsed.error()));
         }
-        return build(parsed->root, std::move(parsed->buffers), path);
+        return build(parsed->root, std::move(parsed->buffers), path_string);
     }
-    auto parsed = parseGltfJson(*bytes, path);
+    auto parsed = parseGltfJson(*bytes, path_string);
     if (!parsed) {
         return failAs<GltfModel>(errorText(parsed.error()));
     }
     std::vector<std::vector<std::byte>> no_bin;
-    return build(parsed->root, std::move(no_bin), path);
+    return build(parsed->root, std::move(no_bin), path_string);
 }
 
 }  // namespace mc
