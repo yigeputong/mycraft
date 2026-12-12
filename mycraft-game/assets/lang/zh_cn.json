@@ -65,7 +65,7 @@
   "options.video.enable_lod": "启用 LOD",
   "options.video.render_distance_tooltip": "可视半径（区块）。0.5.0 上限为 8（没有 LOD，再大只是全精度网格）。",
   "options.video.not_implemented": "0.5.0 暂未实现（见 docs/RELEASE_0.5.0.md）。",
-  "options.video.vsync_tooltip": "重启后生效。",
+  "options.video.vsync_tooltip": "立即生效。Vulkan 会重建交换链，会有一瞬间卡顿。",
   "options.video.lod_distance": "LOD 渲染距离（区块）",
   "options.video.fullscreen": "全屏模式",
   "options.video.vsync": "垂直同步",

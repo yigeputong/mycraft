@@ -921,10 +921,11 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
             bool fs = wcfg.fullscreen;
             if (ImGui::Checkbox("##fs", &fs)) {
                 wcfg.fullscreen = fs;
-                // 窗口模式切换、WaitIdle 与帧缓冲重建不再由 UI 做，交给回调。
+                // 窗口切换是即时的；把值写回设置页，跟着一起落盘。
                 if (actions.set_fullscreen) {
                     actions.set_fullscreen(fs);
                 }
+                state.apply_pending = true;
             }
             ImGui::Spacing();
             ImGui::Separator();

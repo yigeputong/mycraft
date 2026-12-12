@@ -1092,6 +1092,21 @@ public:
      */
     virtual bool captureFrame(std::vector<std::byte>& out, std::uint32_t& width,
                               std::uint32_t& height) = 0;
+
+    /**
+     * 运行时切换垂直同步。
+     *
+     * OpenGL 改交换间隔；Vulkan 需要重建交换链（present mode 在创建时定死），
+     * 所以调用方要在两帧之间切、且接受一次 `vkDeviceWaitIdle` 级别的停顿。
+     * 失败时设备保持原状态，调用方应把 UI 回滚到旧值。
+     *
+     * \param vsync 是否开启垂直同步。
+     * \returns 是否成功；默认实现直接拒绝（后端不支持热切换）。
+     *
+     * \threadsafety 录制线程。
+     * \since This function is available since MyCraft 0.5.0.
+     */
+    virtual bool setVsync(bool /*vsync*/) { return false; }
     /**
      * 就绪判断：不需要窗口也能探测，给启动时选后端用。
      *

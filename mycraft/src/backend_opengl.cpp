@@ -388,6 +388,8 @@ public:
 
     void waitIdle() override;
 
+    bool setVsync(bool vsync) override;
+
     [[nodiscard]] std::uint32_t frameWidth() const noexcept override;
     [[nodiscard]] std::uint32_t frameHeight() const noexcept override;
 
@@ -1192,6 +1194,14 @@ void GlDevice::submit(ICommandBuffer& commands) {
 }
 
 void GlDevice::waitIdle() { glFinish(); }
+
+bool GlDevice::setVsync(bool vsync) {
+    if (m_sdl_window == nullptr || m_context == nullptr) {
+        return false;
+    }
+    // 交换间隔属于上下文状态，可以在任意时刻改；驱动没有 WGL_EXT_swap_control 时会失败。
+    return SDL_GL_SetSwapInterval(vsync ? 1 : 0);
+}
 
 std::uint32_t GlDevice::frameWidth() const noexcept {
     return m_window != nullptr ? static_cast<std::uint32_t>(m_window->width()) : 0;

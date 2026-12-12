@@ -556,6 +556,8 @@ public:
 
     void waitIdle() override;
 
+    bool setVsync(bool vsync) override;
+
     [[nodiscard]] std::uint32_t frameWidth() const noexcept override { return m_extent.width; }
     [[nodiscard]] std::uint32_t frameHeight() const noexcept override { return m_extent.height; }
 
@@ -1731,7 +1733,26 @@ void VkDeviceImpl::createSwapchain() {
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.preTransform = capabilities.currentTransform;
     info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    info.presentMode = m_desc.vsync ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_MAILBOX_KHR;
+    // 关 VSync 时优先 MAILBOX（低延迟、不撕裂），驱动不支持再退 IMMEDIATE，最后 FIFO。
+    std::uint32_t present_mode_count = 0;
+    vkGetPhysicalDeviceSurfacePresentModesKHR(m_physical, m_surface, &present_mode_count, nullptr);
+    std::vector<VkPresentModeKHR> present_modes(present_mode_count);
+    if (present_mode_count > 0) {
+        vkGetPhysicalDeviceSurfacePresentModesKHR(m_physical, m_surface, &present_mode_count,
+                                                  present_modes.data());
+    }
+    auto has_present_mode = [&](VkPresentModeKHR mode) {
+        return std::find(present_modes.begin(), present_modes.end(), mode) != present_modes.end();
+    };
+    VkPresentModeKHR present_mode = VK_PRESENT_MODE_FIFO_KHR;
+    if (!m_desc.vsync) {
+        if (has_present_mode(VK_PRESENT_MODE_MAILBOX_KHR)) {
+            present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
+        } else if (has_present_mode(VK_PRESENT_MODE_IMMEDIATE_KHR)) {
+            present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+        }
+    }
+    info.presentMode = present_mode;
     info.clipped = VK_TRUE;
 
     if (!check(vkCreateSwapchainKHR(m_device, &info, nullptr, &m_swapchain), "vkCreateSwapchainKHR")) {
@@ -3245,6 +3266,25 @@ void VkDeviceImpl::waitIdle() {
     if (m_device != VK_NULL_HANDLE) {
         vkDeviceWaitIdle(m_device);
     }
+}
+
+bool VkDeviceImpl::setVsync(bool vsync) {
+    if (m_device == VK_NULL_HANDLE || m_swapchain == VK_NULL_HANDLE) {
+        return false;
+    }
+    if (m_desc.vsync == vsync) {
+        return true;
+    }
+    const bool previous = m_desc.vsync;
+    m_desc.vsync = vsync;
+    // present mode 只在交换链创建时生效，只能重建；重建会 waitIdle，必须在两帧之间调。
+    recreateSwapchain();
+    if (m_swapchain == VK_NULL_HANDLE) {
+        m_desc.vsync = previous;
+        recreateSwapchain();
+        return false;
+    }
+    return true;
 }
 
 }  // namespace

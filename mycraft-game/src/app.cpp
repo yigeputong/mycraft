@@ -1558,8 +1558,18 @@ int App::run() const {
             next.language = state.language;
             saveSettings(next);
         };
-        actions.set_fullscreen = [&window](bool fullscreen) {
+        // 画质/窗口状态是"设备侧已生效"的副本：UI 改的是 frame 里的目标值，
+        // 只有应用成功才把目标值记到这里，失败时用它回滚复选框。
+        bool applied_vsync = settings.vsync;
+        bool applied_fullscreen = settings.fullscreen && !m_options.headless;
+        // 交换链重建不能在帧中途做（beginFrame 之后交换链图像/命令缓冲都已被占用），
+        // 所以设置页只登记目标值，真正切换放到下一帧 beginFrame 之前。
+        std::optional<bool> pending_vsync;
+        // 画质项等到下一帧开头再改纹理：本帧的 packet 还引用着旧图集句柄。
+        bool pending_quality = false;
+        actions.set_fullscreen = [&window, &applied_fullscreen](bool fullscreen) {
             SDL_SetWindowFullscreen(window.nativeHandle(), fullscreen);
+            applied_fullscreen = fullscreen;
         };
         actions.set_player_fly_mode = [&state](bool enabled) { state.player_fly_mode = enabled; };
 
@@ -1588,7 +1598,8 @@ int App::run() const {
 
         window.setEventHandler([&running, &player, &player_input, &key_forward, &key_back, &key_left, &key_right,
                                 &key_jump, &key_crouch, &key_sprint, &request_break, &request_place, &request_drop,
-                                &request_drop_all, &state, &data, &window](const mc::Event& event) {
+                                &request_drop_all, &state, &data, &window, &frame,
+                                &applied_fullscreen](const mc::Event& event) {
             if (event.type == mc::Event::Type::Quit || event.type == mc::Event::Type::WindowClosed) {
                 running = false;
                 return true;
@@ -1678,6 +1689,9 @@ int App::run() const {
                             const bool fullscreen =
                                 (SDL_GetWindowFlags(window.nativeHandle()) & SDL_WINDOW_FULLSCREEN) != 0;
                             SDL_SetWindowFullscreen(window.nativeHandle(), !fullscreen);
+                            // 同步 UI 的目标值，设置页里的勾选框与真实窗口一致。
+                            frame.window.fullscreen = !fullscreen;
+                            applied_fullscreen = !fullscreen;
                         }
                         return true;
                     default:
@@ -1750,6 +1764,29 @@ int App::run() const {
                     // 打开失败就退回菜单，别让玩家停在"点了没反应"。
                     state.state = game::ui::GameState::MainMenu;
                     state.status_text = "failed to open world: " + next;
+                }
+            }
+            if (pending_quality) {
+                pending_quality = false;
+                // AO 只改 push constant；mipmap/各向异性要重建图集纹理（16px 图集最多 5 级）。
+                terrain.setAoStrength(frame.render.m_aoStrength);
+                const auto quality_mips =
+                    static_cast<std::uint32_t>(std::clamp(frame.render.mipmapLevels, 0, 4)) + 1U;
+                const float quality_aniso =
+                    frame.render.enableAnisotropic ? std::max(frame.render.maxAnisotropy, 1.0F) : 1.0F;
+                if (!terrain.setAtlasSampling(*device, quality_mips, quality_aniso)) {
+                    g_log.warn("terrain  : 图集采样重建失败（mip {}，各向异性 {}×）", quality_mips, quality_aniso);
+                }
+            }
+            if (pending_vsync) {
+                const bool want = *pending_vsync;
+                pending_vsync.reset();
+                if (device->setVsync(want)) {
+                    applied_vsync = want;
+                    g_log.info("vsync   : 运行时切换为 {}", want ? "on" : "off");
+                } else {
+                    g_log.warn("vsync   : 运行时切换失败，保持 {}", applied_vsync ? "on" : "off");
+                    frame.window.vsync = applied_vsync;
                 }
             }
             if (!device->beginFrame()) {
@@ -2256,14 +2293,16 @@ int App::run() const {
             }
             if (state.apply_pending) {
                 state.apply_pending = false;
-                // 画质项即时生效：AO 只改 push constant；mipmap/各向异性要重建图集纹理
-                // （16px 图集最多 5 级），重建失败就保持旧的。
-                terrain.setAoStrength(frame.render.m_aoStrength);
-                const auto mip_levels = static_cast<std::uint32_t>(std::clamp(frame.render.mipmapLevels, 0, 4)) + 1U;
-                const float anisotropy =
-                    frame.render.enableAnisotropic ? std::max(frame.render.maxAnisotropy, 1.0F) : 1.0F;
-                if (!terrain.setAtlasSampling(*device, mip_levels, anisotropy)) {
-                    g_log.warn("terrain  : 图集采样重建失败（mip {}，各向异性 {}×）", mip_levels, anisotropy);
+                // 画质/交换链都得等本帧命令流之外再改：AO 是 push 常数可以先记，
+                // 但图集重建会替换纹理句柄，而本帧的 packet 已经引用旧句柄。
+                pending_quality = true;
+                if (frame.window.vsync != applied_vsync) {
+                    pending_vsync = frame.window.vsync;
+                }
+                // 全屏：UI 的 set_fullscreen 已即时切过，这里只兜底状态漂移（F11 也会同步）。
+                if (!m_options.headless && frame.window.fullscreen != applied_fullscreen) {
+                    SDL_SetWindowFullscreen(window.nativeHandle(), frame.window.fullscreen);
+                    applied_fullscreen = frame.window.fullscreen;
                 }
                 if (actions.save_settings) {
                     actions.save_settings();

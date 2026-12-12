@@ -946,6 +946,16 @@ int main(int argc, char* argv[]) {
         }
         std::shared_ptr<mc::IDevice> const device = std::move(*device_result);
 
+        // 垂直同步热切换：GL 改交换间隔、Vulkan 重建交换链。两个方向都要能回去。
+        bool runtime_vsync = false;
+        {
+            const bool off = device->setVsync(false);
+            runtime_vsync = off && device->setVsync(true);
+            if (!runtime_vsync) {
+                std::println("vsync   : skipped");
+            }
+        }
+
         // ImGui：平台层（事件 + NewFrame）与渲染后端（draw data -> packet）是两层。
         (void)mc::imgui::init(window, mc::imgui::Config{.font_size = 15.0F});
         mc::ImGuiRenderer ui_renderer;
@@ -1257,6 +1267,15 @@ int main(int argc, char* argv[]) {
                 running = false;
             }
             mc::pollEvents();  // 事件在回调里处理，这里不需要返回值
+
+            // 运行时切换 VSync 的能力验证：第 2/4 帧各切一次（与设置页同一路径），
+            // 若交换链重建把帧资源弄坏，后面的帧就会崩或像素校验失败。
+            if (frame_index == 2) {
+                runtime_vsync = device->setVsync(false);
+            } else if (frame_index == 4) {
+                runtime_vsync = device->setVsync(true) && runtime_vsync;
+                std::println("vsync   : {}", runtime_vsync ? "ok (runtime)" : "failed (runtime)");
+            }
 
             // beginFrame 可能因为窗口最小化/交换链重建而返回 false，跳过这一帧即可。
             if (!device->beginFrame()) {
