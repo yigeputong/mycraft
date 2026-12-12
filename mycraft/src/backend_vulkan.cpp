@@ -663,6 +663,8 @@ private:
     VkDevice m_device = VK_NULL_HANDLE;
     // device 的所有权：raii 负责销毁，m_device 仍是 volk/其余代码的别名。
     std::optional<vk::raii::Device> m_device_owner;
+    // 排在 device 之后声明，保证先于 device 析构。
+    std::optional<vk::raii::Queue> m_queue_owner;
     VkQueue m_queue = VK_NULL_HANDLE;
     std::uint32_t m_queue_family = 0;
     VmaAllocator m_allocator = nullptr;
@@ -1444,7 +1446,7 @@ VkDeviceImpl::VkDeviceImpl(const DeviceDesc& desc)
 
 VkDeviceImpl::~VkDeviceImpl() {
     if (m_device != VK_NULL_HANDLE) {
-        vkDeviceWaitIdle(m_device);
+    if ( m_device_owner ) { m_device_owner->waitIdle(); }
     }
 
     m_white_sampler_owner.reset();
@@ -1725,6 +1727,7 @@ void VkDeviceImpl::createDevice() {
     m_device = static_cast<VkDevice>(*(*m_device_owner));
     VULKAN_HPP_DEFAULT_DISPATCHER.init(m_instance, vkGetInstanceProcAddr, m_device, vkGetDeviceProcAddr);
     vkGetDeviceQueue(m_device, m_queue_family, 0, &m_queue);
+    m_queue_owner = std::move( m_device_owner->getQueue( m_queue_family, 0 ) );
 
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(m_physical, &properties);
@@ -2256,7 +2259,7 @@ void VkDeviceImpl::endSingleTime(VkCommandBuffer cmd) {
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &cmd;
     vkQueueSubmit(m_queue, 1, &submit, VK_NULL_HANDLE);
-    vkQueueWaitIdle(m_queue);
+    if ( m_queue_owner ) { m_queue_owner->waitIdle(); }
     vkFreeCommandBuffers(m_device, m_command_pool, 1, &cmd);
 }
 
@@ -2279,7 +2282,7 @@ void VkDeviceImpl::destroySwapchain() {
 }
 
 void VkDeviceImpl::recreateSwapchain() {
-    vkDeviceWaitIdle(m_device);
+    if ( m_device_owner ) { m_device_owner->waitIdle(); }
     destroySwapchain();
     createSwapchain();
     createSwapchainViews();
@@ -3136,7 +3139,7 @@ bool VkDeviceImpl::beginFrame() {
     }
 
     const std::uint32_t frame = m_frame_index;
-    vkWaitForFences(m_device, 1, &m_in_flight[frame], VK_TRUE, UINT64_MAX);
+    m_device_owner->waitForFences( vk::Fence( m_in_flight[frame] ), true, UINT64_MAX );
 
     VkResult const result = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX, m_image_available[frame],
                                                   VK_NULL_HANDLE, &m_image_index);
@@ -3149,7 +3152,7 @@ bool VkDeviceImpl::beginFrame() {
         return false;
     }
 
-    vkResetFences(m_device, 1, &m_in_flight[frame]);
+    m_device_owner->resetFences( vk::Fence( m_in_flight[frame] ) );
     if (m_descriptor_pool_owners[frame]) {
         m_descriptor_pool_owners[frame]->reset({});
     }
@@ -3419,7 +3422,7 @@ void VkDeviceImpl::submit(ICommandBuffer& commands) {
 
 void VkDeviceImpl::waitIdle() {
     if (m_device != VK_NULL_HANDLE) {
-        vkDeviceWaitIdle(m_device);
+    if ( m_device_owner ) { m_device_owner->waitIdle(); }
     }
 }
 
