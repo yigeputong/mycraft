@@ -34,6 +34,7 @@
 #include <MyCraft/imgui.hpp>
 #include <MyCraft/imgui_renderer.hpp>
 #include <MyCraft/rhi.hpp>
+#include <MyCraft/platform.hpp>
 #include <MyCraft/scene.hpp>
 #include <MyCraft/window.hpp>
 
@@ -132,6 +133,7 @@ private:
     // 窗口没有默认构造/赋值，用 unique_ptr 持有；设备析构前先销毁资源（见 saveAndShutdown）。
     std::unique_ptr<mc::Window> m_window;
     std::shared_ptr<mc::IDevice> m_device;
+    mc::Clock m_clock;
     mc::GameData m_data;
 
     game::ui::State m_state;

@@ -348,7 +348,6 @@ bool GameApp::initializeRenderersAndUi() {
         const std::string id = createNetworkWorld(welcome->seed, welcome->spawn_x, welcome->spawn_z);
         if (id.empty()) {
             m_state.status_text = "failed to stage network world";
-            m_net_client.close();
             return false;
         }
         m_local_player_id = welcome->player_id;
@@ -363,7 +362,6 @@ bool GameApp::initializeRenderersAndUi() {
     m_actions.enter_game = [this]() { m_state.state = game::ui::GameState::Playing; };
     m_actions.back_to_menu = [this]() {
         // 联机时回菜单等同断开：服务器那边会收到 PlayerLeft。
-        m_net_client.close();
         if (m_net_server != nullptr) {
             m_net_server->close();
             m_net_server.reset();
@@ -439,7 +437,6 @@ void GameApp::saveAndShutdown() {
         touchWorld(m_current_world_dir);
         m_world_active = false;
     }
-    m_net_client.close();
     if (m_net_server != nullptr) {
         m_net_server->close();
         m_net_server.reset();
@@ -453,7 +450,6 @@ void GameApp::saveAndShutdown() {
     m_pig_renderer.shutdown();
     m_terrain.shutdown();
     m_item_renderer.shutdown();
-    m_ui.shutdown();
     if (m_frame.icon_sheet != nullptr) {
         // 先注销再从 ImGui 的纹理表里摘掉，否则 imgui::shutdown 会访问已释放的表项。
         mc::imgui::unregisterUserTexture(m_frame.icon_sheet);
@@ -463,6 +459,11 @@ void GameApp::saveAndShutdown() {
     mc::imgui::shutdown();
     mc::shutdown();
     m_running = false;
+}
+
+void GameApp::pollEvents() {
+    // 引擎会把翻译后的事件分发给注册的处理器（见 initializeWindowAndDevice）。
+    mc::pollEvents();
 }
 
 void GameApp::onEvent(const mc::Event& event) {
@@ -702,12 +703,15 @@ constexpr float kPi = 3.14159265358979323846F;
 }  // namespace
 
 void GameApp::update(float seconds) {
+    (void)seconds;
+    // 以时钟实测值为准：main 传进来的 deltaTime() 是上一帧结果，第一帧会是 0。
+    const float measured = static_cast<float>(m_clock.tick());
     m_frame.width = static_cast<int>(m_device->frameWidth());
     m_frame.height = static_cast<int>(m_device->frameHeight());
-    m_state.fps = seconds > 0.0F ? static_cast<float>(1.0 / seconds) : 0.0F;
-    m_state.frame_ms = seconds * 1000.0F;
+    m_state.fps = measured > 0.0F ? static_cast<float>(1.0 / measured) : 0.0F;
+    m_state.frame_ms = measured * 1000.0F;
     // 卡顿一帧就把人埋进地里：dt 截断到 100ms，和物理步长无关，但足够稳。
-    const float dt = static_cast<float>(std::min(seconds, 0.1F));
+    const float dt = static_cast<float>(std::min(measured, 0.1F));
     m_delta_seconds = dt;
     m_animation_time_seconds += dt;
     // 昼夜循环推进：与水面秒表分开走，--time 和 --tod 互不影响。
@@ -732,6 +736,19 @@ void GameApp::update(float seconds) {
     updateEntities(dt);
     syncNetwork(dt);
     ++m_frame_index;
+
+    // 帧数上限：--frames 优先，否则 headless 默认 8 帧（截图帧更晚就等到它）。
+    if (m_options.headless) {
+        const std::uint32_t limit =
+            m_options.frames != 0U
+                ? m_options.frames
+                : (m_options.screenshot.empty()
+                       ? 8U
+                       : std::max<std::uint32_t>(8U, m_options.screenshot_frame + 1U));
+        if (m_frame_index >= limit) {
+            m_running = false;
+        }
+    }
 }
 
 void GameApp::updatePlayer(float dt) {
@@ -1396,7 +1413,6 @@ void GameApp::syncNetwork(float dt) {
         }
         if (events.closed) {
             g_log.warn("net     : 与服务器断开");
-            m_net_client.close();
             m_remote_players.clear();
             m_remote_views.clear();
             m_player_names.clear();
@@ -1458,9 +1474,7 @@ void GameApp::render() {
     }
     buildScene();
     submitRender();
-
 }
-
 void GameApp::buildScene() {
     m_scene.begin();
     const auto width = static_cast<float>(m_device->frameWidth());
