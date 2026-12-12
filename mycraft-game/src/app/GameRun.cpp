@@ -441,6 +441,9 @@ void GameApp::saveAndShutdown() {
         m_net_server->close();
         m_net_server.reset();
     }
+    // 顺序很重要：先让 GPU 空转、再逐个归还资源，最后才拆设备/窗口。
+    // 之前把设备释放留到 GameApp 析构（main 返回之后），在 Linux/Mesa 上
+    // 会和 SDL 关闭竞态，退出时段错误（Windows 上侥幸没炸）。
     if (m_device) {
         m_device->waitIdle();
     }
@@ -450,6 +453,8 @@ void GameApp::saveAndShutdown() {
     m_pig_renderer.shutdown();
     m_terrain.shutdown();
     m_item_renderer.shutdown();
+    // ImGui 渲染器持有字体图集等 GPU 资源，必须在设备还活着时先释放。
+    m_ui.shutdown();
     if (m_frame.icon_sheet != nullptr) {
         // 先注销再从 ImGui 的纹理表里摘掉，否则 imgui::shutdown 会访问已释放的表项。
         mc::imgui::unregisterUserTexture(m_frame.icon_sheet);
@@ -457,6 +462,13 @@ void GameApp::saveAndShutdown() {
         m_frame.icon_sheet = nullptr;
     }
     mc::imgui::shutdown();
+    // 区块工作线程必须在设备/窗口之前停掉，避免它在退出过程中还在读世界。
+    m_terrain_world.reset();
+    if (m_device) {
+        m_device->waitIdle();
+        m_device.reset();
+    }
+    m_window.reset();
     mc::shutdown();
     m_running = false;
 }
