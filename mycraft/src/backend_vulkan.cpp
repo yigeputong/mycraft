@@ -634,6 +634,8 @@ private:
     VkSurfaceKHR m_surface = VK_NULL_HANDLE;
     VkPhysicalDevice m_physical = VK_NULL_HANDLE;
     VkDevice m_device = VK_NULL_HANDLE;
+    // device 的所有权：raii 负责销毁，m_device 仍是 volk/其余代码的别名。
+    std::optional<vk::raii::Device> m_device_owner;
     VkQueue m_queue = VK_NULL_HANDLE;
     std::uint32_t m_queue_family = 0;
     VmaAllocator m_allocator = nullptr;
@@ -1448,9 +1450,8 @@ VkDeviceImpl::~VkDeviceImpl() {
     if (m_allocator != nullptr) {
         vmaDestroyAllocator(m_allocator);
     }
-    if (m_device != VK_NULL_HANDLE) {
-        vkDestroyDevice(m_device, nullptr);
-    }
+m_device_owner.reset();
+    m_device = VK_NULL_HANDLE;
     if (m_surface != VK_NULL_HANDLE) {
         vkDestroySurfaceKHR(m_instance, m_surface, nullptr);
     }
@@ -1635,8 +1636,7 @@ void VkDeviceImpl::createDevice() {
     }
 
     const float priority = 1.0F;
-    VkDeviceQueueCreateInfo queue{};
-    queue.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+    vk::DeviceQueueCreateInfo queue{};
     queue.queueFamilyIndex = m_queue_family;
     queue.queueCount = 1;
     queue.pQueuePriorities = &priority;
@@ -1657,17 +1657,22 @@ void VkDeviceImpl::createDevice() {
 
     const char* extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
 
-    VkDeviceCreateInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+    vk::DeviceCreateInfo info{};
     info.pNext = &features2;
     info.queueCreateInfoCount = 1;
     info.pQueueCreateInfos = &queue;
     info.enabledExtensionCount = 1;
     info.ppEnabledExtensionNames = extensions;
 
-    if (!check(vkCreateDevice(m_physical, &info, nullptr, &m_device), "vkCreateDevice")) {
+    // 物理设备在 raii 里要先包一层，才能用 createDevice 拿 expected<raii::Device>。
+    vk::raii::PhysicalDevice raii_physical(*m_instance_owner, m_physical);
+    auto device_owner = raii_physical.createDevice(info);
+    if (!device_owner) {
+        vkLog().debug("vkCreateDevice failed");
         return;
     }
+    m_device_owner = std::move(*device_owner);
+    m_device = static_cast<VkDevice>(*(*m_device_owner));
     volkLoadDevice(m_device);
     VULKAN_HPP_DEFAULT_DISPATCHER.init(m_instance, vkGetInstanceProcAddr, m_device, vkGetDeviceProcAddr);
     vkGetDeviceQueue(m_device, m_queue_family, 0, &m_queue);
