@@ -1375,6 +1375,28 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
         dbgY += lineHeight;
         DrawLineBgRight(rightX, dbgY, white, "Shader: %s", state.device_info.shading_language.c_str());
     }
+
+    // 在线玩家列表（Tab 切换）：居中面板，列出自己与服务器上的其他人。
+    if (state.show_player_list && !state.online_players.empty()) {
+        const int count = static_cast<int>(state.online_players.size());
+        const float lineHeight = fontSize * 1.35f;
+        const float panelWidth = 220.0f;
+        const float panelHeight = static_cast<float>(count + 1) * lineHeight + lineHeight;
+        const ImVec2 panelMin(io.DisplaySize.x * 0.5f - panelWidth * 0.5f, safeTop + fontSize * 1.5f);
+        const ImVec2 panelMax(panelMin.x + panelWidth, panelMin.y + panelHeight);
+        dl->AddRectFilled(panelMin, panelMax, IM_COL32(0, 0, 0, 140));
+        dl->AddRect(panelMin, panelMax, IM_COL32(255, 255, 255, 110));
+        float nameY = panelMin.y + lineHeight * 0.5f;
+        char header[64];
+        std::snprintf(header, sizeof(header), "Players: %d", count);
+        dl->AddText(ImVec2(panelMin.x + fontSize * 0.6f, nameY), IM_COL32(255, 255, 80, 255), header);
+        nameY += lineHeight;
+        for (const std::string& name : state.online_players) {
+            dl->AddText(ImVec2(panelMin.x + fontSize * 0.6f, nameY), IM_COL32(255, 255, 255, 255),
+                        name.c_str());
+            nameY += lineHeight;
+        }
+    }
 }
 
 void drawInventory(State& state, Actions& actions, const Frame& frame, const mc::GameData& data) {

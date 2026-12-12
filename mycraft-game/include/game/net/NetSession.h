@@ -86,7 +86,8 @@ public:
      * \param spawn_x spawn_y spawn_z 出生点（Welcome 里下发）。
      * \returns 失败时带原因（端口被占用等）。
      */
-    Status start(std::string_view bind_host, std::uint16_t port, std::uint32_t seed, float spawn_x,
+    Status start(std::string_view bind_host, std::uint16_t port, std::uint32_t seed, std::string_view host_name,
+                 float spawn_x,
                  float spawn_y, float spawn_z);
 
     /** 停止监听并断开所有客户端。 */
@@ -109,6 +110,9 @@ public:
     /** 把一条消息发给除 except_id 之外的所有客户端（except_id=0 表示全部）。 */
     void broadcastExcept(std::span<const std::byte> payload, std::uint16_t except_id);
 
+    /** 只发给指定客户端（用于给刚加入的人补方块改动快照）。找不到返回 false。 */
+    bool sendTo(std::uint16_t id, std::span<const std::byte> payload);
+
 private:
     struct Peer {
         std::uint16_t id = 0U;
@@ -128,6 +132,7 @@ private:
     mc::NetListener m_listener;
     std::vector<Peer> m_peers;
     std::vector<std::byte> m_inbox;
+    std::string m_host_name;  // 房主自己的名字：客户端名单里要能看到它
     std::uint32_t m_seed = 0U;
     float m_spawn_x = 0.0F;
     float m_spawn_y = 0.0F;
@@ -187,7 +192,11 @@ private:
     mc::NetChannel m_channel;
     std::vector<std::byte> m_inbox;
     std::uint16_t m_player_id = 0U;
+    std::string m_host_name;  // 房主自己的名字：客户端名单里要能看到它
     std::uint32_t m_seed = 0U;
+    // 握手期间先于 Welcome 到达的 PlayerJoined（服务器会把在线玩家名字先发过来），
+    // 不能丢，否则客户端不知道已经在服务器里的是谁。
+    std::vector<PlayerJoined> m_pending_joined;
 };
 
 }  // namespace game::net

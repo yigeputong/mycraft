@@ -571,6 +571,8 @@ struct Options {
     bool place_test = false;
     // 调试：headless 下模拟按 Q 丢出快捷栏整组，验证掉落物生成与飞行/落地。
     bool drop_test = false;
+    // 调试：进世界时直接打开在线玩家列表（等同按 Tab），供截图核对。
+    bool player_list = false;
     // 调试：每帧额外转多少度（用来复现"转视角就消失"这类视锥/深度问题）。
     float spin_degrees = 0.0F;
     // 调试：水面动画的起始秒数。同一个值重放得到同一相位，截图对比/复现用。
@@ -648,6 +650,8 @@ struct Options {
             options.place_test = true;
         } else if (arg == "--drop-test") {
             options.drop_test = true;
+        } else if (arg == "--player-list") {
+            options.player_list = true;
         } else if (arg == "--no-depth") {
             options.no_depth = true;
         } else if (arg == "--verify-light") {
@@ -752,6 +756,7 @@ void printUsage() {
         "调试（会改世界或画面，只用于复现问题）：\n"
         "  --dig / --place        headless 下挖/放一格\n"
         "  --drop-test            headless 下模拟按 Q，丢出快捷栏整组\n"
+        "  --player-list           进世界时打开在线玩家列表（截图用）\n"
         "  --shaft / --pool       挖竖井 / 在出生点旁挖水池\n"
         "  --radius N             可见与流式半径都设成 N（旧语义）\n"
         "  --view N               只设可见半径（上限 8，流式上限 10）\n"
@@ -981,6 +986,48 @@ int App::run() const {
         std::uint16_t local_player_id = 0U;
         std::uint32_t connected_seed = m_options.seed;
         glm::vec3 connected_spawn(8.5F, 0.0F, 8.5F);
+
+        // 远端玩家渲染用插值：网络是 20Hz，直接画会一抖一抖。0.1 秒线性追一帧；
+        // 每次收到新状态时先把 from 推到"此刻正在显示的点"，新目标才不会跳变。
+        struct RemoteView {
+            bool has_position = false;
+            glm::vec3 from{0.0F};
+            glm::vec3 to{0.0F};
+            float from_yaw = 0.0F;
+            float to_yaw = 0.0F;
+            float t = 1.0F;
+        };
+        std::unordered_map<std::uint16_t, RemoteView> remote_views;
+        std::unordered_map<std::uint16_t, std::string> player_names;
+        std::vector<game::net::BlockEdit> pending_edits;
+        bool show_player_list = m_options.player_list;
+        constexpr float kRemoteInterpSeconds = 0.1F;
+        auto record_remote_state = [&remote_views](const game::net::RemotePlayerState& remote) {
+            RemoteView& view = remote_views[remote.id];
+            const glm::vec3 position(remote.x, remote.y, remote.z);
+            if (!view.has_position) {
+                view.from = position;
+                view.to = position;
+                view.from_yaw = remote.yaw_degrees;
+                view.to_yaw = remote.yaw_degrees;
+                view.t = 1.0F;
+                view.has_position = true;
+                return;
+            }
+            view.from = glm::mix(view.from, view.to, view.t);
+            view.from_yaw = view.from_yaw + (view.to_yaw - view.from_yaw) * view.t;
+            float to_yaw = remote.yaw_degrees;
+            // 取最短转向，避免 359° 到 1° 时整圈转。
+            while (to_yaw - view.from_yaw > 180.0F) {
+                to_yaw -= 360.0F;
+            }
+            while (to_yaw - view.from_yaw < -180.0F) {
+                to_yaw += 360.0F;
+            }
+            view.to = position;
+            view.to_yaw = to_yaw;
+            view.t = 0.0F;
+        };
         if (m_options.connect) {
             auto welcome =
                 net_client.connect(m_options.connect_host, m_options.net_port, m_options.player_name);
@@ -1196,8 +1243,8 @@ int App::run() const {
         if (m_options.host) {
             net_server = std::make_unique<game::net::NetServer>();
             const mc::Status started =
-                net_server->start("0.0.0.0", m_options.net_port, world_seed, player.position.x,
-                                  player.position.y, player.position.z);
+                net_server->start("0.0.0.0", m_options.net_port, world_seed, m_options.player_name,
+                                  player.position.x, player.position.y, player.position.z);
             if (!started) {
                 g_log.error("net     : {}", mc::errorText(started.error()));
                 mc::shutdown();
@@ -1598,7 +1645,7 @@ int App::run() const {
 
         window.setEventHandler([&running, &player, &player_input, &key_forward, &key_back, &key_left, &key_right,
                                 &key_jump, &key_crouch, &key_sprint, &request_break, &request_place, &request_drop,
-                                &request_drop_all, &state, &data, &window, &frame,
+                                &request_drop_all, &state, &data, &window, &frame, &show_player_list,
                                 &applied_fullscreen](const mc::Event& event) {
             if (event.type == mc::Event::Type::Quit || event.type == mc::Event::Type::WindowClosed) {
                 running = false;
@@ -1675,6 +1722,12 @@ int App::run() const {
                             } else {
                                 state.paused = !state.paused;
                             }
+                        }
+                        return true;
+                    case mc::Key::Tab:
+                        // Tab 开关在线玩家列表（联机时看名单，单机只有自己）。
+                        if (down) {
+                            show_player_list = !show_player_list;
                         }
                         return true;
                     case mc::Key::F3:
@@ -2013,14 +2066,30 @@ int App::run() const {
                     net_server->pump(dt, events);
                     for (const game::net::RemotePlayerState& remote : events.states) {
                         remote_players[remote.id] = remote;
+                        record_remote_state(remote);
                     }
                     for (const std::uint16_t left : events.left) {
                         remote_players.erase(left);
+                        remote_views.erase(left);
+                        player_names.erase(left);
                     }
                     for (const game::net::PlayerJoined& joined : events.joined) {
                         remote_players[joined.id] = game::net::RemotePlayerState{};
                         remote_players[joined.id].id = joined.id;
+                        player_names[joined.id] = joined.name;
                         g_log.info("net     : {} 加入（在线 {}）", joined.name, net_server->peerCount());
+                        // 晚加入的客户端没有历史改动：把 host 世界里的覆盖层补发一遍，
+                        // 否则它看到的挖/放与其他人不一致。
+                        std::size_t sent = 0;
+                        for (const game::world::TerrainWorld::BlockEdit& edit : terrain_world.edits()) {
+                            if (net_server->sendTo(joined.id,
+                                                   game::net::encodeBlockEdit(edit.x, edit.y, edit.z, edit.id))) {
+                                ++sent;
+                            }
+                        }
+                        if (sent > 0U) {
+                            g_log.info("net     : 向 {} 补发 {} 处方块改动", joined.name, sent);
+                        }
                     }
                     for (const game::net::BlockEditRequest& request : events.edits) {
                         // 只接受离该玩家上报位置 8 格内的改动，挡住越权/手滑。
@@ -2048,30 +2117,59 @@ int App::run() const {
                     net_client.pump(events);
                     for (const game::net::RemotePlayerState& remote : events.states) {
                         remote_players[remote.id] = remote;
+                        record_remote_state(remote);
                     }
                     for (const std::uint16_t left : events.left) {
                         remote_players.erase(left);
+                        remote_views.erase(left);
+                        player_names.erase(left);
                     }
                     for (const game::net::PlayerJoined& joined : events.joined) {
                         remote_players[joined.id] = game::net::RemotePlayerState{};
                         remote_players[joined.id].id = joined.id;
+                        player_names[joined.id] = joined.name;
                     }
                     for (const game::net::BlockEdit& edit : events.edits) {
-                        // 远处还没加载的区块先丢掉：等区块加载后玩家再改会重新同步，
-                        // 这里不缓存是为了不引入一个和区块生命周期纠缠的队列。
-                        if (edit.block == mc::AIR_ID) {
-                            g_log.info("net     : 收到挖掉 ({},{},{})", edit.x, edit.y, edit.z);
-                        } else {
-                            g_log.info("net     : 收到放置 ({},{},{}) 方块 {}", edit.x, edit.y, edit.z, edit.block);
-                        }
+                        // 远处还没加载的区块先记下来，等区块流式加载后再重试；
+                        // 直接丢弃会让晚加入的客户端永久缺少历史改动。
                         if (!terrain_world.setBlock(edit.x, edit.y, edit.z, edit.block)) {
-                            g_log.debug("net     : 忽略远处方块改动 ({},{},{})", edit.x, edit.y, edit.z);
+                            if (pending_edits.size() < 4096U) {
+                                pending_edits.push_back(edit);
+                            }
+                        }
+                    }
+                    for (auto it = pending_edits.begin(); it != pending_edits.end();) {
+                        if (terrain_world.setBlock(it->x, it->y, it->z, it->block)) {
+                            it = pending_edits.erase(it);
+                        } else {
+                            ++it;
                         }
                     }
                     if (events.closed) {
                         g_log.warn("net     : 与服务器断开");
                         net_client.close();
                         remote_players.clear();
+                        remote_views.clear();
+                        player_names.clear();
+                        pending_edits.clear();
+                    }
+                }
+                // 插值推进：0.1 秒内从 from 走到 to。
+                const float interp_step = dt / kRemoteInterpSeconds;
+                for (auto& [id, view] : remote_views) {
+                    if (view.t < 1.0F) {
+                        view.t = std::min(1.0F, view.t + interp_step);
+                    }
+                }
+                // Tab 名单：自己 + 服务器上的其他人。
+                state.show_player_list = show_player_list;
+                if (show_player_list) {
+                    state.online_players.clear();
+                    state.online_players.push_back(m_options.player_name);
+                    for (const auto& [id, name] : player_names) {
+                        if (id != local_player_id) {
+                            state.online_players.push_back(name);
+                        }
                     }
                 }
                 net_state_timer += dt;
@@ -2235,16 +2333,27 @@ int App::run() const {
                 }
             }
 
-            // 远端玩家：盒子皮肤，与猪共用模型管线。自己（本地 id）不画。
-            if (player_renderer.ready() && !remote_players.empty()) {
+            // 远端玩家：盒子皮肤，与猪共用模型管线。自己（本地 id）不画，
+            // 位置/朝向用插值结果，避免 20Hz 网络更新带来的抖动。
+            if (player_renderer.ready() && !remote_views.empty()) {
                 std::vector<game::net::RemotePlayerState> remotes;
-                remotes.reserve(remote_players.size());
-                for (const auto& [id, remote] : remote_players) {
-                    if (id != local_player_id) {
-                        remotes.push_back(remote);
+                remotes.reserve(remote_views.size());
+                for (const auto& [id, view] : remote_views) {
+                    if (id == local_player_id || !view.has_position) {
+                        continue;
                     }
+                    const glm::vec3 position = glm::mix(view.from, view.to, view.t);
+                    game::net::RemotePlayerState remote;
+                    remote.id = id;
+                    remote.x = position.x;
+                    remote.y = position.y;
+                    remote.z = position.z;
+                    remote.yaw_degrees = view.from_yaw + (view.to_yaw - view.from_yaw) * view.t;
+                    remotes.push_back(remote);
                 }
-                player_renderer.addPlayers(world, projection * view, remotes, local_player_id);
+                if (!remotes.empty()) {
+                    player_renderer.addPlayers(world, projection * view, remotes, local_player_id);
+                }
             }
 
             // 第一人称手持方块：不画手臂，直接把选中的方块悬在视角右下前方。

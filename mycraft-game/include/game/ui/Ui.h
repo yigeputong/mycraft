@@ -159,6 +159,10 @@ struct State {
     std::string ip_buffer = "localhost";
     int port_input = 25565;
 
+    // 在线玩家列表（Tab 打开）：online_players 每帧由调用方填，首项是自己。
+    bool show_player_list = false;
+    std::vector<std::string> online_players;
+
     bool show_debug = true;
 
     // 本地玩家快照。UI 只写 player_yaw / player_pitch / player_fly_mode，
