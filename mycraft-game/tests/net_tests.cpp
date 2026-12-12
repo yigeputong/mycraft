@@ -113,3 +113,46 @@ TEST_CASE("block edit request 的非法动作被拒绝") {
     bytes[1] = static_cast<std::byte>(99U);  // 把 action 改坏
     CHECK_FALSE(game::net::decodeBlockEditRequest(payload(bytes)).has_value());
 }
+
+TEST_CASE("掉落物消息往返") {
+    auto spawn = game::net::decodeItemSpawn(
+        payload(game::net::encodeItemSpawn(9U, 1.5F, 70.25F, -3.0F, 42U, 3U)));
+    REQUIRE(spawn.has_value());
+    CHECK(spawn->id == 9U);
+    CHECK(spawn->y == doctest::Approx(70.25F));
+    CHECK(spawn->type == 42U);
+    CHECK(spawn->count == 3U);
+
+    auto despawn = game::net::decodeItemDespawn(payload(game::net::encodeItemDespawn(11U)));
+    REQUIRE(despawn.has_value());
+    CHECK(*despawn == 11U);
+
+    auto pickup = game::net::decodeItemPickupRequest(
+        payload(game::net::encodeItemPickupRequest(12U)));
+    REQUIRE(pickup.has_value());
+    CHECK(pickup->id == 12U);
+
+    auto taken = game::net::decodeItemTaken(payload(game::net::encodeItemTaken(13U, 7U, 2U)));
+    REQUIRE(taken.has_value());
+    CHECK(taken->id == 13U);
+    CHECK(taken->type == 7U);
+    CHECK(taken->count == 2U);
+
+    auto drop = game::net::decodeItemDropRequest(
+        payload(game::net::encodeItemDropRequest(1.0F, 2.0F, 3.0F, 0.0F, 1.5F, 0.0F, 5U, 4U)));
+    REQUIRE(drop.has_value());
+    CHECK(drop->z == doctest::Approx(3.0F));
+    CHECK(drop->count == 4U);
+}
+
+TEST_CASE("掉落物消息截断/非法时安全失败") {
+    const auto spawn = game::net::encodeItemSpawn(1U, 0.0F, 0.0F, 0.0F, 1U, 1U);
+    const std::span<const std::byte> body(spawn);
+    for (std::size_t length = 0; length + 1U < spawn.size(); ++length) {
+        CHECK_FALSE(game::net::decodeItemSpawn(body.subspan(1U, length)).has_value());
+    }
+
+    std::vector<std::byte> drop =
+        game::net::encodeItemDropRequest(0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1U, 0U);
+    CHECK_FALSE(game::net::decodeItemDropRequest(payload(drop)).has_value());  // 数量 0 非法
+}

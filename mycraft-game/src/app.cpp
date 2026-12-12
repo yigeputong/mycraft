@@ -41,6 +41,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "game/entity/EntityWorld.h"
@@ -662,6 +663,8 @@ struct Options {
     bool player_list = false;
     // 调试：headless 下直接对第一只猪连打 N 下，验证受击闪红、击退、掉落与移除。
     int hit_pig = 0;
+    // 调试：开局在玩家侧边 3 格处生成一件物品（联机验证掉落物广播/拾取请求）。
+    std::string spawn_item;
     // 调试：每帧额外转多少度（用来复现"转视角就消失"这类视锥/深度问题）。
     float spin_degrees = 0.0F;
     // 调试：水面动画的起始秒数。同一个值重放得到同一相位，截图对比/复现用。
@@ -743,6 +746,8 @@ struct Options {
             options.player_list = true;
         } else if (arg == "--hit-pig" && (i + 1) < argc) {
             options.hit_pig = std::stoi(argv[++i]);
+        } else if (arg == "--spawn-item" && (i + 1) < argc) {
+            options.spawn_item = argv[++i];
         } else if (arg == "--no-depth") {
             options.no_depth = true;
         } else if (arg == "--verify-light") {
@@ -849,6 +854,7 @@ void printUsage() {
         "  --drop-test            headless 下模拟按 Q，丢出快捷栏整组\n"
         "  --player-list           进世界时打开在线玩家列表（截图用）\n"
         "  --hit-pig N             headless 下对第一只猪连打 N 次（受击/掉落）\n"
+        "  --spawn-item NAME      开局在侧边 3 格生成一件物品（联机掉落物验证）\n"
         "  --shaft / --pool       挖竖井 / 在出生点旁挖水池\n"
         "  --radius N             可见与流式半径都设成 N（旧语义）\n"
         "  --view N               只设可见半径（上限 8，流式上限 10）\n"
@@ -1092,6 +1098,8 @@ int App::run() const {
         std::unordered_map<std::uint16_t, RemoteView> remote_views;
         std::unordered_map<std::uint16_t, std::string> player_names;
         std::vector<game::net::BlockEdit> pending_edits;
+        // 已经向 host 发过拾取请求的掉落物 id：避免每帧重复请求同一件。
+        std::unordered_set<std::uint16_t> pending_pickups;
         bool show_player_list = m_options.player_list;
         constexpr float kRemoteInterpSeconds = 0.1F;
         auto record_remote_state = [&remote_views](const game::net::RemotePlayerState& remote) {
@@ -1209,8 +1217,8 @@ int App::run() const {
         game::entity::PigWorld pig_world;
 
         // 打猪：结算掉血、闪红/击退，死亡时生成猪排掉落并移除。攻击与 --hit-pig 共用。
-        const auto damage_pig = [&data, &pig_world, &entity_world](std::size_t index,
-                                                                  glm::vec3 direction) -> bool {
+        const auto damage_pig = [&data, &pig_world, &entity_world, &net_server](std::size_t index,
+                                                                                glm::vec3 direction) -> bool {
             if (index >= pig_world.pigs().size()) {
                 return false;
             }
@@ -1219,7 +1227,13 @@ int App::run() const {
             if (died) {
                 const mc::ItemDefinition* pork = data.FindItem("mycraft:porkchop");
                 if (pork != nullptr) {
-                    entity_world.spawnItem(center, mc::MakeItemStack(data, pork->id, 1));
+                    const mc::ItemStack stack = mc::MakeItemStack(data, pork->id, 1);
+                    const std::uint16_t id = entity_world.spawnItem(center, stack);
+                    if (net_server && net_server->running() && id != 0U) {
+                        net_server->broadcast(game::net::encodeItemSpawn(
+                            id, center.x, center.y, center.z, stack.type,
+                            static_cast<std::uint16_t>(stack.count)));
+                    }
                     g_log.info("猪被击杀：掉落 {}（场上 {} 件掉落物）", data.DisplayNameForItem(pork->id),
                                entity_world.items().size());
                 } else {
@@ -2176,8 +2190,15 @@ int App::run() const {
                                 // （客户端没有权威状态，生成出来也无法同步）。
                                 const mc::ItemId dropped = data.GetItemForBlock(broken);
                                 if (dropped != mc::NO_ITEM) {
-                                    entity_world.spawnItem(glm::vec3(hit.block) + glm::vec3(0.5F, 0.0F, 0.5F),
-                                                           mc::MakeItemStack(data, dropped, 1));
+                                    const mc::ItemStack stack = mc::MakeItemStack(data, dropped, 1);
+                                    const glm::vec3 at = glm::vec3(hit.block) + glm::vec3(0.5F, 0.0F, 0.5F);
+                                    const std::uint16_t item_id = entity_world.spawnItem(at, stack);
+                                    // host 生成掉落物后广播：客户端只镜像，不自己生成。
+                                    if (net_server && net_server->running() && item_id != 0U) {
+                                        net_server->broadcast(game::net::encodeItemSpawn(
+                                            item_id, at.x, at.y, at.z, stack.type,
+                                            static_cast<std::uint16_t>(stack.count)));
+                                    }
                                     g_log.info("dropped : {}（场上 {} 件掉落物）",
                                                data.DisplayNameForItem(dropped), entity_world.items().size());
                                 }
@@ -2233,12 +2254,26 @@ int App::run() const {
                         }
                         const glm::vec3 spawn =
                             game::player::eye(player) + game::player::forward(player) * 0.4F;
-                        entity_world.spawnItem(
-                            spawn, dropped,
-                            game::player::forward(player) * 4.0F + glm::vec3(0.0F, 1.5F, 0.0F));
-                        g_log.info("丢掉 : {} ×{}（快捷栏 {}，剩 {} 件掉落物）", data.DisplayNameForItem(dropped.type),
-                                   dropped.count, static_cast<int>(state.hotbar_index) + 1,
-                                   entity_world.items().size());
+                        const glm::vec3 forward_speed = game::player::forward(player) * 4.0F;
+                        if (net_client.connected()) {
+                            // 客户端不持权威实体：请求 host 生成，等 ItemSpawn 回来再镜像。
+                            net_client.requestDrop(spawn.x, spawn.y, spawn.z, forward_speed.x,
+                                                   forward_speed.y + 1.5F, forward_speed.z, dropped.type,
+                                                   static_cast<std::uint16_t>(dropped.count));
+                            g_log.info("丢掉请求 : {} ×{}", data.DisplayNameForItem(dropped.type), dropped.count);
+                        } else {
+                            const std::uint16_t item_id = entity_world.spawnItem(
+                                spawn, dropped, forward_speed + glm::vec3(0.0F, 1.5F, 0.0F));
+                            if (net_server && net_server->running() && item_id != 0U) {
+                                net_server->broadcast(game::net::encodeItemSpawn(
+                                    item_id, spawn.x, spawn.y, spawn.z, dropped.type,
+                                    static_cast<std::uint16_t>(dropped.count)));
+                            }
+                            g_log.info("丢掉 : {} ×{}（快捷栏 {}，剩 {} 件掉落物）",
+                                       data.DisplayNameForItem(dropped.type), dropped.count,
+                                       static_cast<int>(state.hotbar_index) + 1,
+                                       entity_world.items().size());
+                        }
                     }
                     request_drop_all = false;
                 }
@@ -2255,6 +2290,24 @@ int App::run() const {
                 if (m_options.hit_pig > 0 && frame_index == 2) {
                     for (int i = 0; i < m_options.hit_pig && !pig_world.pigs().empty(); ++i) {
                         damage_pig(0, glm::vec3(0.0F, 0.0F, 1.0F));
+                    }
+                }
+
+                // --spawn-item：在玩家侧边生成一件物品并广播（仅 host/单机，客户端没有实体权威）。
+                if (!m_options.spawn_item.empty() && !net_client.connected() && frame_index == 2) {
+                    if (const mc::ItemDefinition* def = data.FindItem(m_options.spawn_item)) {
+                        const glm::vec3 at = player.position + glm::vec3(3.0F, 1.0F, 0.0F);
+                        const mc::ItemStack stack = mc::MakeItemStack(data, def->id, 1);
+                        const std::uint16_t id = entity_world.spawnItem(at, stack);
+                        if (net_server && net_server->running() && id != 0U) {
+                            net_server->broadcast(game::net::encodeItemSpawn(
+                                id, at.x, at.y, at.z, stack.type,
+                                static_cast<std::uint16_t>(stack.count)));
+                        }
+                        g_log.info("spawn   : {} ×1（id {}，场上 {} 件）", data.DisplayNameForItem(def->id), id,
+                                   entity_world.items().size());
+                    } else {
+                        g_log.warn("spawn   : 找不到物品 {}", m_options.spawn_item);
                     }
                 }
 
@@ -2289,6 +2342,20 @@ int App::run() const {
                         if (sent > 0U) {
                             g_log.info("net     : 向 {} 补发 {} 处方块改动", joined.name, sent);
                         }
+                        // 掉落物也要补：晚加入的人否则看不到地上已有的东西。
+                        std::size_t items_sent = 0;
+                        for (const game::entity::DroppedItem& item : entity_world.items()) {
+                            if (net_server->sendTo(joined.id,
+                                                   game::net::encodeItemSpawn(
+                                                       item.id, item.position.x, item.position.y,
+                                                       item.position.z, item.stack.type,
+                                                       static_cast<std::uint16_t>(item.stack.count)))) {
+                                ++items_sent;
+                            }
+                        }
+                        if (items_sent > 0U) {
+                            g_log.info("net     : 向 {} 补发 {} 件掉落物", joined.name, items_sent);
+                        }
                     }
                     for (const game::net::BlockEditRequest& request : events.edits) {
                         // 只接受离该玩家上报位置 8 格内的改动，挡住越权/手滑。
@@ -2309,6 +2376,52 @@ int App::run() const {
                         }
                         // 权威结果广播给所有人（包括请求者：它要等回显才写本地世界）。
                         net_server->broadcast(game::net::encodeBlockEdit(request.x, request.y, request.z, block));
+                    }
+                    // 掉落物拾取请求：host 判定距离后删实体，请求者收 ItemTaken 入包，其余人收 ItemDespawn。
+                    for (const game::net::ItemPickupRequest& request : events.item_requests) {
+                        const game::entity::DroppedItem* item = entity_world.findItem(request.id);
+                        if (item == nullptr) {
+                            continue;
+                        }
+                        const auto peer = remote_players.find(request.player_id);
+                        const glm::vec3 reference = peer != remote_players.end()
+                                                        ? glm::vec3(peer->second.x, peer->second.y + 1.0F,
+                                                                    peer->second.z)
+                                                        : player.position;
+                        if (glm::length(item->position - reference) > game::entity::EntityWorld::kPickupRadius + 2.0F) {
+                            continue;
+                        }
+                        const std::uint16_t type = item->stack.type;
+                        const std::uint16_t count = static_cast<std::uint16_t>(item->stack.count);
+                        if (!entity_world.removeItem(request.id)) {
+                            continue;
+                        }
+                        net_server->sendTo(request.player_id,
+                                           game::net::encodeItemTaken(request.id, type, count));
+                        net_server->broadcastExcept(game::net::encodeItemDespawn(request.id),
+                                                    request.player_id);
+                        g_log.info("net     : 玩家 {} 拾取 id {}（{} ×{}）", request.player_id, request.id,
+                                   data.DisplayNameForItem(type), count);
+                    }
+                    // 客户端丢物品请求：同样按距离校验，由 host 生成实体并广播新 id。
+                    for (const game::net::ItemDropRequest& request : events.item_drops) {
+                        const auto peer = remote_players.find(request.player_id);
+                        const glm::vec3 reference = peer != remote_players.end()
+                                                        ? glm::vec3(peer->second.x, peer->second.y, peer->second.z)
+                                                        : player.position;
+                        const glm::vec3 at(request.x, request.y, request.z);
+                        if (glm::length(at - reference) > 4.0F) {
+                            continue;
+                        }
+                        const mc::ItemStack stack =
+                            mc::MakeItemStack(data, request.type, static_cast<int>(request.count));
+                        const std::uint16_t item_id = entity_world.spawnItem(
+                            at, stack, glm::vec3(request.vx, request.vy, request.vz));
+                        if (item_id != 0U) {
+                            net_server->broadcast(game::net::encodeItemSpawn(
+                                item_id, at.x, at.y, at.z, stack.type,
+                                static_cast<std::uint16_t>(stack.count)));
+                        }
                     }
                 }
                 if (net_client.connected()) {
@@ -2344,6 +2457,45 @@ int App::run() const {
                             ++it;
                         }
                     }
+                    // 掉落物镜像：spawn 用服务端 id，despawn/taken 时删本地镜像。
+                    for (const game::net::ItemSpawn& spawn : events.item_spawns) {
+                        const mc::ItemStack stack =
+                            mc::MakeItemStack(data, spawn.type, static_cast<int>(spawn.count));
+                        if (entity_world.spawnItemWithId(spawn.id, glm::vec3(spawn.x, spawn.y, spawn.z),
+                                                         stack) != 0U) {
+                            g_log.info("掉落物  : 镜像 id {} {} ×{}（场上 {}）", spawn.id,
+                                       data.DisplayNameForItem(spawn.type), spawn.count,
+                                       entity_world.items().size());
+                        }
+                    }
+                    for (const std::uint16_t id : events.item_despawns) {
+                        entity_world.removeItem(id);
+                        pending_pickups.erase(id);
+                    }
+                    for (const game::net::ItemTaken& taken : events.item_taken) {
+                        pending_pickups.erase(taken.id);
+                        if (entity_world.giveItem(taken.id, state.inventory.data(), state.inventory.size(),
+                                                  data)) {
+                            g_log.info("pickup  : 收到 {} ×{} 入包（剩 {} 件掉落物）",
+                                       data.DisplayNameForItem(taken.type), taken.count,
+                                       entity_world.items().size());
+                        } else {
+                            // 本地没有这件镜像（或背包满）：兜底补进背包，避免物品凭空消失。
+                            const mc::ItemStack stack = mc::MakeItemStack(data, taken.type, taken.count);
+                            std::size_t slot = state.inventory.size();
+                            for (std::size_t i = 0; i < state.inventory.size(); ++i) {
+                                if (state.inventory[i].isEmpty()) {
+                                    slot = i;
+                                    break;
+                                }
+                            }
+                            if (slot < state.inventory.size()) {
+                                state.inventory[slot] = stack;
+                                g_log.info("pickup  : 兜底入包 {} ×{}", data.DisplayNameForItem(taken.type),
+                                           taken.count);
+                            }
+                        }
+                    }
                     if (events.closed) {
                         g_log.warn("net     : 与服务器断开");
                         net_client.close();
@@ -2351,6 +2503,7 @@ int App::run() const {
                         remote_views.clear();
                         player_names.clear();
                         pending_edits.clear();
+                        pending_pickups.clear();
                     }
                 }
                 // 插值推进：0.1 秒内从 from 走到 to。
@@ -2395,11 +2548,44 @@ int App::run() const {
                         }
                     }
                 }
-                const std::size_t picked =
-                    entity_world.pickupInto(game::player::eye(player), state.inventory.data(),
-                                            state.inventory.size(), data);
-                if (picked > 0) {
-                    g_log.info("pickup  : {} 件物品入包（剩 {} 件掉落物）", picked, entity_world.items().size());
+                const glm::vec3 eye = game::player::eye(player);
+                if (net_client.connected()) {
+                    // 客户端不自己拾取：发请求，等 host 判定后回 ItemTaken 再入包。
+                    for (const game::entity::DroppedItem& item : entity_world.items()) {
+                        if (item.age < game::entity::EntityWorld::kPickupDelay) {
+                            continue;
+                        }
+                        if (glm::length(item.position - eye) > game::entity::EntityWorld::kPickupRadius) {
+                            continue;
+                        }
+                        if (!pending_pickups.insert(item.id).second) {
+                            continue;  // 这件已经请求过，别每帧刷屏。
+                        }
+                        net_client.requestPickup(item.id);
+                        g_log.info("掉落物  : 请求拾取 id {}（距离 {:.2f}）", item.id,
+                                   glm::length(item.position - eye));
+                        break;
+                    }
+                } else {
+                    // 单机或 host：本地拾取，host 把被拾走的 id 广播给客户端删镜像。
+                    std::vector<std::uint16_t> before;
+                    before.reserve(entity_world.items().size());
+                    for (const game::entity::DroppedItem& item : entity_world.items()) {
+                        before.push_back(item.id);
+                    }
+                    const std::size_t picked = entity_world.pickupInto(
+                        eye, state.inventory.data(), state.inventory.size(), data);
+                    if (picked > 0) {
+                        if (net_server && net_server->running()) {
+                            for (const std::uint16_t id : before) {
+                                if (entity_world.findItem(id) == nullptr) {
+                                    net_server->broadcast(game::net::encodeItemDespawn(id));
+                                }
+                            }
+                        }
+                        g_log.info("pickup  : {} 件物品入包（剩 {} 件掉落物）", picked,
+                                   entity_world.items().size());
+                    }
                 }
             }
 

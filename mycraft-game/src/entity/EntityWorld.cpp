@@ -78,18 +78,113 @@ void moveAxis(DroppedItem& item, int axis, float delta, const game::world::Terra
     item.velocity[axis] = 0.0F;
 }
 
+/**
+ * 把一堆物品塞进背包：先叠到同类型的未满槽，再找空槽。
+ *
+ * \returns 装不下的剩余数量（0 表示全部装下）。
+ */
+int insertStack(const mc::ItemStack& stack, std::span<mc::ItemStack> bag, const mc::GameData& data) {
+    const mc::ItemId type = stack.type;
+    const int max_stack = std::max(1, data.GetItem(type).maxStackSize);
+    int remaining = stack.count;
+
+    // 两遍扫是为了不浪费空间：背包里先有 63 和 1 两堆时，优先补满 63。
+    for (auto& slot : bag) {
+        if (slot.type != type || slot.count <= 0) {
+            continue;
+        }
+        const int room = max_stack - slot.count;
+        if (room <= 0) {
+            continue;
+        }
+        const int moved = std::min(room, remaining);
+        slot.count += moved;
+        remaining -= moved;
+        if (remaining <= 0) {
+            return 0;
+        }
+    }
+    for (auto& slot : bag) {
+        if (!slot.isEmpty()) {
+            continue;
+        }
+        slot.type = type;
+        slot.count = remaining;
+        return 0;
+    }
+    return remaining;
+}
+
 }  // namespace
 
-void EntityWorld::spawnItem(const glm::vec3& position, const mc::ItemStack& stack, const glm::vec3& velocity) {
+std::uint16_t EntityWorld::spawnItem(const glm::vec3& position, const mc::ItemStack& stack,
+                                     const glm::vec3& velocity) {
     if (stack.isEmpty()) {
-        return;
+        return 0U;
     }
     DroppedItem item;
+    item.id = m_next_id++;
     item.position = position + glm::vec3(0.0F, 0.05F, 0.0F);
     item.velocity = velocity;
     item.stack = stack;
     item.stack.count = std::clamp(item.stack.count, 1, 64);
     m_items.push_back(item);
+    return item.id;
+}
+
+std::uint16_t EntityWorld::spawnItemWithId(std::uint16_t id, const glm::vec3& position,
+                                           const mc::ItemStack& stack) {
+    if (id == 0U || stack.isEmpty() || findItem(id) != nullptr) {
+        return 0U;
+    }
+    DroppedItem item;
+    item.id = id;
+    item.position = position + glm::vec3(0.0F, 0.05F, 0.0F);
+    item.stack = stack;
+    item.stack.count = std::clamp(item.stack.count, 1, 64);
+    m_items.push_back(item);
+    if (static_cast<std::uint32_t>(id) + 1U > m_next_id) {
+        m_next_id = static_cast<std::uint16_t>(id + 1U);
+    }
+    return id;
+}
+
+const DroppedItem* EntityWorld::findItem(std::uint16_t id) const noexcept {
+    for (const auto& item : m_items) {
+        if (item.id == id) {
+            return &item;
+        }
+    }
+    return nullptr;
+}
+
+bool EntityWorld::removeItem(std::uint16_t id) noexcept {
+    for (auto it = m_items.begin(); it != m_items.end(); ++it) {
+        if (it->id == id) {
+            m_items.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool EntityWorld::giveItem(std::uint16_t id, mc::ItemStack* slots, std::size_t slot_count,
+                           const mc::GameData& data) {
+    if (slots == nullptr || slot_count == 0) {
+        return false;
+    }
+    for (auto it = m_items.begin(); it != m_items.end(); ++it) {
+        if (it->id != id || it->stack.isEmpty()) {
+            continue;
+        }
+        const std::span<mc::ItemStack> bag{slots, slot_count};
+        if (insertStack(it->stack, bag, data) > 0) {
+            return false;  // 背包满：留着实体，别吞掉。
+        }
+        m_items.erase(it);
+        return true;
+    }
+    return false;
 }
 
 void EntityWorld::update(float dt, const game::world::TerrainWorld& terrain) {
@@ -136,37 +231,7 @@ std::size_t EntityWorld::pickupInto(const glm::vec3& eye, mc::ItemStack* slots, 
             continue;
         }
 
-        // 先叠到同类型且没满的槽，再找空槽。两遍扫是为了不浪费空间：
-        // 背包里先有 63 和 1 两堆时，优先补满 63 而不是占用新槽。
-        const mc::ItemId type = item.stack.type;
-        const int max_stack = std::max(1, data.GetItem(type).maxStackSize);
-        int remaining = item.stack.count;
-        for (auto& slot : bag) {
-            if (slot.type != type || slot.count <= 0) {
-                continue;
-            }
-            const int room = max_stack - slot.count;
-            if (room <= 0) {
-                continue;
-            }
-            const int moved = std::min(room, remaining);
-            slot.count += moved;
-            remaining -= moved;
-            if (remaining <= 0) {
-                break;
-            }
-        }
-        if (remaining > 0) {
-            for (auto& slot : bag) {
-                if (!slot.isEmpty()) {
-                    continue;
-                }
-                slot.type = type;
-                slot.count = remaining;
-                remaining = 0;
-                break;
-            }
-        }
+        const int remaining = insertStack(item.stack, bag, data);
 
         if (remaining > 0) {
             // 背包满了：把没装下的数量留在地上，不要整件吞掉。

@@ -217,6 +217,22 @@ void NetServer::pump(float dt, ServerEvents& events) {
             }
             break;
         }
+        case MessageType::ItemPickupRequest: {
+            auto request = decodeItemPickupRequest(payload.subspan(1U));
+            if (request) {
+                request->player_id = peer.id;
+                events.item_requests.push_back(*request);
+            }
+            break;
+        }
+        case MessageType::ItemDropRequest: {
+            auto request = decodeItemDropRequest(payload.subspan(1U));
+            if (request) {
+                request->player_id = peer.id;
+                events.item_drops.push_back(*request);
+            }
+            break;
+        }
         default:
             // 未知类型：忽略，便于以后加消息不打断老客户端。
             break;
@@ -315,6 +331,27 @@ void NetClient::requestEdit(EditAction action, std::int32_t x, std::int32_t y, s
     }
 }
 
+void NetClient::requestPickup(std::uint16_t item_id) {
+    if (!m_channel.valid()) {
+        return;
+    }
+    const auto bytes = encodeItemPickupRequest(item_id);
+    if (!m_channel.send(bytes)) {
+        m_channel.close();
+    }
+}
+
+void NetClient::requestDrop(float x, float y, float z, float vx, float vy, float vz,
+                            std::uint16_t type, std::uint16_t count) {
+    if (!m_channel.valid()) {
+        return;
+    }
+    const auto bytes = encodeItemDropRequest(x, y, z, vx, vy, vz, type, count);
+    if (!m_channel.send(bytes)) {
+        m_channel.close();
+    }
+}
+
 void NetClient::pump(ClientEvents& events) {
     if (!m_channel.valid()) {
         return;
@@ -358,6 +395,21 @@ void NetClient::pump(ClientEvents& events) {
         case MessageType::BlockEdit:
             if (auto edit = decodeBlockEdit(payload.subspan(1U))) {
                 events.edits.push_back(*edit);
+            }
+            break;
+        case MessageType::ItemSpawn:
+            if (auto spawn = decodeItemSpawn(payload.subspan(1U))) {
+                events.item_spawns.push_back(*spawn);
+            }
+            break;
+        case MessageType::ItemDespawn:
+            if (auto id = decodeItemDespawn(payload.subspan(1U))) {
+                events.item_despawns.push_back(*id);
+            }
+            break;
+        case MessageType::ItemTaken:
+            if (auto taken = decodeItemTaken(payload.subspan(1U))) {
+                events.item_taken.push_back(*taken);
             }
             break;
         default:

@@ -61,6 +61,8 @@ struct ServerEvents {
     std::vector<std::uint16_t> left;    ///< 断开（主动/超时）。
     std::vector<RemotePlayerState> states; ///< 客户端发来的最新状态（已剔除发送者）。
     std::vector<BlockEditRequest> edits; ///< 客户端请求改方块（host 应用后自行广播）。
+    std::vector<ItemPickupRequest> item_requests; ///< 客户端请求拾取掉落物。
+    std::vector<ItemDropRequest> item_drops;      ///< 客户端请求丢出物品。
 };
 
 /**
@@ -146,6 +148,9 @@ struct ClientEvents {
     std::vector<std::uint16_t> left;
     std::vector<RemotePlayerState> states;
     std::vector<BlockEdit> edits;
+    std::vector<ItemSpawn> item_spawns;       ///< 服务端下发的掉落物（镜像）。
+    std::vector<std::uint16_t> item_despawns; ///< 超时消失。
+    std::vector<ItemTaken> item_taken;        ///< 已被拾取（发起点入包）。
     bool closed = false;
 };
 
@@ -184,6 +189,13 @@ public:
 
     /** 请求改一格方块（等 host 回显后才生效）。 */
     void requestEdit(EditAction action, std::int32_t x, std::int32_t y, std::int32_t z, std::uint16_t block);
+
+    /** 请求拾取某件掉落物（服务端校验后发 ItemTaken）。 */
+    void requestPickup(std::uint16_t item_id);
+
+    /** 请求丢出一件物品（host 生成实体并广播，客户端等回显）。 */
+    void requestDrop(float x, float y, float z, float vx, float vy, float vz, std::uint16_t type,
+                     std::uint16_t count);
 
     /** 非阻塞读消息。 */
     void pump(ClientEvents& events);

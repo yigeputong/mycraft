@@ -61,6 +61,11 @@ enum class MessageType : std::uint8_t {
     PlayerState = 0x06U,      ///< 双向：玩家位置/朝向。
     BlockEdit = 0x07U,        ///< 服务端 → 客户端：某格方块被改（权威结果）。
     BlockEditRequest = 0x08U, ///< 客户端 → 服务端：请求改一格。
+    ItemSpawn = 0x09U,        ///< 服务端 → 客户端：某件掉落物出现（带权威 id）。
+    ItemDespawn = 0x0AU,      ///< 服务端 → 客户端：某件掉落物消失（超时）。
+    ItemPickupRequest = 0x0BU,///< 客户端 → 服务端：请求拾取某件掉落物。
+    ItemTaken = 0x0CU,        ///< 服务端 → 客户端：某件掉落物已被拾取（发起点入包）。
+    ItemDropRequest = 0x0DU,  ///< 客户端 → 服务端：请求丢出一件物品（host 生成并分配 id）。
 };
 
 /** PlayerState 的位标志。 */
@@ -406,6 +411,147 @@ inline Expected<BlockEditRequest> decodeBlockEditRequest(std::span<const std::by
         return failAs<BlockEditRequest>("block edit request 动作非法");
     }
     request.action = static_cast<EditAction>(action);
+    return request;
+}
+
+// ---------------------------------------------------------------------------
+// 掉落物同步：host 是权威，客户端只镜像。id 由 host 的 EntityWorld 分配。
+// ---------------------------------------------------------------------------
+
+inline std::vector<std::byte> encodeItemSpawn(std::uint16_t id, float x, float y, float z,
+                                              std::uint16_t type, std::uint16_t count) {
+    std::vector<std::byte> out;
+    appendHeader(out, MessageType::ItemSpawn);
+    appendU16(out, id);
+    appendF32(out, x);
+    appendF32(out, y);
+    appendF32(out, z);
+    appendU16(out, type);
+    appendU16(out, count);
+    return out;
+}
+
+struct ItemSpawn {
+    std::uint16_t id = 0U;
+    float x = 0.0F;
+    float y = 0.0F;
+    float z = 0.0F;
+    std::uint16_t type = 0U;
+    std::uint16_t count = 0U;
+};
+
+inline Expected<ItemSpawn> decodeItemSpawn(std::span<const std::byte> payload) {
+    Reader reader(payload);
+    ItemSpawn spawn;
+    if (!reader.readU16(spawn.id) || !reader.readF32(spawn.x) || !reader.readF32(spawn.y) ||
+        !reader.readF32(spawn.z) || !reader.readU16(spawn.type) || !reader.readU16(spawn.count)) {
+        return failAs<ItemSpawn>("item spawn 截断");
+    }
+    return spawn;
+}
+
+inline std::vector<std::byte> encodeItemDespawn(std::uint16_t id) {
+    std::vector<std::byte> out;
+    appendHeader(out, MessageType::ItemDespawn);
+    appendU16(out, id);
+    return out;
+}
+
+inline Expected<std::uint16_t> decodeItemDespawn(std::span<const std::byte> payload) {
+    Reader reader(payload);
+    std::uint16_t id = 0U;
+    if (!reader.readU16(id)) {
+        return failAs<std::uint16_t>("item despawn 截断");
+    }
+    return id;
+}
+
+inline std::vector<std::byte> encodeItemPickupRequest(std::uint16_t id) {
+    std::vector<std::byte> out;
+    appendHeader(out, MessageType::ItemPickupRequest);
+    appendU16(out, id);
+    return out;
+}
+
+struct ItemPickupRequest {
+    std::uint16_t id = 0U;
+    /// 发起者 id：不参与序列化，服务端按连接补齐。
+    std::uint16_t player_id = 0U;
+};
+
+inline Expected<ItemPickupRequest> decodeItemPickupRequest(std::span<const std::byte> payload) {
+    Reader reader(payload);
+    ItemPickupRequest request;
+    if (!reader.readU16(request.id)) {
+        return failAs<ItemPickupRequest>("item pickup request 截断");
+    }
+    return request;
+}
+
+inline std::vector<std::byte> encodeItemTaken(std::uint16_t id, std::uint16_t type,
+                                              std::uint16_t count) {
+    std::vector<std::byte> out;
+    appendHeader(out, MessageType::ItemTaken);
+    appendU16(out, id);
+    appendU16(out, type);
+    appendU16(out, count);
+    return out;
+}
+
+struct ItemTaken {
+    std::uint16_t id = 0U;
+    std::uint16_t type = 0U;
+    std::uint16_t count = 0U;
+};
+
+inline Expected<ItemTaken> decodeItemTaken(std::span<const std::byte> payload) {
+    Reader reader(payload);
+    ItemTaken taken;
+    if (!reader.readU16(taken.id) || !reader.readU16(taken.type) || !reader.readU16(taken.count)) {
+        return failAs<ItemTaken>("item taken 截断");
+    }
+    return taken;
+}
+
+inline std::vector<std::byte> encodeItemDropRequest(float x, float y, float z, float vx, float vy,
+                                                    float vz, std::uint16_t type, std::uint16_t count) {
+    std::vector<std::byte> out;
+    appendHeader(out, MessageType::ItemDropRequest);
+    appendF32(out, x);
+    appendF32(out, y);
+    appendF32(out, z);
+    appendF32(out, vx);
+    appendF32(out, vy);
+    appendF32(out, vz);
+    appendU16(out, type);
+    appendU16(out, count);
+    return out;
+}
+
+struct ItemDropRequest {
+    float x = 0.0F;
+    float y = 0.0F;
+    float z = 0.0F;
+    float vx = 0.0F;
+    float vy = 1.2F;
+    float vz = 0.0F;
+    std::uint16_t type = 0U;
+    std::uint16_t count = 1U;
+    /// 发起者 id：不参与序列化，服务端按连接补齐。
+    std::uint16_t player_id = 0U;
+};
+
+inline Expected<ItemDropRequest> decodeItemDropRequest(std::span<const std::byte> payload) {
+    Reader reader(payload);
+    ItemDropRequest request;
+    if (!reader.readF32(request.x) || !reader.readF32(request.y) || !reader.readF32(request.z) ||
+        !reader.readF32(request.vx) || !reader.readF32(request.vy) || !reader.readF32(request.vz) ||
+        !reader.readU16(request.type) || !reader.readU16(request.count)) {
+        return failAs<ItemDropRequest>("item drop request 截断");
+    }
+    if (request.count == 0U) {
+        return failAs<ItemDropRequest>("item drop request 数量为 0");
+    }
     return request;
 }
 

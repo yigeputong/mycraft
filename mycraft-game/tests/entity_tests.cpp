@@ -135,3 +135,48 @@ TEST_CASE("超出存活时间的掉落物会被清除") {
     entities.update(game::entity::EntityWorld::kDespawnAge + 1.0F, world);
     CHECK(entities.items().empty());
 }
+
+TEST_CASE("掉落物 id 单调且镜像 id 不会重复") {
+    mc::GameData data = loadGameData();
+    game::entity::EntityWorld entities;
+
+    const std::uint16_t first = entities.spawnItem(glm::vec3(0.5F, 80.0F, 0.5F), stoneStack(data, 1));
+    const std::uint16_t second = entities.spawnItem(glm::vec3(1.5F, 80.0F, 0.5F), stoneStack(data, 1));
+    CHECK(first != 0U);
+    CHECK(second != 0U);
+    CHECK(first != second);
+
+    // 服务端镜像是同一 id 带着自己分配的新物体。
+    CHECK(entities.spawnItemWithId(100U, glm::vec3(2.5F, 80.0F, 0.5F), stoneStack(data, 2)) == 100U);
+    CHECK(entities.spawnItemWithId(100U, glm::vec3(3.5F, 80.0F, 0.5F), stoneStack(data, 2)) == 0U);
+    CHECK(entities.findItem(100U) != nullptr);
+
+    CHECK(entities.removeItem(100U));
+    CHECK_FALSE(entities.removeItem(100U));
+    CHECK(entities.findItem(100U) == nullptr);
+
+    // 本地下一次分配要越过镜像用过的 id，避免和服务端 id 撞车。
+    const std::uint16_t next = entities.spawnItem(glm::vec3(4.5F, 80.0F, 0.5F), stoneStack(data, 1));
+    CHECK(next > 100U);
+}
+
+TEST_CASE("服务端确认拾取时按堆叠规则入包并删实体") {
+    mc::GameData data = loadGameData();
+    game::entity::EntityWorld entities;
+
+    std::vector<mc::ItemStack> slots(36);
+    slots[0] = stoneStack(data, 60);
+    const std::uint16_t id = entities.spawnItem(glm::vec3(0.5F, 80.0F, 0.5F), stoneStack(data, 10));
+    REQUIRE(id != 0U);
+
+    CHECK(entities.giveItem(id, slots.data(), slots.size(), data));
+    CHECK(slots[0].count == 64);
+    CHECK(slots[1].count == 6);
+    CHECK(entities.items().empty());
+
+    // 背包满时保留实体、返回 false，不能吞掉物品。
+    std::vector<mc::ItemStack> full(36, stoneStack(data, 64));
+    const std::uint16_t second = entities.spawnItem(glm::vec3(0.5F, 80.0F, 0.5F), stoneStack(data, 1));
+    CHECK_FALSE(entities.giveItem(second, full.data(), full.size(), data));
+    CHECK(entities.findItem(second) != nullptr);
+}
