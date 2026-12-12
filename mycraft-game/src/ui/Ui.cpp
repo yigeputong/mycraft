@@ -1091,6 +1091,24 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
             } else {
                 ImGui::TextDisabled("%s", tr(data, "options.controls.touch_hidden"));
             }
+
+            // 键位绑定：点一下动作右侧的按钮，再按新键（由调用方在事件里接住）。
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Keyboard");
+            ImGui::Spacing();
+            for (auto& [action, key] : state.key_bindings) {
+                ImGui::PushID(action.c_str());
+                ImGui::TextUnformatted(action.c_str());
+                ImGui::SameLine(textOffset);
+                const bool rebinding = state.rebinding_action == action;
+                const std::string label = rebinding ? "Press a key..." : key;
+                if (ImGui::Button(label.c_str(), ImVec2(controlWidth * 0.5f, buttonHeight))) {
+                    state.rebinding_action = rebinding ? std::string{} : action;
+                }
+                ImGui::PopID();
+            }
             ImGui::Dummy(ImVec2(0, fontSize * 2.0f));
         } else if (state.settings_tab == 3) {
             ImGui::Spacing();

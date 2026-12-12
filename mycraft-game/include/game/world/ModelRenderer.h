@@ -45,10 +45,13 @@ public:
 
     /**
      * 按实例摆放，把绘制包追加到 pass。同一个模型的多个实例共用缓冲。
+     *
+     * \param tint 整体着色乘数；受击闪红时传 (1.8,0.5,0.5)，正常为白色。
      */
     void addInstances(mc::RenderPass& pass,
                       const glm::mat4& view_projection,
-                      std::span<const glm::mat4> transforms) const;
+                      std::span<const glm::mat4> transforms,
+                      glm::vec4 tint = glm::vec4(1.0F)) const;
 
     /**
      * 动画版本：node_locals 是 sampleAnimation() 算出的每个节点局部矩阵，
@@ -57,7 +60,8 @@ public:
     void addAnimatedInstances(mc::RenderPass& pass,
                               const glm::mat4& view_projection,
                               std::span<const glm::mat4> transforms,
-                              std::span<const glm::mat4> node_locals) const;
+                              std::span<const glm::mat4> node_locals,
+                              glm::vec4 tint = glm::vec4(1.0F)) const;
 
     /** \returns 管线与缓冲是否已就绪。 */
     [[nodiscard]] bool ready() const noexcept { return m_ready; }

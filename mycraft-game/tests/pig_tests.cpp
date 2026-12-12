@@ -180,3 +180,38 @@ TEST_CASE("dt 过大时被截断，不会一步穿过地面") {
 
 
 
+
+TEST_CASE("受击：掉血、闪红、击退，三下打死") {
+    mc::GameData data = loadGameData();
+    game::world::TerrainWorld world;
+    REQUIRE(world.initialize(data, 114514U));
+    world.ensureAround(0, 0, 1);
+
+    const int surface = world.surfaceY(0, 0);
+    game::entity::PigWorld pigs;
+    pigs.spawn(glm::vec3(0.5F, static_cast<float>(surface + 1), 0.5F), 100.0F, 42U);
+
+    // 第一下：从东往西打，猪应该被推向西（x 变小）。
+    CHECK_FALSE(pigs.hit(0, glm::vec3(-1.0F, 0.0F, 0.0F)));
+    CHECK(pigs.pigs()[0].health == 2);
+    CHECK(pigs.pigs()[0].flash_seconds > 0.0F);
+    const float before_x = pigs.pigs()[0].position.x;
+    pigs.update(0.05F, world);
+    CHECK(pigs.pigs()[0].position.x < before_x);
+
+    // 闪红计时会衰减。
+    const float flash_before = pigs.pigs()[0].flash_seconds;
+    pigs.update(0.1F, world);
+    CHECK(pigs.pigs()[0].flash_seconds < flash_before);
+
+    // 再两下打死。
+    CHECK_FALSE(pigs.hit(0, glm::vec3(1.0F, 0.0F, 0.0F)));
+    CHECK(pigs.hit(0, glm::vec3(1.0F, 0.0F, 0.0F)));
+    CHECK(pigs.pigs()[0].health == 0);
+
+    // erase 之后场上只剩 0 只；越界下标被静默忽略。
+    pigs.erase(0);
+    CHECK(pigs.pigs().empty());
+    CHECK_FALSE(pigs.hit(5, glm::vec3(1.0F, 0.0F, 0.0F)));
+    pigs.erase(5);
+}

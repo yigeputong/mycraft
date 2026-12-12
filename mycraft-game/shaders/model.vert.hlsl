@@ -1,9 +1,10 @@
 // 模型顶点着色器：复用 TerrainVertex 的 56 字节布局（只用到位置/法线/uv），
-// 按节点世界矩阵摆放。push constant 128 字节 = view_projection + model，
-// 正好是 RenderPacket::push_constants 的上限。
+// 按节点世界矩阵摆放。push constant 144 字节 = view_projection + model + tint，
+// tint 用来做受击闪红等整体着色（上限见 scene.hpp 的 kMaxPushConstantBytes）。
 struct PushConstantsData {
     float4x4 view_projection;
     float4x4 model;
+    float4 tint;
 };
 
 #if defined(USE_OPENGL)

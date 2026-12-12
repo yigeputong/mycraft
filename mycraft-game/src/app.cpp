@@ -33,6 +33,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
+#include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -56,6 +57,7 @@
 #include "game/world/Sky.h"
 #include "game/world/SkyRenderer.h"
 #include "game/world/LodRenderer.h"
+#include "game/world/ItemDropRenderer.h"
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
 
@@ -86,6 +88,8 @@ struct Settings {
     bool fullscreen = false;
     int api = 0;           // 0 = default, 1 = OpenGL, 2 = Vulkan
     std::string language;  // 空表示用数据层挑的默认语言
+    // 键位绑定：动作名 → 键名（与旧 settings.json 的 input.bindings 同风格）。
+    std::map<std::string, std::string> bindings;
 };
 
 // 流式半径比可见半径多留两圈：跨区块网格化要看邻居的方块，玩家走到可视
@@ -95,6 +99,77 @@ constexpr int kStreamMargin = 2;
 // 没有 LOD 时每个区块都是全精度数据（`game::Chunk` 约 384 KiB）和全精度网格，
 // 半径不能无限开：流式 10 圈算上 trim 多留的一圈是 23x23 块，约 200 MiB 数据。
 constexpr int kMaxStreamRadius = 10;
+
+// 默认键位：动作名与旧客户端 kGameActions 对齐，方便读旧 settings.json。
+// Drop 是新客户端才有的动作（旧客户端没有丢物品）。
+[[nodiscard]] const std::vector<std::pair<std::string, std::string>>& defaultBindingList() {
+    static const std::vector<std::pair<std::string, std::string>> kDefaults = {
+        {"MoveForward", "W"},    {"MoveBack", "S"},      {"MoveLeft", "A"},     {"MoveRight", "D"},
+        {"Jump", "Space"},       {"Sneak", "LeftShift"}, {"Sprint", "LeftCtrl"}, {"ToggleFly", "F"},
+        {"OpenBackpack", "E"},   {"Drop", "Q"},
+    };
+    return kDefaults;
+}
+
+// 引擎的 Key 枚举 → settings.json 里的字符串。字母/数字/F 键按连续性批量处理。
+[[nodiscard]] std::string keyName(mc::Key key) {
+    if (key >= mc::Key::A && key <= mc::Key::Z) {
+        return std::string(1, static_cast<char>('A' + static_cast<int>(key) - static_cast<int>(mc::Key::A)));
+    }
+    if (key >= mc::Key::Num0 && key <= mc::Key::Num9) {
+        return std::string(1, static_cast<char>('0' + static_cast<int>(key) - static_cast<int>(mc::Key::Num0)));
+    }
+    if (key >= mc::Key::F1 && key <= mc::Key::F12) {
+        return "F" + std::to_string(static_cast<int>(key) - static_cast<int>(mc::Key::F1) + 1);
+    }
+    switch (key) {
+        case mc::Key::Space: return "Space";
+        case mc::Key::LeftShift: return "LeftShift";
+        case mc::Key::RightShift: return "RightShift";
+        case mc::Key::LeftCtrl: return "LeftCtrl";
+        case mc::Key::RightCtrl: return "RightCtrl";
+        case mc::Key::LeftAlt: return "LeftAlt";
+        case mc::Key::RightAlt: return "RightAlt";
+        case mc::Key::Escape: return "Escape";
+        case mc::Key::Enter: return "Enter";
+        case mc::Key::Tab: return "Tab";
+        case mc::Key::Backspace: return "Backspace";
+        case mc::Key::Up: return "Up";
+        case mc::Key::Down: return "Down";
+        case mc::Key::Left: return "Left";
+        case mc::Key::Right: return "Right";
+        default: return {};
+    }
+}
+
+[[nodiscard]] mc::Key keyFromName(std::string_view name) {
+    for (int k = static_cast<int>(mc::Key::A); k <= static_cast<int>(mc::Key::Z); ++k) {
+        if (keyName(static_cast<mc::Key>(k)) == name) {
+            return static_cast<mc::Key>(k);
+        }
+    }
+    for (int k = static_cast<int>(mc::Key::Num0); k <= static_cast<int>(mc::Key::Num9); ++k) {
+        if (keyName(static_cast<mc::Key>(k)) == name) {
+            return static_cast<mc::Key>(k);
+        }
+    }
+    for (int k = static_cast<int>(mc::Key::F1); k <= static_cast<int>(mc::Key::F12); ++k) {
+        if (keyName(static_cast<mc::Key>(k)) == name) {
+            return static_cast<mc::Key>(k);
+        }
+    }
+    static constexpr mc::Key kSpecials[] = {mc::Key::Space,   mc::Key::LeftShift, mc::Key::RightShift,
+                                            mc::Key::LeftCtrl, mc::Key::RightCtrl, mc::Key::LeftAlt,
+                                            mc::Key::RightAlt, mc::Key::Escape,    mc::Key::Enter,
+                                            mc::Key::Tab,      mc::Key::Backspace, mc::Key::Up,
+                                            mc::Key::Down,     mc::Key::Left,      mc::Key::Right};
+    for (const mc::Key special : kSpecials) {
+        if (keyName(special) == name) {
+            return special;
+        }
+    }
+    return mc::Key::Unknown;
+}
 
 // 可见半径的上限 = 流式半径上限 - 多留的两圈。
 constexpr int kMaxViewDistance = kMaxStreamRadius - kStreamMargin;
@@ -121,6 +196,10 @@ constexpr int kMaxViewDistance = kMaxStreamRadius - kStreamMargin;
 
 [[nodiscard]] Settings loadSettings() {
     Settings settings;
+    // 先铺默认键位，json 里缺的项就保持默认。
+    for (const auto& [action, key] : defaultBindingList()) {
+        settings.bindings[action] = key;
+    }
     const std::string path = resolveWritable(kSettingsFile);
     auto text = mc::readFileText(path);
     if (!text) {
@@ -128,6 +207,13 @@ constexpr int kMaxViewDistance = kMaxStreamRadius - kStreamMargin;
     }
     try {
         const auto json = nlohmann::json::parse(*text);
+        if (json.contains("bindings") && json["bindings"].is_object()) {
+            for (auto it = json["bindings"].begin(); it != json["bindings"].end(); ++it) {
+                if (it.value().is_string()) {
+                    settings.bindings[it.key()] = it.value().get<std::string>();
+                }
+            }
+        }
         settings.render_distance = json.value("render_distance", settings.render_distance);
         settings.lod_render_distance = json.value("lod_render_distance", settings.lod_render_distance);
         settings.enable_lod = json.value("enable_lod", settings.enable_lod);
@@ -161,6 +247,7 @@ void saveSettings(const Settings& settings) {
     json["fullscreen"] = settings.fullscreen;
     json["api"] = settings.api;
     json["language"] = settings.language;
+    json["bindings"] = settings.bindings;
 
     const std::string path = resolveWritable(kSettingsFile);
     if (mc::Status status = mc::writeFileAtomic(path, json.dump(2)); !status) {
@@ -573,6 +660,8 @@ struct Options {
     bool drop_test = false;
     // 调试：进世界时直接打开在线玩家列表（等同按 Tab），供截图核对。
     bool player_list = false;
+    // 调试：headless 下直接对第一只猪连打 N 下，验证受击闪红、击退、掉落与移除。
+    int hit_pig = 0;
     // 调试：每帧额外转多少度（用来复现"转视角就消失"这类视锥/深度问题）。
     float spin_degrees = 0.0F;
     // 调试：水面动画的起始秒数。同一个值重放得到同一相位，截图对比/复现用。
@@ -652,6 +741,8 @@ struct Options {
             options.drop_test = true;
         } else if (arg == "--player-list") {
             options.player_list = true;
+        } else if (arg == "--hit-pig" && (i + 1) < argc) {
+            options.hit_pig = std::stoi(argv[++i]);
         } else if (arg == "--no-depth") {
             options.no_depth = true;
         } else if (arg == "--verify-light") {
@@ -757,6 +848,7 @@ void printUsage() {
         "  --dig / --place        headless 下挖/放一格\n"
         "  --drop-test            headless 下模拟按 Q，丢出快捷栏整组\n"
         "  --player-list           进世界时打开在线玩家列表（截图用）\n"
+        "  --hit-pig N             headless 下对第一只猪连打 N 次（受击/掉落）\n"
         "  --shaft / --pool       挖竖井 / 在出生点旁挖水池\n"
         "  --radius N             可见与流式半径都设成 N（旧语义）\n"
         "  --view N               只设可见半径（上限 8，流式上限 10）\n"
@@ -1055,6 +1147,26 @@ int App::run() const {
         state.saved_worlds = scanWorlds();
         state.languages = data.AvailableLanguages();
         state.language = data.Language();
+
+        // 键位：默认表被 settings.json 的 bindings 覆盖，UI 列表按同一顺序展开。
+        std::unordered_map<std::string, mc::Key> keys;
+        for (const auto& [action, default_key] : defaultBindingList()) {
+            keys[action] = keyFromName(default_key);
+        }
+        for (const auto& [action, default_key] : defaultBindingList()) {
+            const auto it = settings.bindings.find(action);
+            const std::string name = it != settings.bindings.end() ? it->second : default_key;
+            state.key_bindings.emplace_back(action, name);
+            const mc::Key key = keyFromName(name);
+            if (key != mc::Key::Unknown) {
+                keys[action] = key;
+            }
+        }
+        if (m_options.log_frames) {
+            g_log.info("keys    : MoveForward={} Jump={} Sprint={} OpenBackpack={} Drop={}",
+                       keyName(keys["MoveForward"]), keyName(keys["Jump"]), keyName(keys["Sprint"]),
+                       keyName(keys["OpenBackpack"]), keyName(keys["Drop"]));
+        }
         if (!state.saved_worlds.empty()) {
             state.selected_world_id = state.saved_worlds.front().id;
         }
@@ -1095,6 +1207,31 @@ int App::run() const {
         game::entity::EntityWorld entity_world;
         // 猪：AI 与物理都在这里，渲染时翻译成实例矩阵 + 走路动画相位。
         game::entity::PigWorld pig_world;
+
+        // 打猪：结算掉血、闪红/击退，死亡时生成猪排掉落并移除。攻击与 --hit-pig 共用。
+        const auto damage_pig = [&data, &pig_world, &entity_world](std::size_t index,
+                                                                  glm::vec3 direction) -> bool {
+            if (index >= pig_world.pigs().size()) {
+                return false;
+            }
+            const glm::vec3 center = pig_world.pigs()[index].position + glm::vec3(0.0F, 0.45F, 0.0F);
+            const bool died = pig_world.hit(index, direction);
+            if (died) {
+                const mc::ItemDefinition* pork = data.FindItem("mycraft:porkchop");
+                if (pork != nullptr) {
+                    entity_world.spawnItem(center, mc::MakeItemStack(data, pork->id, 1));
+                    g_log.info("猪被击杀：掉落 {}（场上 {} 件掉落物）", data.DisplayNameForItem(pork->id),
+                               entity_world.items().size());
+                } else {
+                    g_log.info("猪被击杀（物品表里没有 mycraft:porkchop）");
+                }
+                pig_world.erase(index);
+            } else {
+                g_log.info("猪受击：剩 {} 血，闪红 {:.2f}s", pig_world.pigs()[index].health,
+                           pig_world.pigs()[index].flash_seconds);
+            }
+            return died;
+        };
         // 挖/放用的方块调色板与能及距离。数字键 1..9 选择要放的方块。
         const std::array<const char*, 9> kPaletteNames{"mycraft:stone",      "mycraft:dirt",    "mycraft:grass_block",
                                                        "mycraft:sand",       "mycraft:oak_log", "mycraft:oak_planks",
@@ -1435,6 +1572,12 @@ int App::run() const {
             g_log.warn("sky     : 天空初始化失败，退回纯色背景");
         }
 
+        // 纯物品掉落物（猪排/木棍）用白贴图小立方体画，初始化失败只是看不见掉落物。
+        game::world::ItemDropRenderer item_drop_renderer;
+        if (!item_drop_renderer.initialize(*device)) {
+            g_log.warn("items   : 掉落物渲染初始化失败，纯物品不显示");
+        }
+
         // 猪模型：旧客户端用 glTF 加载，这里复用新的 glTF 解析器；模型留着
         // 给动画采样用，所以用 shared_ptr 放在块外。
         game::world::ModelRenderer pig_renderer;
@@ -1603,6 +1746,10 @@ int App::run() const {
             next.fullscreen = frame.window.fullscreen;
             next.api = static_cast<int>(frame.window.apitype);
             next.language = state.language;
+            // 键位以 UI 列表为准（它已经包含默认值与用户改动）。
+            for (const auto& [action, name] : state.key_bindings) {
+                next.bindings[action] = name;
+            }
             saveSettings(next);
         };
         // 画质/窗口状态是"设备侧已生效"的副本：UI 改的是 frame 里的目标值，
@@ -1645,7 +1792,7 @@ int App::run() const {
 
         window.setEventHandler([&running, &player, &player_input, &key_forward, &key_back, &key_left, &key_right,
                                 &key_jump, &key_crouch, &key_sprint, &request_break, &request_place, &request_drop,
-                                &request_drop_all, &state, &data, &window, &frame, &show_player_list,
+                                &request_drop_all, &state, &data, &window, &frame, &show_player_list, &keys,
                                 &applied_fullscreen](const mc::Event& event) {
             if (event.type == mc::Event::Type::Quit || event.type == mc::Event::Type::WindowClosed) {
                 running = false;
@@ -1653,34 +1800,51 @@ int App::run() const {
             }
             if (event.type == mc::Event::Type::KeyPressed || event.type == mc::Event::Type::KeyReleased) {
                 const bool down = event.type == mc::Event::Type::KeyPressed;
-                switch (event.key) {
-                    case mc::Key::W:
-                        key_forward = down;
-                        return true;
-                    case mc::Key::S:
-                        key_back = down;
-                        return true;
-                    case mc::Key::A:
-                        key_left = down;
-                        return true;
-                    case mc::Key::D:
-                        key_right = down;
-                        return true;
-                    case mc::Key::Space:
-                        key_jump = down;
-                        return true;
-                    case mc::Key::LeftShift:
-                        key_sprint = down;
-                        return true;
-                    case mc::Key::LeftCtrl:
-                        key_crouch = down;
-                        return true;
-                    case mc::Key::F:
-                        if (down) {
-                            player.flying = !player.flying;
-                            player.velocity = glm::vec3(0.0F);
+                // 设置页正在等新键：吞掉这次按键，写进绑定列表并标记待保存。
+                if (down && !state.rebinding_action.empty()) {
+                    if (event.key != mc::Key::Escape) {
+                        for (auto& [action, name] : state.key_bindings) {
+                            if (action == state.rebinding_action) {
+                                name = keyName(event.key);
+                                state.bindings_dirty = true;
+                                state.apply_pending = true;
+                                break;
+                            }
                         }
-                        return true;
+                    }
+                    state.rebinding_action.clear();
+                    return true;
+                }
+                // 移动/跳跃等动作查设置里的键位表；数字键、Esc、Tab、F3、F11 仍是固定键。
+                if (event.key == keys["MoveForward"]) { key_forward = down; return true; }
+                if (event.key == keys["MoveBack"]) { key_back = down; return true; }
+                if (event.key == keys["MoveLeft"]) { key_left = down; return true; }
+                if (event.key == keys["MoveRight"]) { key_right = down; return true; }
+                if (event.key == keys["Jump"]) { key_jump = down; return true; }
+                if (event.key == keys["Sneak"]) { key_crouch = down; return true; }
+                if (event.key == keys["Sprint"]) { key_sprint = down; return true; }
+                if (event.key == keys["ToggleFly"]) {
+                    if (down) {
+                        player.flying = !player.flying;
+                        player.velocity = glm::vec3(0.0F);
+                    }
+                    return true;
+                }
+                if (event.key == keys["OpenBackpack"]) {
+                    if (down) {
+                        state.inventory_open = !state.inventory_open;
+                        state.paused = false;
+                    }
+                    return true;
+                }
+                if (event.key == keys["Drop"]) {
+                    if (down) {
+                        request_drop = true;
+                        request_drop_all = event.shift || event.ctrl;
+                    }
+                    return true;
+                }
+                switch (event.key) {
                     case mc::Key::Num1:
                     case mc::Key::Num2:
                     case mc::Key::Num3:
@@ -1698,21 +1862,6 @@ int App::run() const {
                                 state.inventory[static_cast<std::size_t>(state.hotbar_index)];
                             g_log.info("选中快捷栏 {}：{}", static_cast<int>(state.hotbar_index) + 1,
                                        stack.isEmpty() ? "（空）" : data.DisplayNameForItem(stack.type));
-                        }
-                        return true;
-                    case mc::Key::E:
-                        // E 开/关背包；打开背包时自动离开暂停，两个全屏面板不该叠着。
-                        if (down) {
-                            state.inventory_open = !state.inventory_open;
-                            state.paused = false;
-                        }
-                        return true;
-                    case mc::Key::Q:
-                        // 丢物品：不按修饰键丢 1 个，Shift/Ctrl 丢整组。真正生成实体
-                        // 放到帧里做，因为要用到这一帧的眼睛位置与朝向。
-                        if (down) {
-                            request_drop = true;
-                            request_drop_all = event.shift || event.ctrl;
                         }
                         return true;
                     case mc::Key::Escape:
@@ -1953,6 +2102,49 @@ int App::run() const {
                 if (request_break || request_place) {
                     const glm::vec3 origin = game::player::eye(player);
                     const glm::vec3 direction = game::player::forward(player);
+
+                    // 左键优先打猪：沿视线对每只猪做 AABB（0.9 高、0.45 半宽）slab 测试。
+                    // 命中就消耗这次左键，不再往下走挖方块。
+                    if (request_break) {
+                        std::optional<std::size_t> pig_target;
+                        float best_t = kReachDistance;
+                        const auto& pigs = pig_world.pigs();
+                        for (std::size_t i = 0; i < pigs.size(); ++i) {
+                            const glm::vec3 box_min = pigs[i].position + glm::vec3(-0.45F, 0.0F, -0.45F);
+                            const glm::vec3 box_max = pigs[i].position + glm::vec3(0.45F, 0.9F, 0.45F);
+                            float t_near = 0.0F;
+                            float t_far = kReachDistance;
+                            bool ok = true;
+                            for (int axis = 0; axis < 3 && ok; ++axis) {
+                                if (std::abs(direction[axis]) < 1.0e-6F) {
+                                    ok = origin[axis] >= box_min[axis] && origin[axis] <= box_max[axis];
+                                    continue;
+                                }
+                                const float inv = 1.0F / direction[axis];
+                                float t1 = (box_min[axis] - origin[axis]) * inv;
+                                float t2 = (box_max[axis] - origin[axis]) * inv;
+                                if (t1 > t2) {
+                                    const float tmp = t1;
+                                    t1 = t2;
+                                    t2 = tmp;
+                                }
+                                t_near = std::max(t_near, t1);
+                                t_far = std::min(t_far, t2);
+                                ok = t_near <= t_far;
+                            }
+                            if (ok && t_near < best_t) {
+                                best_t = t_near;
+                                pig_target = i;
+                            }
+                        }
+                        if (pig_target.has_value()) {
+                            hand_swing = 1.0F;
+                            const glm::vec3 pig_center =
+                                pig_world.pigs()[*pig_target].position + glm::vec3(0.0F, 0.45F, 0.0F);
+                            damage_pig(*pig_target, pig_center - origin);
+                            request_break = false;
+                        }
+                    }
                     const game::world::RayHit hit =
                         game::world::raycastBlocks(terrain_world, origin, direction, kReachDistance);
                     if (!hit.hit) {
@@ -2058,6 +2250,13 @@ int App::run() const {
                 entity_world.update(dt, terrain_world);
                 // 猪也一样：物理与 AI 都依赖已就绪的区块，放在 clearDirty 之后。
                 pig_world.update(dt, terrain_world);
+
+                // --hit-pig：等 AI 跑两帧（位置稳定）后一次性结算 N 下，方便截图看闪红与掉落。
+                if (m_options.hit_pig > 0 && frame_index == 2) {
+                    for (int i = 0; i < m_options.hit_pig && !pig_world.pigs().empty(); ++i) {
+                        damage_pig(0, glm::vec3(0.0F, 0.0F, 1.0F));
+                    }
+                }
 
                 // ---- 联机 ----
                 // 主线程 0ms 轮询：每帧处理一批消息，网络不会拖慢渲染。
@@ -2289,9 +2488,22 @@ int App::run() const {
             {
                 std::vector<game::world::TerrainView::ItemBox> item_boxes;
                 item_boxes.reserve(entity_world.items().size());
+                std::vector<glm::vec3> pure_drop_positions;
+                std::vector<glm::vec4> pure_drop_tints;
                 for (const game::entity::DroppedItem& item : entity_world.items()) {
-                    const mc::BlockId block = data.GetItem(item.stack.type).placeBlock;
+                    const mc::ItemDefinition& def = data.GetItem(item.stack.type);
+                    const mc::BlockId block = def.placeBlock;
                     if (block == mc::AIR_ID || block == mc::UNKNOWN_ID) {
+                        // 纯物品（猪排/木棍）在图集里没有 tile，走白贴图小立方体，
+                        // 颜色按物品给一个近似色，保证掉落物一定看得见。
+                        pure_drop_positions.push_back(item.position + glm::vec3(0.0F, 0.08F, 0.0F));
+                        if (def.location.path == "porkchop") {
+                            pure_drop_tints.emplace_back(0.88F, 0.42F, 0.38F, 1.0F);
+                        } else if (def.location.path == "stick") {
+                            pure_drop_tints.emplace_back(0.55F, 0.40F, 0.20F, 1.0F);
+                        } else {
+                            pure_drop_tints.emplace_back(0.80F, 0.80F, 0.85F, 1.0F);
+                        }
                         continue;
                     }
                     const int layer = terrain.tileLayer(data.Get(block).render.ForTop().tile);
@@ -2312,6 +2524,10 @@ int App::run() const {
                 if (!item_boxes.empty()) {
                     terrain.addItemBoxes(world, projection * view, animation_time_seconds, item_boxes);
                 }
+                if (!pure_drop_positions.empty() && item_drop_renderer.ready()) {
+                    item_drop_renderer.addDrops(world, projection * view, pure_drop_positions,
+                                                pure_drop_tints, 0.16F);
+                }
             }
 
             // 模型实例在物品之后画：都写深度，谁挡谁由深度测试决定。
@@ -2321,14 +2537,18 @@ int App::run() const {
                     glm::mat4 model(1.0F);
                     model = glm::translate(model, pig.position);
                     model = glm::rotate(model, glm::radians(pig.yaw_degrees), glm::vec3(0.0F, 1.0F, 0.0F));
+                    // 受击闪红：乘一个偏红的 tint，0.35 秒内衰减由 PigWorld 管。
+                    const glm::vec4 tint = pig.flash_seconds > 0.0F ? glm::vec4(1.9F, 0.45F, 0.45F, 1.0F)
+                                                                    : glm::vec4(1.0F);
                     const std::span<const glm::mat4> transform(&model, 1);
                     if (pig_animation.channels.empty() || pig_animation.duration <= 0.0F) {
-                        pig_renderer.addInstances(world, projection * view, transform);
+                        pig_renderer.addInstances(world, projection * view, transform, tint);
                     } else {
                         const float loop_time = std::fmod(pig.animation_seconds, pig_animation.duration);
                         const std::vector<glm::mat4> node_locals =
                             mc::sampleAnimation(*pig_model, pig_animation, loop_time);
-                        pig_renderer.addAnimatedInstances(world, projection * view, transform, node_locals);
+                        pig_renderer.addAnimatedInstances(world, projection * view, transform, node_locals,
+                                                          tint);
                     }
                 }
             }
@@ -2402,6 +2622,17 @@ int App::run() const {
             }
             if (state.apply_pending) {
                 state.apply_pending = false;
+                // 键位改动：UI 已经写完 state.key_bindings，这里刷新运行时映射，
+                // 落盘交给下面的 save_settings。
+                if (state.bindings_dirty) {
+                    state.bindings_dirty = false;
+                    for (const auto& [action, name] : state.key_bindings) {
+                        const mc::Key key = keyFromName(name);
+                        if (key != mc::Key::Unknown) {
+                            keys[action] = key;
+                        }
+                    }
+                }
                 // 画质/交换链都得等本帧命令流之外再改：AO 是 push 常数可以先记，
                 // 但图集重建会替换纹理句柄，而本帧的 packet 已经引用旧句柄。
                 pending_quality = true;
@@ -2502,6 +2733,7 @@ int App::run() const {
         player_renderer.shutdown();
         pig_renderer.shutdown();
         terrain.shutdown();
+        item_drop_renderer.shutdown();
         ui.shutdown();
         if (frame.icon_sheet != nullptr) {
             // 先注销再从 ImGui 的纹理表里摘掉，否则 imgui::shutdown 会访问已释放的表项。

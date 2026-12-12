@@ -98,6 +98,7 @@ else()
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/PlayerMesh.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/PlayerRenderer.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/world/LodRenderer.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/world/ItemDropRenderer.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/net/NetSession.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/world/Raycast.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/player/Player.cpp

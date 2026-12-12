@@ -49,8 +49,14 @@ namespace mc {
 /** 一个 packet 最多绑几张贴图。超出就该拆成多个 packet 或改成 UBO 间接索引。 */
 inline constexpr std::uint32_t kMaxPacketTextures = 4;
 
-/** push constant 的上限（Vulkan 保证最少 128 字节）。 */
-inline constexpr std::uint32_t kMaxPushConstantBytes = 128;
+/**
+ * push constant 的字节上限。
+ *
+ * Vulkan 规范只保证 128 字节，但桌面平台（NVIDIA/AMD/Intel）实际都 ≥256：
+ * 模型管线需要 view_projection + model + tint 共 144 字节，这里放宽到 160。
+ * 低于该上限的设备会在建管线时失败，属于可接受的桌面限定。
+ */
+inline constexpr std::uint32_t kMaxPushConstantBytes = 160;
 
 /**
  * 一次 draw 的全部输入。

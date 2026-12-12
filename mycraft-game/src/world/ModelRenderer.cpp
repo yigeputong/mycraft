@@ -22,12 +22,14 @@
 namespace game::world {
 namespace {
 
-// push constant 不能超过 RenderPacket 的 128 字节，两个 mat4 正好顶满。
+// push constant 上限见 scene.hpp 的 kMaxPushConstantBytes（已放宽到 160 字节）：
+// view_projection + model + tint 共 144 字节，tint 用来做受击闪红之类的整体着色。
 struct PushConstants {
     glm::mat4 view_projection{1.0F};
     glm::mat4 model{1.0F};
+    glm::vec4 tint{1.0F};
 };
-static_assert(sizeof(PushConstants) == 128, "模型 push constant 必须是 128 字节");
+static_assert(sizeof(PushConstants) == 144, "模型 push constant 必须是 144 字节");
 
 using NodeWorld = std::pair<int, glm::mat4>;
 
@@ -273,7 +275,8 @@ bool ModelRenderer::initialize(mc::IDevice& device, const mc::GltfModel& model, 
 
 void ModelRenderer::addInstances(mc::RenderPass& pass,
                                  const glm::mat4& view_projection,
-                                 std::span<const glm::mat4> transforms) const {
+                                 std::span<const glm::mat4> transforms,
+                                 glm::vec4 tint) const {
     if (!m_ready || transforms.empty()) {
         return;
     }
@@ -296,7 +299,8 @@ void ModelRenderer::addInstances(mc::RenderPass& pass,
             PushConstants constants;
             constants.view_projection = view_projection;
             constants.model = transform * primitive.node_world;
-            static_assert(sizeof(constants) == sizeof(packet.push_constants));
+            constants.tint = tint;
+            static_assert(sizeof(constants) <= sizeof(packet.push_constants));
             std::memcpy(packet.push_constants, &constants, sizeof(constants));
             packet.push_size = static_cast<std::uint32_t>(sizeof(constants));
         }
@@ -306,7 +310,8 @@ void ModelRenderer::addInstances(mc::RenderPass& pass,
 void ModelRenderer::addAnimatedInstances(mc::RenderPass& pass,
                                          const glm::mat4& view_projection,
                                          std::span<const glm::mat4> transforms,
-                                         std::span<const glm::mat4> node_locals) const {
+                                         std::span<const glm::mat4> node_locals,
+                                         glm::vec4 tint) const {
     if (!m_ready || transforms.empty() || node_locals.size() != m_node_worlds.size()) {
         return;
     }
@@ -344,7 +349,8 @@ void ModelRenderer::addAnimatedInstances(mc::RenderPass& pass,
             PushConstants constants;
             constants.view_projection = view_projection;
             constants.model = transform * node_world;
-            static_assert(sizeof(constants) == sizeof(packet.push_constants));
+            constants.tint = tint;
+            static_assert(sizeof(constants) <= sizeof(packet.push_constants));
             std::memcpy(packet.push_constants, &constants, sizeof(constants));
             packet.push_size = static_cast<std::uint32_t>(sizeof(constants));
         }

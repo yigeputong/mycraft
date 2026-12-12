@@ -1,6 +1,18 @@
-// 模型片元着色器：贴图数组采样 + 一个固定的方向光。
+// 模型片元着色器：贴图数组采样 + 一个固定的方向光 + 整体着色（受击闪红）。
 // 与地形一致，纹理与采样器共用同一个 binding（DXC 会合成 combined image sampler）；
 // Vulkan 的纹理描述符集固定是 space1，绑错描述符集是 UB，会直接把 GPU 挂死。
+struct PushConstantsData {
+    float4x4 view_projection;
+    float4x4 model;
+    float4 tint;
+};
+
+#ifdef USE_OPENGL
+ConstantBuffer<PushConstantsData> push_constants : register(b2, space0);
+#else
+[[vk::push_constant]] ConstantBuffer<PushConstantsData> push_constants;
+#endif
+
 struct PSInput {
     [[vk::location(0)]] float2 uv : TEXCOORD0;
     [[vk::location(1)]] float3 normal : NORMAL;
@@ -25,6 +37,6 @@ float4 main(PSInput input) : SV_Target0 {
     // 固定西北上空的太阳方向：模型只在白天出现在地面，不跟昼夜天空走。
     const float3 sun = normalize(float3(0.35F, 0.85F, 0.40F));
     const float lit = saturate(dot(n, sun));
-    const float3 rgb = albedo.rgb * (0.55F + 0.45F * lit);
+    const float3 rgb = albedo.rgb * (0.55F + 0.45F * lit) * saturate(push_constants.tint.rgb);
     return float4(rgb, 1.0F);
 }

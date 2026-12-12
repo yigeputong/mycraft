@@ -19,6 +19,9 @@ namespace {
 
 constexpr float kEpsilon = 0.001F;
 constexpr float kMaxStep = 0.1F;
+constexpr float kHitFlashSeconds = 0.35F;
+constexpr float kHitKnockback = 4.0F;
+constexpr float kKnockbackFriction = 6.0F;
 
 float wrap_degrees(float degrees) {
     while (degrees > 180.0F) {
@@ -148,6 +151,10 @@ void PigWorld::update(float dt, const game::world::TerrainWorld& terrain) {
     }
 
     for (Pig& pig : m_pigs) {
+        if (pig.flash_seconds > 0.0F) {
+            pig.flash_seconds = std::max(0.0F, pig.flash_seconds - dt);
+        }
+
         glm::vec3 move_dir(0.0F);
         float speed = 0.0F;
 
@@ -195,6 +202,14 @@ void PigWorld::update(float dt, const game::world::TerrainWorld& terrain) {
         glm::vec3 displacement(0.0F);
         displacement.x = move_dir.x * speed * dt;
         displacement.z = move_dir.z * speed * dt;
+
+        // 受击击退：叠加一段快速衰减的水平位移，撞墙时碰撞逻辑会把它吃掉。
+        displacement.x += pig.knockback.x * dt;
+        displacement.z += pig.knockback.z * dt;
+        pig.knockback *= std::max(0.0F, 1.0F - kKnockbackFriction * dt);
+        if (glm::length(pig.knockback) < 0.2F) {
+            pig.knockback = glm::vec3(0.0F);
+        }
 
         pig.vertical_velocity += kGravity * dt;
         pig.vertical_velocity = std::max(pig.vertical_velocity, kMaxFallSpeed);
@@ -252,6 +267,32 @@ void PigWorld::update(float dt, const game::world::TerrainWorld& terrain) {
 
         pig.position = next;
         pig.animation_seconds = speed > 0.01F ? pig.animation_seconds + dt : 0.0F;
+    }
+}
+
+bool PigWorld::hit(std::size_t index, glm::vec3 direction) {
+    if (index >= m_pigs.size()) {
+        return false;
+    }
+    Pig& pig = m_pigs[index];
+    pig.health -= 1;
+    pig.flash_seconds = kHitFlashSeconds;
+
+    direction.y = 0.0F;
+    if (glm::length(direction) > 0.0001F) {
+        pig.knockback = glm::normalize(direction) * kHitKnockback;
+    }
+
+    // 被打断：放弃当前目标，短暂站定后再自己决定去哪。
+    pig.walking = false;
+    pig.idle_timer = 0.6F;
+    pig.stuck_timer = 0.0F;
+    return pig.health <= 0;
+}
+
+void PigWorld::erase(std::size_t index) {
+    if (index < m_pigs.size()) {
+        m_pigs.erase(m_pigs.begin() + static_cast<std::ptrdiff_t>(index));
     }
 }
 

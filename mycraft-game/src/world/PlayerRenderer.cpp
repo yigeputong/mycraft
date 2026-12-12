@@ -27,13 +27,14 @@ namespace {
 // 皮肤加载/管线失败只需要警告：远端玩家不画也不该让主循环停摆。
 const mc::Logger log{"player"};
 
-/** 与 `model.vert.hlsl` 一致的 push constant：两个 mat4。 */
+/** 与 `model.vert.hlsl` 一致的 push constant：两个 mat4 + tint。 */
 struct PushConstants {
     glm::mat4 view_projection{1.0F};
     glm::mat4 model{1.0F};
+    glm::vec4 tint{1.0F};
 };
 
-static_assert(sizeof(PushConstants) == 128U);
+static_assert(sizeof(PushConstants) == 144U);
 
 mc::TextureRef createSkinTexture(mc::IDevice& device, std::uint32_t width, std::uint32_t height,
                                  std::span<const std::byte> pixels) {
@@ -151,6 +152,7 @@ void PlayerRenderer::addPlayers(mc::RenderPass& pass, const glm::mat4& view_proj
         }
         PushConstants push;
         push.view_projection = view_projection;
+        push.tint = glm::vec4(1.0F);
         // 皮肤正面是 +Z，玩家 yaw=0 面朝 -Z，所以补 180°。
         push.model = glm::translate(glm::mat4(1.0F), glm::vec3(player.x, player.y, player.z)) *
                      glm::rotate(glm::mat4(1.0F), glm::radians(180.0F + player.yaw_degrees),

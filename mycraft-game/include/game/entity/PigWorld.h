@@ -52,6 +52,11 @@ public:
 
         // 走路动画相位（秒），停下时归零。
         float animation_seconds = 0.0F;
+
+        // 受击：掉血、闪红、被击退。旧客户端是创造模式没有这一层，这是新加的战斗反馈。
+        int health = 3;
+        float flash_seconds = 0.0F;
+        glm::vec3 knockback{0.0F};
     };
 
     /** 在脚底位置生成一只猪；idle_seconds 控制第一次发呆多久。 */
@@ -73,6 +78,21 @@ public:
 
     /** 推进 AI 与物理。dt 会被内部截到 0.1 秒，避免卡帧时穿墙。 */
     void update(float dt, const game::world::TerrainWorld& terrain);
+
+    /**
+     * 打一下这只猪。
+     *
+     * 受伤会闪红、被沿击退方向推开，并打断当前行走目标。血量归零时返回 true，
+     * 调用方负责移除实体并生成掉落（掉落内容属于游戏层，PigWorld 不管物品表）。
+     *
+     * \param index pigs() 里的下标。
+     * \param direction 击退方向（只取水平分量；由攻击者指向猪）。
+     * \returns 是否被打死。
+     */
+    bool hit(std::size_t index, glm::vec3 direction);
+
+    /** 移除一只猪（死亡后用）。 */
+    void erase(std::size_t index);
 
     [[nodiscard]] const std::vector<Pig>& pigs() const noexcept { return m_pigs; }
 

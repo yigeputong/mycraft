@@ -49,7 +49,7 @@ cd build\clang\RelWithDebInfo
 | 启动方式 | `--play`（跳过菜单）、`--headless`（隐藏窗口）、`--vulkan`、`--world <id>`（读 `saves/<id>` 存档与玩家） |
 | 截图/日志 | `--screenshot <path>`、`--screenshot-frame N`、`--log-frames` |
 | 定位 | `--tp x y z`、`--look yaw pitch`、`--find-water`、`--seed N`、`--assets <dir>` |
-| 世界改动 | `--dig`、`--place`、`--shaft`、`--pool`、`--drop-test`（模拟按 Q 丢出快捷栏整组） |
+| 世界改动 | `--dig`、`--place`、`--shaft`、`--pool`、`--drop-test`（模拟按 Q 丢出快捷栏整组）、`--hit-pig N`（对第一只猪连打 N 下，验证受击闪红/击退/掉落） |
 | 半径/光照 | `--radius N`（旧语义：可见=流式）、`--view N`（只覆盖可见）、`--verify-light`、`--light-stress N` |
 | 画面/UI | `--spin DEG`、`--time S`（水面相位）、`--anim S`（模型动画相位）、`--tod H`（天空时刻，0-24，默认 8）、`--fly`（不落重力，俯瞰/看远景 LOD 用）、`--no-depth`、`--paused`、`--inventory` |
 | 联机 | `--host [PORT]`（本机开服并作为房主，默认端口 47811）、`--connect HOST[:PORT]`（连到房主，客户端先握手拿种子再建世界）、`--name NAME`（玩家名）、`--port N`、`--frames N`（headless 跑 N 帧再退出，联调时让进程多活一会儿）、`--player-list`（进世界即打开在线玩家列表，截图核对用） |

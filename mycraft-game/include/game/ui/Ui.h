@@ -163,6 +163,12 @@ struct State {
     bool show_player_list = false;
     std::vector<std::string> online_players;
 
+    // 键位绑定：action -> key 名。UI 只改这份列表并置 bindings_dirty，
+    // 落盘与运行时映射由调用方在 apply_pending 时完成。
+    std::vector<std::pair<std::string, std::string>> key_bindings;
+    std::string rebinding_action;
+    bool bindings_dirty = false;
+
     bool show_debug = true;
 
     // 本地玩家快照。UI 只写 player_yaw / player_pitch / player_fly_mode，
