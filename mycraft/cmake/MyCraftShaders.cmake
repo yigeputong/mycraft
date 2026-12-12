@@ -21,7 +21,7 @@ function(mc_find_spirv_cross out_var)
     endif()
     find_program(MC_SPIRV_CROSS_EXECUTABLE
         NAMES spirv-cross spirv-cross.exe
-        HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin"
+        HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin" "$ENV{DXC_PATH}" /usr/local/bin
     )
     set(${out_var} ${MC_SPIRV_CROSS_EXECUTABLE} PARENT_SCOPE)
 endfunction()
@@ -32,7 +32,7 @@ function(mc_find_dxc out_var)
     endif()
     find_program(MC_DXC_EXECUTABLE
         NAMES dxc dxc.exe
-        HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin"
+        HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin" "$ENV{DXC_PATH}" /usr/local/bin
     )
     set(${out_var} ${MC_DXC_EXECUTABLE} PARENT_SCOPE)
 endfunction()
@@ -74,7 +74,7 @@ function(mc_add_shaders target)
 
     mc_find_dxc(MC_DXC)
     if(NOT MC_DXC)
-        message(FATAL_ERROR "没找到 dxc.exe（设 MC_DXC_EXECUTABLE 或装 Vulkan SDK）")
+        message(FATAL_ERROR "没找到 dxc（Windows 用 dxc.exe；Linux/macOS 在 LunarG Vulkan SDK 的 bin/ 下，设 VULKAN_SDK 或 MC_DXC_EXECUTABLE）")
     endif()
 
     if(NOT ARG_OUTPUT_DIR)
@@ -123,7 +123,7 @@ function(mc_add_shaders target)
                 # GL 的 SPIR-V 路径对独立纹理/采样器支持不好。
                 mc_find_spirv_cross(MC_CROSS)
                 if(NOT MC_CROSS)
-                    message(FATAL_ERROR "没找到 spirv-cross（设 MC_SPIRV_CROSS_EXECUTABLE 或装 Vulkan SDK）")
+                    message(FATAL_ERROR "没找到 spirv-cross（LunarG Vulkan SDK 自带；设 VULKAN_SDK 或 MC_SPIRV_CROSS_EXECUTABLE）")
                 endif()
                 # 中间产物放到单独的目录：OUTPUT_DIR 会被整目录拷到 exe 旁边，
                 # 这些 .gl.spv 只是给 spirv-cross 的临时输入，不该出现在资产里。

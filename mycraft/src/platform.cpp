@@ -13,11 +13,11 @@ namespace mc {
 Platform currentPlatform() noexcept {
 #ifdef SDL_PLATFORM_ANDROID
     return Platform::Android;
-#elifdef SDL_PLATFORM_IOS
+#elif defined(SDL_PLATFORM_IOS)
     return Platform::IOS;
-#elifdef SDL_PLATFORM_WINDOWS
+#elif defined(SDL_PLATFORM_WINDOWS)
     return Platform::Windows;
-#elifdef SDL_PLATFORM_MACOS
+#elif defined(SDL_PLATFORM_MACOS)
     return Platform::MacOS;
 #elif defined(SDL_PLATFORM_LINUX)
     return Platform::Linux;

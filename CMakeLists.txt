@@ -59,6 +59,7 @@ endif()
 find_package(SDL3                 CONFIG REQUIRED)
 find_package(nlohmann_json        CONFIG REQUIRED)
 find_package(glm                 CONFIG REQUIRED)  # 数学是引擎内核依赖，不受开关影响
+find_package(Threads             REQUIRED)         # 区块生成线程/日志线程：Linux 上要显式 -pthread
 # ---- 图形：只有开了 RHI 才找 ------------------------------------------
 if(MYCRAFT_GRAPHICS)
     # 贴图解码（PNG -> 2D 数组）
@@ -92,6 +93,7 @@ endif()
 # =============================================================================
 add_library(project_options INTERFACE)
 target_compile_features(project_options INTERFACE cxx_std_23)
+target_link_libraries(project_options INTERFACE Threads::Threads)
 # INTERFACE 库的属性必须带 INTERFACE_ 前缀才能向链接方传播
 set_target_properties(project_options PROPERTIES INTERFACE_CXX_EXTENSIONS OFF)
 target_compile_definitions(project_options INTERFACE

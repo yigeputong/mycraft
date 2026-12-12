@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.5.0 — 新引擎客户端（2026-12-11）
+## 0.5.0
+
+- 跨平台：补 Threads::Threads、去 #elifdef、新增 macOS 预设与 scripts/package.sh，
+  详细支持矩阵见 docs/PLATFORMS.md（Windows 已验证，Linux/macOS 待 CI）。 — 新引擎客户端（2026-12-11）
 
 这一版把游戏迁到重写后的引擎上（`mycraft/` 的 `mce-*` 模块），并在本版删除旧引擎客户端、`mc-client`/`game-server` 与 `mycraft-android`。
 

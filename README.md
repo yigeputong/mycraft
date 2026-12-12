@@ -32,6 +32,9 @@ ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure
 
 ## 运行
 
+**平台**：Windows 已验证；Linux（GCC 13+/Clang 17+）与 macOS（AppleClang 15+）的预置与代码分支已就位，
+但还没有 CI 验证——前置条件、各平台命令与已知未覆盖项见 [docs/PLATFORMS.md](docs/PLATFORMS.md)。
+
 ```powershell
 cd build\clang\RelWithDebInfo
 .\mycraft-next.exe                      # 主菜单

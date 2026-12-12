@@ -7,7 +7,6 @@
       "generator": "Ninja Multi-Config",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
-        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/triplets",
         "BUILD_SHARED_LIBS": "OFF",
         "CMAKE_CXX_STANDARD": "23",
         "CMAKE_CXX_STANDARD_REQUIRED": "ON"
@@ -42,6 +41,45 @@
       }
     },
     {
+      "name": "macos-base",
+      "hidden": true,
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "11.0"
+      }
+    },
+    {
+      "name": "macos-appleclang",
+      "displayName": "macOS AppleClang (Vulkan SDK 需装 DXC/spirv-cross)",
+      "inherits": "macos-base",
+      "binaryDir": "${sourceDir}/build/appleclang"
+    },
+    {
+      "name": "macos-appleclang-debug",
+      "displayName": "macOS AppleClang Debug",
+      "inherits": "macos-appleclang",
+      "binaryDir": "${sourceDir}/build/appleclang-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "macos-appleclang-relwithdebinfo",
+      "displayName": "macOS AppleClang RelWithDebInfo",
+      "inherits": "macos-appleclang",
+      "binaryDir": "${sourceDir}/build/appleclang-relwithdebinfo",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    {
+      "name": "macos-appleclang-release",
+      "displayName": "macOS AppleClang Release",
+      "inherits": "macos-appleclang",
+      "binaryDir": "${sourceDir}/build/appleclang-release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },    {
       "name": "windows-msvc",
       "displayName": "Windows MSVC (Static)",
       "inherits": "windows-base",
@@ -243,6 +281,24 @@
       "displayName": "Linux Clang RelWithDebInfo",
       "configurePreset": "linux-clang",
       "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "macos-appleclang-debug",
+      "displayName": "macOS AppleClang Debug",
+      "configurePreset": "macos-appleclang",
+      "configuration": "Debug"
+    },
+    {
+      "name": "macos-appleclang-relwithdebinfo",
+      "displayName": "macOS AppleClang RelWithDebInfo",
+      "configurePreset": "macos-appleclang",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "macos-appleclang-release",
+      "displayName": "macOS AppleClang Release",
+      "configurePreset": "macos-appleclang",
+      "configuration": "Release"
     }
   ]
 }
