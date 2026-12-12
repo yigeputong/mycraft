@@ -24,6 +24,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <optional>
 #include <utility>
 #include <vector>
 // volk 与 VMA 必须按固定顺序进来，统一收在 vulkan_common.hpp 里
@@ -626,6 +627,9 @@ private:
     DeviceInfo m_info{};
 
     VkInstance m_instance = VK_NULL_HANDLE;
+    // instance 的所有权：raii 负责销毁，m_instance 只是给 volk/其余代码用的别名。
+    vk::raii::Context m_vk_context;
+    std::optional<vk::raii::Instance> m_instance_owner;
     VkDebugUtilsMessengerEXT m_debug_messenger = VK_NULL_HANDLE;
     VkSurfaceKHR m_surface = VK_NULL_HANDLE;
     VkPhysicalDevice m_physical = VK_NULL_HANDLE;
@@ -1457,9 +1461,8 @@ VkDeviceImpl::~VkDeviceImpl() {
             destroy_messenger(m_instance, m_debug_messenger, nullptr);
         }
     }
-    if (m_instance != VK_NULL_HANDLE) {
-        vkDestroyInstance(m_instance, nullptr);
-    }
+    m_instance_owner.reset();
+    m_instance = VK_NULL_HANDLE;
 }
 
 void VkDeviceImpl::createInstance() {
@@ -1474,9 +1477,10 @@ void VkDeviceImpl::createInstance() {
         vkLog().debug("volkInitialize failed: no Vulkan loader on this machine");
         return;
     }
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(vkGetInstanceProcAddr);
 
-    VkApplicationInfo app{};
-    app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    vk::ApplicationInfo app{};
+    app.sType = vk::StructureType::eApplicationInfo;
     app.pApplicationName = "MyCraft";
     app.applicationVersion =
         VK_MAKE_VERSION(MYCRAFT_ENGINE_VERSION_MAJOR, MYCRAFT_ENGINE_VERSION_MINOR, MYCRAFT_ENGINE_VERSION_PATCH);
@@ -1498,8 +1502,8 @@ void VkDeviceImpl::createInstance() {
         extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     }
 
-    VkInstanceCreateInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    vk::InstanceCreateInfo info{};
+    info.sType = vk::StructureType::eInstanceCreateInfo;
     info.pApplicationInfo = &app;
     info.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
     info.ppEnabledExtensionNames = extensions.data();
@@ -1509,8 +1513,15 @@ void VkDeviceImpl::createInstance() {
         info.ppEnabledLayerNames = layers;
     }
 
-    if (!check(vkCreateInstance(&info, nullptr, &m_instance), "vkCreateInstance")) {
-        return;
+    {
+        // 创建失败由 expected 报告；dispatcher 已在 volkInitialize 之后用 volk 入口初始化。
+        auto created = m_vk_context.createInstance(info);
+        if (!created) {
+            vkLog().error("vkCreateInstance: {}", vk::to_string(created.error()));
+            return;
+        }
+        m_instance = *(*created);
+        m_instance_owner = std::move(*created);
     }
     volkLoadInstance(m_instance);
     // Vulkan-Hpp 的 dispatcher 直接复用 volk 取到的入口，避免二次加载 loader。
