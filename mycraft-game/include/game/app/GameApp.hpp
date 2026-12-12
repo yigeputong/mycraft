@@ -34,6 +34,7 @@
 #include <MyCraft/imgui.hpp>
 #include <MyCraft/imgui_renderer.hpp>
 #include <MyCraft/rhi.hpp>
+#include <MyCraft/scene.hpp>
 #include <MyCraft/window.hpp>
 
 namespace game::app {
@@ -135,6 +136,11 @@ private:
 
     game::ui::State m_state;
     game::ui::Frame m_frame;
+    mc::SceneFrame m_scene;
+    // 每帧重建的渲染中间数据：方块类掉落物的小立方体与纯物品的染色彩块。
+    std::vector<game::world::TerrainView::ItemBox> m_item_boxes;
+    std::vector<glm::vec3> m_pure_drop_positions;
+    std::vector<glm::vec4> m_pure_drop_tints;
     mc::ImGuiRenderer m_ui;
     // 当前生效的键位表（动作名 → Key），由 settings.bindings 覆盖默认表得到。
     std::unordered_map<std::string, mc::Key> m_keys;

@@ -1451,4 +1451,216 @@ void GameApp::syncNetwork(float dt) {
         }
     }
 }
+
+void GameApp::render() {
+    if (!m_device->beginFrame()) {
+        return;
+    }
+    buildScene();
+    submitRender();
+
+}
+
+void GameApp::buildScene() {
+    m_scene.begin();
+    const auto width = static_cast<float>(m_device->frameWidth());
+    const auto height = static_cast<float>(m_device->frameHeight());
+    m_scene.setTargetExtent(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
+
+    const float aspect = height > 0.0F ? width / height : 1.0F;
+    const glm::mat4 projection = mc::makePerspective(glm::radians(m_frame.render.fov), aspect, 0.1F, 600.0F);
+    const glm::vec3 eye = game::player::eye(m_player);
+    const glm::vec3 forward = game::player::forward(m_player);
+    const glm::mat4 view = glm::lookAt(eye, eye + forward, glm::vec3(0.0F, 1.0F, 0.0F));
+
+    const mc::TextureHandle depth_target =
+        m_options.no_depth ? mc::TextureHandle{} : m_terrain.depthTarget(*m_device, width, height);
+    m_sky.addPass(m_scene, view, projection, m_state.time_of_day, eye, depth_target);
+
+    mc::RenderPass& world = m_scene.addPass("world", {}, depth_target);
+    if (!m_sky.ready()) {
+        world.setClearColor(0.42F, 0.66F, 0.92F, 1.0F);
+    }
+
+    // 远景在近景之前提交，近景后画会盖住接缝。
+    if (m_lod_renderer.ready()) {
+        m_lod_renderer.addPackets(world, projection * view, m_state.time_of_day);
+    }
+    const game::world::ViewCull cull{m_player_chunk_x, m_player_chunk_z, m_radii.view};
+    m_terrain.addPackets(world, projection * view, m_animation_time_seconds, cull);
+
+    // 掉落物：方块类走图集小立方体，纯物品（猪排/木棍）走染色立方体。
+    m_item_boxes.clear();
+    m_pure_drop_positions.clear();
+    m_pure_drop_tints.clear();
+    for (const game::entity::DroppedItem& item : m_entity_world.items()) {
+        const mc::ItemDefinition& def = m_data.GetItem(item.stack.type);
+        if (def.placeBlock != mc::AIR_ID) {
+            const mc::BlockDefinition& block = m_data.Get(def.placeBlock);
+            const int layer = m_terrain.tileLayer(block.render.ForTop().tile);
+            if (layer < 0) {
+                continue;
+            }
+            const int bx = static_cast<int>(std::floor(item.position.x));
+            const int by = static_cast<int>(std::floor(item.position.y));
+            const int bz = static_cast<int>(std::floor(item.position.z));
+            const int block_light = static_cast<int>(m_terrain_world.blockLightAt(bx, by, bz));
+            game::world::TerrainView::ItemBox box;
+            box.transform = glm::translate(glm::mat4(1.0F), item.position + glm::vec3(0.0F, 0.125F, 0.0F)) *
+                            glm::scale(glm::mat4(1.0F), glm::vec3(0.25F));
+            box.layer = layer;
+            box.light = glm::vec4(static_cast<float>(m_terrain_world.skyAt(bx, by, bz)),
+                                  static_cast<float>(block_light), 0.0F, 0.0F);
+            m_item_boxes.push_back(box);
+            continue;
+        }
+        glm::vec3 tint(0.80F, 0.80F, 0.85F);
+        if (m_data.DisplayNameForItem(item.stack.type) == "Porkchop") {
+            tint = glm::vec3(0.88F, 0.42F, 0.38F);
+        } else if (m_data.DisplayNameForItem(item.stack.type) == "Stick") {
+            tint = glm::vec3(0.55F, 0.40F, 0.20F);
+        }
+        m_pure_drop_positions.push_back(item.position + glm::vec3(0.0F, 0.125F, 0.0F));
+        m_pure_drop_tints.push_back(glm::vec4(tint, 1.0F));
+    }
+    if (!m_item_boxes.empty()) {
+        m_terrain.addItemBoxes(world, projection * view, m_animation_time_seconds, m_item_boxes);
+    }
+    if (!m_pure_drop_positions.empty() && m_item_renderer.ready()) {
+        m_item_renderer.addDrops(world, projection * view, m_pure_drop_positions, m_pure_drop_tints,
+                                      0.16F);
+    }
+
+    // 猪：每只相位不同，逐只采样、逐只提交；联机时渲染镜像，单机渲染本地。
+    if (m_pig_renderer.ready() && m_pig_model) {
+        const auto render_pig = [&](glm::vec3 position, float yaw_degrees, float animation_seconds,
+                                    glm::vec4 tint) {
+            glm::mat4 model(1.0F);
+            model = glm::translate(model, position);
+            model = glm::rotate(model, glm::radians(yaw_degrees), glm::vec3(0.0F, 1.0F, 0.0F));
+            const std::span<const glm::mat4> transform(&model, 1);
+            if (m_pig_animation.channels.empty() || m_pig_animation.duration <= 0.0F) {
+                m_pig_renderer.addInstances(world, projection * view, transform, tint);
+                return;
+            }
+            const float loop_time = std::fmod(animation_seconds, m_pig_animation.duration);
+            const std::vector<glm::mat4> node_locals =
+                mc::sampleAnimation(*m_pig_model, m_pig_animation, loop_time);
+            m_pig_renderer.addAnimatedInstances(world, projection * view, transform, node_locals, tint);
+        };
+        if (m_net_client.connected()) {
+            for (const auto& [id, view] : m_remote_pigs) {
+                (void)id;
+                render_pig(view.position, view.yaw_degrees, view.animation_seconds, glm::vec4(1.0F));
+            }
+        } else {
+            for (const game::entity::PigWorld::Pig& pig : m_pig_world.pigs()) {
+                const glm::vec4 tint = pig.flash_seconds > 0.0F ? glm::vec4(1.9F, 0.45F, 0.45F, 1.0F)
+                                                                : glm::vec4(1.0F);
+                render_pig(pig.position, pig.yaw_degrees, pig.animation_seconds, tint);
+            }
+        }
+    }
+
+    // 远端玩家：插值后的位置/朝向；本地 id 不画。
+    if (m_player_renderer.ready() && !m_remote_views.empty()) {
+        std::vector<game::net::RemotePlayerState> remotes;
+        remotes.reserve(m_remote_views.size());
+        for (const auto& [id, view] : m_remote_views) {
+            if (id == m_local_player_id || !view.has_position) {
+                continue;
+            }
+            const glm::vec3 position = glm::mix(view.from, view.to, view.t);
+            game::net::RemotePlayerState remote;
+            remote.id = id;
+            remote.x = position.x;
+            remote.y = position.y;
+            remote.z = position.z;
+            remote.yaw_degrees = view.from_yaw + (view.to_yaw - view.from_yaw) * view.t;
+            remotes.push_back(remote);
+        }
+        if (!remotes.empty()) {
+            m_player_renderer.addPlayers(world, projection * view, remotes, m_local_player_id);
+        }
+    }
+
+    // 手持方块：模型矩阵先乘投影、push 用单位矩阵，等于钉在相机空间里。
+    {
+        const mc::ItemStack& held =
+            m_state.inventory[static_cast<std::size_t>(m_state.hotbar_index)];
+        const mc::BlockId hand_block = held.isEmpty() ? mc::AIR_ID : m_data.GetItem(held.type).placeBlock;
+        if (hand_block != mc::AIR_ID && hand_block != mc::UNKNOWN_ID) {
+            const int layer = m_terrain.tileLayer(m_data.Get(hand_block).render.ForTop().tile);
+            if (layer >= 0) {
+                const float swing = std::sin((1.0F - m_hand_swing) * 3.14159265F) * m_hand_swing * 0.12F;
+                glm::mat4 hand(1.0F);
+                hand = glm::translate(hand, glm::vec3(0.45F, -0.30F - swing, -0.85F - swing * 0.5F));
+                hand = glm::rotate(hand, glm::radians(35.0F), glm::vec3(0.0F, 1.0F, 0.0F));
+                hand = glm::rotate(hand, glm::radians(20.0F), glm::vec3(1.0F, 0.0F, 0.0F));
+                hand = glm::scale(hand, glm::vec3(0.3F));
+                const std::array<game::world::TerrainView::ItemBox, 1> hand_boxes{
+                    game::world::TerrainView::ItemBox{
+                        .transform = projection * hand,
+                        .layer = layer,
+                        .light = glm::vec4(15.0F, 0.0F, 0.0F, 0.0F),
+                    },
+                };
+                m_terrain.addItemBoxes(world, glm::mat4(1.0F), m_animation_time_seconds, hand_boxes);
+            }
+        }
+    }
+}
+
+void GameApp::submitRender() {
+    mc::imgui::newFrame();
+    game::ui::draw(m_state, m_actions, m_frame);
+    if (m_state.should_quit) {
+        m_running = false;
+    }
+    if (m_state.apply_pending) {
+        m_state.apply_pending = false;
+        if (m_state.bindings_dirty) {
+            m_state.bindings_dirty = false;
+            for (const auto& [action, name] : m_state.key_bindings) {
+                const mc::Key key = keyFromName(name);
+                if (key != mc::Key::Unknown) {
+                    m_keys[action] = key;
+                }
+            }
+        }
+        m_pending_quality = true;
+        if (m_frame.window.vsync != m_applied_vsync) {
+            m_pending_vsync = m_frame.window.vsync;
+        }
+        if (!m_options.headless && m_frame.window.fullscreen != m_applied_fullscreen) {
+            SDL_SetWindowFullscreen(m_window->nativeHandle(), m_frame.window.fullscreen);
+            m_applied_fullscreen = m_frame.window.fullscreen;
+        }
+        if (m_actions.save_settings) {
+            m_actions.save_settings();
+        }
+    }
+
+    const bool ui_added = m_ui.addPass(m_scene, m_device->frameWidth(), m_device->frameHeight());
+    (void)ui_added;
+    mc::ICommandBuffer& commands = m_device->frameCommandBuffer();
+    m_scene.record(commands);
+    commands.end();
+
+    if (!m_options.screenshot.empty() && !m_screenshot_taken &&
+        m_frame_index >= m_options.screenshot_frame) {
+        std::vector<std::byte> pixels;
+        std::uint32_t shot_width = 0;
+        std::uint32_t shot_height = 0;
+        if (m_device->captureFrame(pixels, shot_width, shot_height) &&
+            savePng(m_options.screenshot, pixels, shot_width, shot_height)) {
+            g_log.info("screenshot: {} ({}x{})", m_options.screenshot, shot_width, shot_height);
+        } else {
+            g_log.error("screenshot failed");
+        }
+        m_screenshot_taken = true;
+    }
+
+    m_device->endFrame();
+}
 }  // namespace game::app
