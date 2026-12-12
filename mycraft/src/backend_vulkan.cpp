@@ -18,8 +18,10 @@
 #include <SDL3/SDL_vulkan.h>
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -1633,7 +1635,21 @@ void VkDeviceImpl::pickPhysicalDevice() {
     std::vector<VkPhysicalDevice> devices(count);
     vkEnumeratePhysicalDevices(m_instance, &count, devices.data());
 
-    for (VkPhysicalDevice candidate : devices) {
+    // 默认优先独立显卡，其次集显/虚拟/其它；MYCRAFT_VULKAN_GPU 可按名字包含或序号强选。
+    const char* wanted_env = std::getenv("MYCRAFT_VULKAN_GPU");
+    const std::string wanted = wanted_env != nullptr ? wanted_env : "";
+    std::string wanted_lower = wanted;
+    for (char& c : wanted_lower) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+
+    int best_score = -1;
+    VkPhysicalDevice best_device = VK_NULL_HANDLE;
+    VkPhysicalDeviceProperties best_properties{};
+    std::uint32_t best_family = 0;
+
+    for (std::uint32_t index = 0; index < count; ++index) {
+        VkPhysicalDevice candidate = devices[index];
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(candidate, &properties);
         if (properties.apiVersion < VK_API_VERSION_1_3) {
@@ -1671,17 +1687,44 @@ void VkDeviceImpl::pickPhysicalDevice() {
             continue;
         }
 
-        m_physical = candidate;
-        m_queue_family = chosen;
-        m_info.name = properties.deviceName;
-        m_info.api_major = VK_API_VERSION_MAJOR(properties.apiVersion);
-        m_info.api_minor = VK_API_VERSION_MINOR(properties.apiVersion);
-        break;
+        int score = 1;
+        switch (properties.deviceType) {
+        case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: score = 40; break;
+        case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: score = 20; break;
+        case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: score = 10; break;
+        case VK_PHYSICAL_DEVICE_TYPE_CPU: score = 1; break;
+        default: score = 5; break;
+        }
+
+        if (!wanted.empty()) {
+            std::string name = properties.deviceName;
+            std::string name_lower = name;
+            for (char& c : name_lower) {
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            const bool index_match = std::to_string(index) == wanted;
+            if (index_match || name_lower.find(wanted_lower) != std::string::npos) {
+                score += 1000;
+            }
+        }
+
+        if (score > best_score) {
+            best_score = score;
+            best_device = candidate;
+            best_properties = properties;
+            best_family = chosen;
+        }
     }
 
-    if (m_physical == VK_NULL_HANDLE) {
+    if (best_device == VK_NULL_HANDLE) {
         vkLog().debug("no Vulkan 1.3 device with dynamic rendering and a present queue");
+        return;
     }
+    m_physical = best_device;
+    m_queue_family = best_family;
+    m_info.name = best_properties.deviceName;
+    m_info.api_major = VK_API_VERSION_MAJOR(best_properties.apiVersion);
+    m_info.api_minor = VK_API_VERSION_MINOR(best_properties.apiVersion);
 }
 
 void VkDeviceImpl::createDevice() {
