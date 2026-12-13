@@ -21,10 +21,10 @@
 
 #pragma once
 
-#include "game/world/TerrainVertex.h"
-
 #include <cstdint>
 #include <vector>
+
+#include "game/world/TerrainVertex.h"
 
 namespace game::world {
 

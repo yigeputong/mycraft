@@ -127,7 +127,8 @@ bool ReadJsonFile(const std::string& fullPath, const std::string& fileName, json
     // 引擎关闭异常：先用 accept() 预校验，parse(..., false) 再返回 discarded，
     // 坏 JSON 走诊断而不是抛异常。
     if (!json::accept(text)) {
-        diags.push_back({.severity = Severity::Error, .source = fileName, .message = "JSON parse error: 不是合法 JSON"});
+        diags.push_back(
+            {.severity = Severity::Error, .source = fileName, .message = "JSON parse error: 不是合法 JSON"});
         return false;
     }
     out = json::parse(text, nullptr, false);

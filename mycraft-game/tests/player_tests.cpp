@@ -9,14 +9,13 @@
   it and redistribute it freely, provided this notice is not removed.
 */
 
-#include "game/world/PlayerMesh.h"
-
 #include <glm/geometric.hpp>
 
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
+#include "game/world/PlayerMesh.h"
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <algorithm>
+#include <doctest/doctest.h>
 
 using namespace game;
 

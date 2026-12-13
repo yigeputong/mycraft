@@ -24,14 +24,12 @@
 
 #pragma once
 
+#include <MyCraft/data.hpp>
 #include <functional>
+#include <glm/glm.hpp>
 #include <string>
 #include <unordered_map>
 #include <vector>
-
-#include <glm/glm.hpp>
-
-#include <MyCraft/data.hpp>
 
 #include "game/core/World.h"
 #include "game/world/TerrainVertex.h"
@@ -104,7 +102,6 @@ using SkyAt = std::function<int(int world_x, int world_y, int world_z)>;
  * \returns 网格；空的表示这块没有可见面。
  */
 [[nodiscard]] ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const LayerTable& layers,
-                                const SkyAt& sky, const SkyAt& block_light,
-                                       const BlockAt& at);
+                                       const SkyAt& sky, const SkyAt& block_light, const BlockAt& at);
 
 }  // namespace game::world

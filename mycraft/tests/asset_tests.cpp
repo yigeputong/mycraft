@@ -1,10 +1,8 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
-
 #include <MyCraft/asset.hpp>
 #include <MyCraft/platform.hpp>
-
 #include <cstddef>
+#include <doctest/doctest.h>
 #include <filesystem>
 #include <string>
 #include <string_view>

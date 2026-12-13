@@ -12,9 +12,8 @@
 #pragma once
 
 #include <cstdint>
-#include <vector>
-
 #include <glm/glm.hpp>
+#include <vector>
 
 #include "game/world/TerrainWorld.h"
 
@@ -63,8 +62,7 @@ public:
     };
 
     /** 在脚底位置生成一只猪；idle_seconds 控制第一次发呆多久。 */
-    void spawn(glm::vec3 feet_position, float idle_seconds, std::uint32_t rng_state,
-               float animation_seconds = 0.0F);
+    void spawn(glm::vec3 feet_position, float idle_seconds, std::uint32_t rng_state, float animation_seconds = 0.0F);
 
     /**
      * 在 near 附近找一块能站住的地面再生成。
@@ -120,8 +118,8 @@ public:
 
 private:
     static bool overlapsSolid(const game::world::TerrainWorld& terrain, const glm::vec3& feet_position);
-    static bool find_walk_target(const game::world::TerrainWorld& terrain, const glm::vec3& from,
-                                 std::uint32_t& rng, glm::vec3& out_target);
+    static bool find_walk_target(const game::world::TerrainWorld& terrain, const glm::vec3& from, std::uint32_t& rng,
+                                 glm::vec3& out_target);
     static float random_float(std::uint32_t& state, float range);
 
     std::vector<Pig> m_pigs;

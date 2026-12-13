@@ -16,8 +16,9 @@
 #include <cstring>
 #include <utility>
 
-#include "MyCraft/asset.hpp"
 #include "game/world/TerrainVertex.h"
+
+#include "MyCraft/asset.hpp"
 
 namespace game::world {
 namespace {
@@ -273,10 +274,8 @@ bool ModelRenderer::initialize(mc::IDevice& device, const mc::GltfModel& model, 
     return m_ready;
 }
 
-void ModelRenderer::addInstances(mc::RenderPass& pass,
-                                 const glm::mat4& view_projection,
-                                 std::span<const glm::mat4> transforms,
-                                 glm::vec4 tint) const {
+void ModelRenderer::addInstances(mc::RenderPass& pass, const glm::mat4& view_projection,
+                                 std::span<const glm::mat4> transforms, glm::vec4 tint) const {
     if (!m_ready || transforms.empty()) {
         return;
     }
@@ -307,10 +306,8 @@ void ModelRenderer::addInstances(mc::RenderPass& pass,
     }
 }
 
-void ModelRenderer::addAnimatedInstances(mc::RenderPass& pass,
-                                         const glm::mat4& view_projection,
-                                         std::span<const glm::mat4> transforms,
-                                         std::span<const glm::mat4> node_locals,
+void ModelRenderer::addAnimatedInstances(mc::RenderPass& pass, const glm::mat4& view_projection,
+                                         std::span<const glm::mat4> transforms, std::span<const glm::mat4> node_locals,
                                          glm::vec4 tint) const {
     if (!m_ready || transforms.empty() || node_locals.size() != m_node_worlds.size()) {
         return;
@@ -322,17 +319,15 @@ void ModelRenderer::addAnimatedInstances(mc::RenderPass& pass,
         }
         const auto index = static_cast<std::size_t>(node_index);
         const int parent = m_node_parent[index];
-        const glm::mat4 parent_world = parent < 0 ? glm::mat4(1.0F)
-                                                  : m_node_worlds[static_cast<std::size_t>(parent)];
+        const glm::mat4 parent_world = parent < 0 ? glm::mat4(1.0F) : m_node_worlds[static_cast<std::size_t>(parent)];
         m_node_worlds[index] = parent_world * node_locals[index];
     }
 
     for (const glm::mat4& transform : transforms) {
         for (const PrimitiveGpu& primitive : m_primitives) {
-            const glm::mat4 node_world =
-                primitive.node >= 0 && primitive.node < static_cast<int>(m_node_worlds.size())
-                    ? m_node_worlds[static_cast<std::size_t>(primitive.node)]
-                    : primitive.node_world;
+            const glm::mat4 node_world = primitive.node >= 0 && primitive.node < static_cast<int>(m_node_worlds.size())
+                                             ? m_node_worlds[static_cast<std::size_t>(primitive.node)]
+                                             : primitive.node_world;
             mc::RenderPacket& packet = pass.append();
             packet.pipeline = m_pipeline.handle();
             packet.vertex_buffer = primitive.vertex_buffer.handle();

@@ -1,11 +1,10 @@
 // glTF 加载器的单元测试：重点不是"能读 pig.glb"，而是坏输入要有可读错误、不崩。
 // 成功路径用一个运行时拼出来的最小 GLB（单三角形），不依赖仓库里的模型文件。
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
-
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -34,8 +33,8 @@ void appendFloat(Bytes& out, float value) {
 Bytes makeGlb(const std::string& json_text, const Bytes& bin) {
     Bytes out;
     appendU32(out, 0x46546C67U);  // "glTF"
-    appendU32(out, 2);          // version
-    appendU32(out, 0);          // total length, patched below
+    appendU32(out, 2);            // version
+    appendU32(out, 0);            // total length, patched below
 
     Bytes json;
     for (const char c : json_text) {
@@ -68,10 +67,9 @@ Bytes makeGlb(const std::string& json_text, const Bytes& bin) {
 
 /// 临时文件守卫：测试结束时删掉，失败也不留垃圾。
 class TempFile {
-  public:
+public:
     explicit TempFile(Bytes bytes) {
-        path_ = std::filesystem::temp_directory_path() /
-                ("mycraft-gltf-test-" + std::to_string(counter_++) + ".glb");
+        path_ = std::filesystem::temp_directory_path() / ("mycraft-gltf-test-" + std::to_string(counter_++) + ".glb");
         std::ofstream out(path_, std::ios::binary | std::ios::trunc);
         out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     }
@@ -84,7 +82,7 @@ class TempFile {
 
     [[nodiscard]] std::string path() const { return path_.string(); }
 
-  private:
+private:
     static inline int counter_ = 0;
     std::filesystem::path path_;
 };
@@ -107,7 +105,9 @@ Bytes triangleBinFixed() {
 
 std::string triangleJson(std::uint64_t buffer_length) {
     return R"({"asset":{"version":"2.0"},)"
-           R"("buffers":[{"byteLength":)" + std::to_string(buffer_length) + R"(}],)"
+           R"("buffers":[{"byteLength":)" +
+           std::to_string(buffer_length) +
+           R"(}],)"
            R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
            R"({"buffer":0,"byteOffset":36,"byteLength":6}],)"
            R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
@@ -125,8 +125,8 @@ TEST_CASE("loadGltf：不存在的文件返回 Error") {
 }
 
 TEST_CASE("loadGltf：魔数不对的文件返回 Error") {
-    TempFile file(Bytes{std::byte{'n'}, std::byte{'o'}, std::byte{'p'}, std::byte{'e'},
-                        std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}});
+    TempFile file(Bytes{std::byte{'n'}, std::byte{'o'}, std::byte{'p'}, std::byte{'e'}, std::byte{0}, std::byte{0},
+                        std::byte{0}, std::byte{0}});
     const auto model = mc::loadGltf(file.path());
     CHECK_FALSE(model.has_value());
 }
@@ -201,7 +201,9 @@ TEST_CASE("loadGltf：accessor 越过 bufferView 末尾（截断数据）返回 
 
 std::string animationJson(std::uint64_t buffer_length) {
     return R"({"asset":{"version":"2.0"},)"
-           R"("buffers":[{"byteLength":)" + std::to_string(buffer_length) + R"(}],)"
+           R"("buffers":[{"byteLength":)" +
+           std::to_string(buffer_length) +
+           R"(}],)"
            R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
            R"({"buffer":0,"byteOffset":36,"byteLength":6},)"
            R"({"buffer":0,"byteOffset":42,"byteLength":8},)"
@@ -252,4 +254,3 @@ TEST_CASE("loadGltf：动画通道被解析，sampleAnimation 在关键帧之间
     CHECK(merged.duration == doctest::Approx(1.0F));
     CHECK(merged.channels.size() == 1);
 }
-

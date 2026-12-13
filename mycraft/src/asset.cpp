@@ -4,9 +4,8 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
-#include <string>
-
 #include <stb_image.h>
+#include <string>
 
 #include "MyCraft/core.hpp"
 #include "MyCraft/platform.hpp"
@@ -24,9 +23,12 @@ const Logger& assetLog() {
 
 const char* stageSuffix(ShaderStage stage) {
     switch (stage) {
-        case ShaderStage::Vertex: return ".vert";
-        case ShaderStage::Fragment: return ".frag";
-        case ShaderStage::Compute: return ".comp";
+        case ShaderStage::Vertex:
+            return ".vert";
+        case ShaderStage::Fragment:
+            return ".frag";
+        case ShaderStage::Compute:
+            return ".comp";
     }
     return ".vert";
 }
@@ -66,8 +68,8 @@ Expected<Image> loadImage(std::string_view path) {
     return image;
 }
 
-Expected<TextureRef> createTextureArray(IDevice& device, std::span<const Image> layers,
-                                        std::uint32_t mip_levels, const SamplerDesc& sampler) {
+Expected<TextureRef> createTextureArray(IDevice& device, std::span<const Image> layers, std::uint32_t mip_levels,
+                                        const SamplerDesc& sampler) {
     if (layers.empty()) {
         return failAs<TextureRef>("createTextureArray: 没有任何图层");
     }
@@ -80,9 +82,9 @@ Expected<TextureRef> createTextureArray(IDevice& device, std::span<const Image> 
         if (layers[i].width != width || layers[i].height != height) {
             // 尺寸不一致是资产错误，不是运行时问题：明确报出第几层、差多少。
             return failAs<TextureRef>("createTextureArray: 第 " + std::to_string(i) + " 层尺寸 " +
-                        std::to_string(layers[i].width) + "x" + std::to_string(layers[i].height) +
-                        " 与第 0 层的 " + std::to_string(width) + "x" + std::to_string(height) +
-                        " 不一致");
+                                      std::to_string(layers[i].width) + "x" + std::to_string(layers[i].height) +
+                                      " 与第 0 层的 " + std::to_string(width) + "x" + std::to_string(height) +
+                                      " 不一致");
         }
     }
 
@@ -110,8 +112,7 @@ Expected<TextureRef> createTextureArray(IDevice& device, std::span<const Image> 
     return texture;
 }
 
-ShaderRef loadShader(IDevice& device, Backend backend, std::string_view name,
-                     ShaderStage stage) {
+ShaderRef loadShader(IDevice& device, Backend backend, std::string_view name, ShaderStage stage) {
     const std::string name_string{name};
     // Vulkan 吃 SPIR-V；OpenGL 走 SPIRV-Cross 转出来的 GLSL 文本——GL 的 SPIR-V 路径
     // 对"独立纹理 + 独立采样器"支持不好，转成 GLSL 才会合成一个 sampler2DArray。

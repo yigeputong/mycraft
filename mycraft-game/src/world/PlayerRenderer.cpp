@@ -13,12 +13,10 @@
 
 #include <MyCraft/asset.hpp>
 #include <MyCraft/core.hpp>
-
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
-
 #include <algorithm>
 #include <cstring>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 namespace game::world {
 
@@ -87,9 +85,9 @@ bool PlayerRenderer::initialize(mc::IDevice& device, const std::string& texture_
     if (!m_vertex_buffer.valid()) {
         return false;
     }
-    device.updateBuffer(m_vertex_buffer.handle(), 0,
-                        std::span<const std::byte>(reinterpret_cast<const std::byte*>(mesh.vertices.data()),
-                                                   vertex_desc.size));
+    device.updateBuffer(
+        m_vertex_buffer.handle(), 0,
+        std::span<const std::byte>(reinterpret_cast<const std::byte*>(mesh.vertices.data()), vertex_desc.size));
 
     mc::BufferDesc index_desc;
     index_desc.size = mesh.indices.size() * sizeof(std::uint32_t);
@@ -99,9 +97,9 @@ bool PlayerRenderer::initialize(mc::IDevice& device, const std::string& texture_
     if (!m_index_buffer.valid()) {
         return false;
     }
-    device.updateBuffer(m_index_buffer.handle(), 0,
-                        std::span<const std::byte>(reinterpret_cast<const std::byte*>(mesh.indices.data()),
-                                                   index_desc.size));
+    device.updateBuffer(
+        m_index_buffer.handle(), 0,
+        std::span<const std::byte>(reinterpret_cast<const std::byte*>(mesh.indices.data()), index_desc.size));
     m_vertex_count = static_cast<std::uint32_t>(mesh.vertices.size());
     m_index_count = static_cast<std::uint32_t>(mesh.indices.size());
 
@@ -141,8 +139,7 @@ void PlayerRenderer::shutdown() {
 }
 
 void PlayerRenderer::addPlayers(mc::RenderPass& pass, const glm::mat4& view_projection,
-                                std::span<const game::net::RemotePlayerState> players,
-                                std::uint16_t local_id) {
+                                std::span<const game::net::RemotePlayerState> players, std::uint16_t local_id) {
     if (!ready() || players.empty()) {
         return;
     }
@@ -154,9 +151,9 @@ void PlayerRenderer::addPlayers(mc::RenderPass& pass, const glm::mat4& view_proj
         push.view_projection = view_projection;
         push.tint = glm::vec4(1.0F);
         // 皮肤正面是 +Z，玩家 yaw=0 面朝 -Z，所以补 180°。
-        push.model = glm::translate(glm::mat4(1.0F), glm::vec3(player.x, player.y, player.z)) *
-                     glm::rotate(glm::mat4(1.0F), glm::radians(180.0F + player.yaw_degrees),
-                                 glm::vec3(0.0F, 1.0F, 0.0F));
+        push.model =
+            glm::translate(glm::mat4(1.0F), glm::vec3(player.x, player.y, player.z)) *
+            glm::rotate(glm::mat4(1.0F), glm::radians(180.0F + player.yaw_degrees), glm::vec3(0.0F, 1.0F, 0.0F));
 
         mc::RenderPacket& packet = pass.append();
         packet.pipeline = m_pipeline.handle();

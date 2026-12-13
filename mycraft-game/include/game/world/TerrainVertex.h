@@ -33,14 +33,12 @@
 
 #pragma once
 
+#include <MyCraft/rhi.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <glm/glm.hpp>
 #include <span>
 #include <vector>
-
-#include <glm/glm.hpp>
-
-#include <MyCraft/rhi.hpp>
 
 namespace game::world {
 
@@ -48,12 +46,12 @@ namespace game::world {
  * 一个地形顶点。56 字节，可以直接整块拷给 GPU。
  */
 struct TerrainVertex {
-    glm::vec3 position{0.0F, 0.0F, 0.0F};        /**< 世界坐标。 */
-    glm::vec3 normal{0.0F, 1.0F, 0.0F};          /**< 面法线。 */
-    glm::vec2 uv{0.0F, 0.0F};                    /**< 贴图坐标，0~1。 */
-    float layer = 0.0F;                          /**< 图集层号。 */
-    float ao = 1.0F;                             /**< 环境光遮蔽，1 表示不受遮挡。 */
-    glm::vec4 light{1.0F, 0.0F, 0.0F, 0.0F};     /**< 预留：天空光 / 方块光。 */
+    glm::vec3 position{0.0F, 0.0F, 0.0F};    /**< 世界坐标。 */
+    glm::vec3 normal{0.0F, 1.0F, 0.0F};      /**< 面法线。 */
+    glm::vec2 uv{0.0F, 0.0F};                /**< 贴图坐标，0~1。 */
+    float layer = 0.0F;                      /**< 图集层号。 */
+    float ao = 1.0F;                         /**< 环境光遮蔽，1 表示不受遮挡。 */
+    glm::vec4 light{1.0F, 0.0F, 0.0F, 0.0F}; /**< 预留：天空光 / 方块光。 */
 };
 
 /**

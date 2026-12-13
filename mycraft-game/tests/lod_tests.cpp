@@ -5,12 +5,11 @@
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 
-#include <doctest/doctest.h>
-
 #include <algorithm>
 #include <cmath>
-#include <tuple>
+#include <doctest/doctest.h>
 #include <set>
+#include <tuple>
 
 #include "game/world/LodMath.h"
 
@@ -18,8 +17,8 @@ using game::world::lodFloorDiv;
 using game::world::lodLevelCount;
 using game::world::lodSampleStep;
 using game::world::lodUnitChunkWidth;
-using game::world::lodWantedUnits;
 using game::world::LodUnitKey;
+using game::world::lodWantedUnits;
 
 TEST_CASE("LOD 单元宽度随级数翻倍") {
     CHECK(lodSampleStep(1) == 2);

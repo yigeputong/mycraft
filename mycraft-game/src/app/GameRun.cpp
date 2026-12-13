@@ -1,21 +1,19 @@
 // GameApp 的生命周期：创建（初始化各子系统）与收尾（存档、释放 GPU 资源）。
-#include "game/app/GameApp.hpp"
-
+#include <MyCraft/platform.hpp>
+#include <SDL3/SDL_video.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <imgui.h>
 #include <utility>
 
-#include <MyCraft/platform.hpp>
-#include <SDL3/SDL_video.h>
-#include <imgui.h>
-
+#include "game/app/GameApp.hpp"
 #include "game/app/IconSheet.h"
-#include "game/world/Raycast.h"
-#include "game/world/Sky.h"
 #include "game/app/Pigs.h"
 #include "game/app/WorldSession.h"
 #include "game/app/WorldStore.h"
+#include "game/world/Raycast.h"
+#include "game/world/Sky.h"
 
 namespace game::app {
 
@@ -62,8 +60,7 @@ bool GameApp::initializeWindowAndDevice() {
         .high_pixel_density = true,
         // headless 只为渲染/截图跑帧循环，不该往用户桌面上弹一个一闪而过的窗口。
         .hidden = m_options.headless,
-        .graphics_api =
-            m_options.use_vulkan ? mc::WindowDesc::GraphicsApi::Auto : mc::WindowDesc::GraphicsApi::OpenGL,
+        .graphics_api = m_options.use_vulkan ? mc::WindowDesc::GraphicsApi::Auto : mc::WindowDesc::GraphicsApi::OpenGL,
     });
     if (!m_window->valid()) {
         g_log.error("window creation failed");
@@ -167,8 +164,8 @@ bool GameApp::initializeWorldAndPlayer() {
 
     // 挖/放用的方块调色板与能及距离。数字键 1..9 选择要放的方块。
     const std::array<const char*, 9> kPaletteNames{"mycraft:stone",      "mycraft:dirt",    "mycraft:grass_block",
-                                                    "mycraft:sand",       "mycraft:oak_log", "mycraft:oak_planks",
-                                                    "mycraft:oak_leaves", "mycraft:glass",   "mycraft:snow"};
+                                                   "mycraft:sand",       "mycraft:oak_log", "mycraft:oak_planks",
+                                                   "mycraft:oak_leaves", "mycraft:glass",   "mycraft:snow"};
     m_palette.reserve(kPaletteNames.size());
     for (const char* name : kPaletteNames) {
         m_palette.push_back(m_data.Get(name).id);
@@ -212,14 +209,14 @@ bool GameApp::initializeWorldAndPlayer() {
     if (m_options.host) {
         m_net_server = std::make_unique<game::net::NetServer>();
         const mc::Status started =
-            m_net_server->start("0.0.0.0", m_options.net_port, m_world_seed, m_options.player_name,
-                                m_player.position.x, m_player.position.y, m_player.position.z);
+            m_net_server->start("0.0.0.0", m_options.net_port, m_world_seed, m_options.player_name, m_player.position.x,
+                                m_player.position.y, m_player.position.z);
         if (!started) {
             g_log.error("net     : {}", mc::errorText(started.error()));
             return false;
         }
-        g_log.info("net     : 监听 0.0.0.0:{}（种子 {}，出生点 {:.1f},{:.1f},{:.1f}）", m_options.net_port, m_world_seed,
-                   m_player.position.x, m_player.position.y, m_player.position.z);
+        g_log.info("net     : 监听 0.0.0.0:{}（种子 {}，出生点 {:.1f},{:.1f},{:.1f}）", m_options.net_port,
+                   m_world_seed, m_player.position.x, m_player.position.y, m_player.position.z);
     }
     // 只是把世界"选进菜单"（没带 --play）不算玩过，退出时不要凭空写档案。
     if (m_state.state != game::ui::GameState::Playing) {
@@ -228,8 +225,7 @@ bool GameApp::initializeWorldAndPlayer() {
 
     game::world::TerrainViewSettings terrain_settings;
     // mipmap_levels 存的是"额外级数"（0..4），图集是 16px，所以总级数 = +1；各向异性关闭时按 1 倍。
-    terrain_settings.mipmap_levels =
-        static_cast<std::uint32_t>(std::clamp(m_settings.mipmap_levels, 0, 4)) + 1U;
+    terrain_settings.mipmap_levels = static_cast<std::uint32_t>(std::clamp(m_settings.mipmap_levels, 0, 4)) + 1U;
     terrain_settings.anisotropy = m_settings.anisotropic ? std::max(m_settings.max_anisotropy, 1.0F) : 1.0F;
     terrain_settings.ao_strength = m_settings.ao_strength;
     if (!m_terrain.initialize(*m_device, m_data, terrain_settings)) {
@@ -289,8 +285,8 @@ bool GameApp::initializeRenderersAndUi() {
                                          .font_size = 16.0F,
                                          .font_path = mc::assetPath("fonts/unifont-18.0.01.otf"),
                                      });
-    (void)m_ui.initialize(*m_device, m_device->info().backend == mc::Backend::Vulkan ? mc::Backend::Vulkan
-                                                                                     : mc::Backend::OpenGL);
+    (void)m_ui.initialize(*m_device,
+                          m_device->info().backend == mc::Backend::Vulkan ? mc::Backend::Vulkan : mc::Backend::OpenGL);
 
     // 进游戏内就把光标锁进窗口：第一人称视角靠相对位移，光标不锁的话
     // 会贴着屏幕边缘、而且一点击就点到别的窗口上。退回菜单时再放开。
@@ -355,8 +351,8 @@ bool GameApp::initializeRenderersAndUi() {
         m_remote_pigs.clear();
         m_announced_pigs.clear();
         m_pending_world_id = id;
-        g_log.info("net     : 已连接 {}:{}（id {}，种子 {}），准备进入 {}", host, port, m_local_player_id, welcome->seed,
-                   id);
+        g_log.info("net     : 已连接 {}:{}（id {}，种子 {}），准备进入 {}", host, port, m_local_player_id,
+                   welcome->seed, id);
         return true;
     };
     m_actions.enter_game = [this]() { m_state.state = game::ui::GameState::Playing; };
@@ -418,14 +414,22 @@ bool GameApp::initializeRenderersAndUi() {
 }
 
 bool GameApp::enterWorld(std::string_view id, const Radii& radii) {
-    game::app::WorldSession session{*m_device,            m_data,
-                                    m_state,              m_terrain,
-                                    m_terrain_world,      m_lod_renderer,
-                                    m_entity_world,       m_pig_world,
-                                    m_palette,            m_net_client.connected(),
-                                    m_options.model_animation, m_world_seed,
-                                    m_current_world_id,   m_current_world_dir,
-                                    m_world_active,       m_last_saved_revision,
+    game::app::WorldSession session{*m_device,
+                                    m_data,
+                                    m_state,
+                                    m_terrain,
+                                    m_terrain_world,
+                                    m_lod_renderer,
+                                    m_entity_world,
+                                    m_pig_world,
+                                    m_palette,
+                                    m_net_client.connected(),
+                                    m_options.model_animation,
+                                    m_world_seed,
+                                    m_current_world_id,
+                                    m_current_world_dir,
+                                    m_world_active,
+                                    m_last_saved_revision,
                                     m_player};
     return game::app::enterWorld(session, id, radii);
 }
@@ -497,8 +501,7 @@ void GameApp::onEvent(const mc::Event& event) {
             if (m_window->relativeMouse() && event.wheel_y != 0.0F) {
                 const int delta = event.wheel_y > 0.0F ? -1 : 1;
                 m_state.hotbar_index = static_cast<std::uint8_t>(
-                    (static_cast<int>(m_state.hotbar_index) + delta + game::ui::kHotbarSize) %
-                    game::ui::kHotbarSize);
+                    (static_cast<int>(m_state.hotbar_index) + delta + game::ui::kHotbarSize) % game::ui::kHotbarSize);
             }
             break;
         case mc::Event::Type::MouseButtonPressed:
@@ -528,13 +531,34 @@ void GameApp::handleKeyPressed(mc::Key key, bool down, bool shift, bool ctrl, bo
         return;
     }
 
-    if (key == m_keys["MoveForward"]) { m_key_forward = down; return; }
-    if (key == m_keys["MoveBack"]) { m_key_back = down; return; }
-    if (key == m_keys["MoveLeft"]) { m_key_left = down; return; }
-    if (key == m_keys["MoveRight"]) { m_key_right = down; return; }
-    if (key == m_keys["Jump"]) { m_key_jump = down; return; }
-    if (key == m_keys["Sneak"]) { m_key_crouch = down; return; }
-    if (key == m_keys["Sprint"]) { m_key_sprint = down; return; }
+    if (key == m_keys["MoveForward"]) {
+        m_key_forward = down;
+        return;
+    }
+    if (key == m_keys["MoveBack"]) {
+        m_key_back = down;
+        return;
+    }
+    if (key == m_keys["MoveLeft"]) {
+        m_key_left = down;
+        return;
+    }
+    if (key == m_keys["MoveRight"]) {
+        m_key_right = down;
+        return;
+    }
+    if (key == m_keys["Jump"]) {
+        m_key_jump = down;
+        return;
+    }
+    if (key == m_keys["Sneak"]) {
+        m_key_crouch = down;
+        return;
+    }
+    if (key == m_keys["Sprint"]) {
+        m_key_sprint = down;
+        return;
+    }
     if (key == m_keys["ToggleFly"]) {
         if (down) {
             m_player.flying = !m_player.flying;
@@ -658,8 +682,7 @@ void GameApp::applyPendingSettings() {
         m_pending_quality = false;
         // AO 只改 push constant；mipmap/各向异性要重建图集纹理（16px 图集最多 5 级）。
         m_terrain.setAoStrength(m_frame.render.m_aoStrength);
-        const auto quality_mips =
-            static_cast<std::uint32_t>(std::clamp(m_frame.render.mipmapLevels, 0, 4)) + 1U;
+        const auto quality_mips = static_cast<std::uint32_t>(std::clamp(m_frame.render.mipmapLevels, 0, 4)) + 1U;
         const float quality_aniso =
             m_frame.render.enableAnisotropic ? std::max(m_frame.render.maxAnisotropy, 1.0F) : 1.0F;
         if (!m_terrain.setAtlasSampling(*m_device, quality_mips, quality_aniso)) {
@@ -702,7 +725,6 @@ void GameApp::applyDebugOptions() {
         m_request_drop_all = true;
     }
 }
-
 
 namespace {
 // 交互距离：手能摸到多远。比旧客户端略短，避免"隔着两格点掉方块"。
@@ -753,9 +775,7 @@ void GameApp::update(float seconds) {
         const std::uint32_t limit =
             m_options.frames != 0U
                 ? m_options.frames
-                : (m_options.screenshot.empty()
-                       ? 8U
-                       : std::max<std::uint32_t>(8U, m_options.screenshot_frame + 1U));
+                : (m_options.screenshot.empty() ? 8U : std::max<std::uint32_t>(8U, m_options.screenshot_frame + 1U));
         if (m_frame_index >= limit) {
             m_running = false;
         }
@@ -786,10 +806,8 @@ void GameApp::updatePlayer(float dt) {
     m_player_input.look_dx = 0.0F;
     m_player_input.look_dy = 0.0F;
 
-    m_player_chunk_x =
-        game::world::worldToChunk(static_cast<int>(std::floor(m_player.position.x)), game::CHUNK_SIZE_X);
-    m_player_chunk_z =
-        game::world::worldToChunk(static_cast<int>(std::floor(m_player.position.z)), game::CHUNK_SIZE_Z);
+    m_player_chunk_x = game::world::worldToChunk(static_cast<int>(std::floor(m_player.position.x)), game::CHUNK_SIZE_X);
+    m_player_chunk_z = game::world::worldToChunk(static_cast<int>(std::floor(m_player.position.z)), game::CHUNK_SIZE_Z);
 
     m_state.player_position = m_player.position;
     m_state.player_yaw = m_player.yaw;
@@ -813,17 +831,16 @@ void GameApp::updateTerrain(float dt) {
     ++m_stream_stats.frames;
     // 远景 LOD 在主线程按帧预算补单元；关掉开关时传 0（已建好的保留，不主动删）。
     if (m_lod_renderer.ready()) {
-        const int lod_distance = m_state.enable_lod
-                                     ? std::clamp(m_state.lod_render_distance, std::max(m_radii.view, 1), 64)
-                                     : 0;
+        const int lod_distance =
+            m_state.enable_lod ? std::clamp(m_state.lod_render_distance, std::max(m_radii.view, 1), 64) : 0;
         m_lod_renderer.update(*m_device, m_player.position, m_radii.view, lod_distance);
     }
     // 流式半径与可视半径分开之后，这两个数字不再相等，值得在启动日志里留痕。
     if (m_radii.view != m_last_view_radius || m_radii.stream != m_last_stream_radius) {
         m_last_view_radius = m_radii.view;
         m_last_stream_radius = m_radii.stream;
-        g_log.info("view    : 可见 {} 区块 / 流式 {} 区块（内存 {} 块；设置请求 {}）", m_radii.view,
-                   m_radii.stream, m_terrain_world.chunks().size(), m_state.render_distance);
+        g_log.info("view    : 可见 {} 区块 / 流式 {} 区块（内存 {} 块；设置请求 {}）", m_radii.view, m_radii.stream,
+                   m_terrain_world.chunks().size(), m_state.render_distance);
     }
     m_terrain.sync(*m_device, m_terrain_world);
     m_terrain_world.clearDirty();
@@ -889,17 +906,15 @@ void GameApp::updateInteraction() {
             }
             if (pig_target.has_value()) {
                 m_hand_swing = 1.0F;
-                const glm::vec3 pig_center =
-                    m_pig_world.pigs()[*pig_target].position + glm::vec3(0.0F, 0.45F, 0.0F);
+                const glm::vec3 pig_center = m_pig_world.pigs()[*pig_target].position + glm::vec3(0.0F, 0.45F, 0.0F);
                 damagePig(*pig_target, pig_center - origin);
                 m_request_break = false;
             }
         }
-        const game::world::RayHit hit =
-            game::world::raycastBlocks(m_terrain_world, origin, direction, kReachDistance);
+        const game::world::RayHit hit = game::world::raycastBlocks(m_terrain_world, origin, direction, kReachDistance);
         if (!hit.hit) {
-            g_log.info("射线未命中（eye {:.2f},{:.2f},{:.2f} dir {:.2f},{:.2f},{:.2f}）", origin.x, origin.y,
-                       origin.z, direction.x, direction.y, direction.z);
+            g_log.info("射线未命中（eye {:.2f},{:.2f},{:.2f} dir {:.2f},{:.2f},{:.2f}）", origin.x, origin.y, origin.z,
+                       direction.x, direction.y, direction.z);
         }
         // 有目标就挥一下手（旧客户端也是点左/右键才有动作）。
         if (m_request_break || m_request_place) {
@@ -910,8 +925,8 @@ void GameApp::updateInteraction() {
                 const mc::BlockId broken = m_terrain_world.blockAt(hit.block.x, hit.block.y, hit.block.z);
                 if (m_net_client.connected()) {
                     // 客户端不直接改世界：等 host 的 BlockEdit 回显后再写。
-                    m_net_client.requestEdit(game::net::EditAction::Break, hit.block.x, hit.block.y,
-                                             hit.block.z, mc::AIR_ID);
+                    m_net_client.requestEdit(game::net::EditAction::Break, hit.block.x, hit.block.y, hit.block.z,
+                                             mc::AIR_ID);
                     g_log.info("挖掉请求 ({}, {}, {})", hit.block.x, hit.block.y, hit.block.z);
                 } else if (broken != mc::AIR_ID) {
                     g_log.info("挖掉 ({}, {}, {})", hit.block.x, hit.block.y, hit.block.z);
@@ -927,8 +942,8 @@ void GameApp::updateInteraction() {
                         const std::uint16_t item_id = m_entity_world.spawnItem(at, stack);
                         // host 生成掉落物后广播：客户端只镜像，不自己生成。
                         if (item_id != 0U) {
-                            const auto payload = game::net::encodeItemSpawn(
-                                item_id, at.x, at.y, at.z, stack.type, static_cast<std::uint16_t>(stack.count));
+                            const auto payload = game::net::encodeItemSpawn(item_id, at.x, at.y, at.z, stack.type,
+                                                                            static_cast<std::uint16_t>(stack.count));
                             broadcast(payload);
                         }
                         g_log.info("dropped : {}（场上 {} 件掉落物）", m_data.DisplayNameForItem(dropped),
@@ -940,8 +955,7 @@ void GameApp::updateInteraction() {
                 // 放置的内容来自快捷栏那一格：物品的 placeBlock 才是方块 id。
                 // 这样数字键/滚轮/点快捷栏/背包拖拽最终都走同一个来源。
                 const mc::ItemStack& stack = m_state.inventory[static_cast<std::size_t>(m_state.hotbar_index)];
-                const mc::BlockId place_id =
-                    stack.isEmpty() ? mc::AIR_ID : m_data.GetItem(stack.type).placeBlock;
+                const mc::BlockId place_id = stack.isEmpty() ? mc::AIR_ID : m_data.GetItem(stack.type).placeBlock;
                 // 不能把方块放进自己身体里。
                 const bool blocked = game::player::overlapsBlock(m_player, target);
                 if (place_id != mc::AIR_ID && !blocked &&
@@ -949,15 +963,13 @@ void GameApp::updateInteraction() {
                     g_log.info("放置 ({}, {}, {})，方块 {}", target.x, target.y, target.z,
                                m_data.DisplayNameForItem(stack.type));
                     if (m_net_client.connected()) {
-                        m_net_client.requestEdit(game::net::EditAction::Place, target.x, target.y, target.z,
-                                                 place_id);
+                        m_net_client.requestEdit(game::net::EditAction::Place, target.x, target.y, target.z, place_id);
                     } else {
                         m_terrain_world.setBlock(target.x, target.y, target.z, place_id);
                         recordBlockEdit(target.x, target.y, target.z, place_id, false);
                     }
                 } else if (place_id == mc::AIR_ID) {
-                    g_log.info("放置失败：快捷栏 {} 不是可放置的方块",
-                               static_cast<int>(m_state.hotbar_index) + 1);
+                    g_log.info("放置失败：快捷栏 {} 不是可放置的方块", static_cast<int>(m_state.hotbar_index) + 1);
                 } else {
                     g_log.info("放置失败：{}", blocked ? "会和玩家重叠" : "目标格不是空气");
                 }
@@ -985,21 +997,18 @@ void GameApp::updateInteraction() {
             if (m_net_client.connected()) {
                 // 客户端不持权威实体：请求 host 生成，等 ItemSpawn 回来再镜像。
                 m_net_client.requestDrop(spawn.x, spawn.y, spawn.z, forward_speed.x, forward_speed.y + 1.5F,
-                                         forward_speed.z, dropped.type,
-                                         static_cast<std::uint16_t>(dropped.count));
+                                         forward_speed.z, dropped.type, static_cast<std::uint16_t>(dropped.count));
                 g_log.info("丢掉请求 : {} ×{}", m_data.DisplayNameForItem(dropped.type), dropped.count);
             } else {
-                const std::uint16_t item_id = m_entity_world.spawnItem(
-                    spawn, dropped, forward_speed + glm::vec3(0.0F, 1.5F, 0.0F));
+                const std::uint16_t item_id =
+                    m_entity_world.spawnItem(spawn, dropped, forward_speed + glm::vec3(0.0F, 1.5F, 0.0F));
                 if (item_id != 0U) {
-                    const auto payload =
-                        game::net::encodeItemSpawn(item_id, spawn.x, spawn.y, spawn.z, dropped.type,
-                                                   static_cast<std::uint16_t>(dropped.count));
+                    const auto payload = game::net::encodeItemSpawn(item_id, spawn.x, spawn.y, spawn.z, dropped.type,
+                                                                    static_cast<std::uint16_t>(dropped.count));
                     broadcast(payload);
                 }
                 g_log.info("丢掉 : {} ×{}（快捷栏 {}，剩 {} 件掉落物）", m_data.DisplayNameForItem(dropped.type),
-                           dropped.count, static_cast<int>(m_state.hotbar_index) + 1,
-                           m_entity_world.items().size());
+                           dropped.count, static_cast<int>(m_state.hotbar_index) + 1, m_entity_world.items().size());
             }
         }
         m_request_drop_all = false;
@@ -1042,8 +1051,7 @@ bool GameApp::damagePig(std::size_t index, glm::vec3 direction) {
         const mc::ItemId pork = pork_def->id;
         const std::uint16_t item_id = m_entity_world.spawnItem(center, mc::MakeItemStack(m_data, pork, 1));
         if (item_id != 0U) {
-            const auto payload = game::net::encodeItemSpawn(
-                item_id, center.x, center.y, center.z, pork, 1);
+            const auto payload = game::net::encodeItemSpawn(item_id, center.x, center.y, center.z, pork, 1);
             broadcast(payload);
         }
     }
@@ -1051,7 +1059,6 @@ bool GameApp::damagePig(std::size_t index, glm::vec3 direction) {
     g_log.info("猪被击杀：掉落 Porkchop（场上 {} 件掉落物）", m_entity_world.items().size());
     return true;
 }
-
 
 void GameApp::updateEntities(float dt) {
     if (!m_terrain_world.ready()) {
@@ -1070,8 +1077,8 @@ void GameApp::updateEntities(float dt) {
                 pig.net_id = m_next_pig_id++;
             }
             if (m_announced_pigs.insert(pig.net_id).second) {
-                const auto payload = game::net::encodePigSpawn(
-                    pig.net_id, pig.position.x, pig.position.y, pig.position.z, pig.yaw_degrees);
+                const auto payload = game::net::encodePigSpawn(pig.net_id, pig.position.x, pig.position.y,
+                                                               pig.position.z, pig.yaw_degrees);
                 m_net_server->broadcast(payload);
                 g_log.info("猪      : 同步 id {}（场上 {} 只）", pig.net_id, m_pig_world.pigs().size());
             }
@@ -1092,8 +1099,8 @@ void GameApp::updateEntities(float dt) {
             const mc::ItemStack stack = mc::MakeItemStack(m_data, def->id, 1);
             const std::uint16_t id = m_entity_world.spawnItem(at, stack);
             if (id != 0U) {
-                const auto payload = game::net::encodeItemSpawn(
-                    id, at.x, at.y, at.z, stack.type, static_cast<std::uint16_t>(stack.count));
+                const auto payload = game::net::encodeItemSpawn(id, at.x, at.y, at.z, stack.type,
+                                                                static_cast<std::uint16_t>(stack.count));
                 broadcast(payload);
             }
             g_log.info("spawn   : {} ×1（id {}，场上 {} 件）", m_data.DisplayNameForItem(def->id), id,
@@ -1117,8 +1124,7 @@ void GameApp::updateEntities(float dt) {
                 continue;  // 这件已经请求过，别每帧刷屏。
             }
             m_net_client.requestPickup(item.id);
-            g_log.info("掉落物  : 请求拾取 id {}（距离 {:.2f}）", item.id,
-                       glm::length(item.position - eye));
+            g_log.info("掉落物  : 请求拾取 id {}（距离 {:.2f}）", item.id, glm::length(item.position - eye));
             break;
         }
     } else {
@@ -1128,8 +1134,8 @@ void GameApp::updateEntities(float dt) {
         for (const game::entity::DroppedItem& item : m_entity_world.items()) {
             before.push_back(item.id);
         }
-        const std::size_t picked = m_entity_world.pickupInto(
-            eye, m_state.inventory.data(), m_state.inventory.size(), m_data);
+        const std::size_t picked =
+            m_entity_world.pickupInto(eye, m_state.inventory.data(), m_state.inventory.size(), m_data);
         if (picked > 0U) {
             for (const std::uint16_t id : before) {
                 if (m_entity_world.findItem(id) == nullptr) {
@@ -1149,9 +1155,8 @@ void GameApp::updateEntities(float dt) {
     }
 
     if (m_options.headless && m_frame_index < 2U) {
-        g_log.info("player  : ({:.2f}, {:.2f}, {:.2f}) ground={} 区块 {}", m_player.position.x,
-                   m_player.position.y, m_player.position.z, m_player.on_ground,
-                   m_terrain_world.chunks().size());
+        g_log.info("player  : ({:.2f}, {:.2f}, {:.2f}) ground={} 区块 {}", m_player.position.x, m_player.position.y,
+                   m_player.position.z, m_player.on_ground, m_terrain_world.chunks().size());
     }
 
     // HUD 与准星高亮都从这里的数据源读：has_local_player 不置 true 时 UI 会
@@ -1211,8 +1216,7 @@ void GameApp::syncNetwork(float dt) {
             // 否则它看到的挖/放与其他人不一致。
             std::size_t sent = 0;
             for (const game::world::TerrainWorld::BlockEdit& edit : m_terrain_world.edits()) {
-                if (m_net_server->sendTo(joined.id,
-                                         game::net::encodeBlockEdit(edit.x, edit.y, edit.z, edit.id))) {
+                if (m_net_server->sendTo(joined.id, game::net::encodeBlockEdit(edit.x, edit.y, edit.z, edit.id))) {
                     ++sent;
                 }
             }
@@ -1222,9 +1226,9 @@ void GameApp::syncNetwork(float dt) {
             // 掉落物也要补：晚加入的人否则看不到地上已有的东西。
             std::size_t items_sent = 0;
             for (const game::entity::DroppedItem& item : m_entity_world.items()) {
-                const auto payload = game::net::encodeItemSpawn(
-                    item.id, item.position.x, item.position.y, item.position.z, item.stack.type,
-                    static_cast<std::uint16_t>(item.stack.count));
+                const auto payload =
+                    game::net::encodeItemSpawn(item.id, item.position.x, item.position.y, item.position.z,
+                                               item.stack.type, static_cast<std::uint16_t>(item.stack.count));
                 if (m_net_server->sendTo(joined.id, payload)) {
                     ++items_sent;
                 }
@@ -1237,12 +1241,12 @@ void GameApp::syncNetwork(float dt) {
             for (game::entity::PigWorld::Pig& pig : m_pig_world.pigsMutable()) {
                 if (pig.net_id == 0U) {
                     pig.net_id = m_next_pig_id++;
-                    const auto payload = game::net::encodePigSpawn(
-                        pig.net_id, pig.position.x, pig.position.y, pig.position.z, pig.yaw_degrees);
+                    const auto payload = game::net::encodePigSpawn(pig.net_id, pig.position.x, pig.position.y,
+                                                                   pig.position.z, pig.yaw_degrees);
                     m_net_server->broadcast(payload);
                 }
-                const auto payload = game::net::encodePigSpawn(
-                    pig.net_id, pig.position.x, pig.position.y, pig.position.z, pig.yaw_degrees);
+                const auto payload = game::net::encodePigSpawn(pig.net_id, pig.position.x, pig.position.y,
+                                                               pig.position.z, pig.yaw_degrees);
                 if (m_net_server->sendTo(joined.id, payload)) {
                     ++pigs_sent;
                 }
@@ -1262,8 +1266,7 @@ void GameApp::syncNetwork(float dt) {
             if (glm::length(target - reference) > 8.0F) {
                 continue;
             }
-            const mc::BlockId block =
-                request.action == game::net::EditAction::Break ? mc::AIR_ID : request.block;
+            const mc::BlockId block = request.action == game::net::EditAction::Break ? mc::AIR_ID : request.block;
             if (!m_terrain_world.setBlock(request.x, request.y, request.z, block)) {
                 continue;
             }
@@ -1281,8 +1284,7 @@ void GameApp::syncNetwork(float dt) {
             const glm::vec3 reference = peer != m_remote_players.end()
                                             ? glm::vec3(peer->second.x, peer->second.y + 1.0F, peer->second.z)
                                             : m_player.position;
-            if (glm::length(item->position - reference) >
-                game::entity::EntityWorld::kPickupRadius + 2.0F) {
+            if (glm::length(item->position - reference) > game::entity::EntityWorld::kPickupRadius + 2.0F) {
                 continue;
             }
             const std::uint16_t type = item->stack.type;
@@ -1322,8 +1324,8 @@ void GameApp::syncNetwork(float dt) {
                 if (pig.net_id == 0U) {
                     continue;
                 }
-                const auto payload = game::net::encodePigState(
-                    pig.net_id, pig.position.x, pig.position.y, pig.position.z, pig.yaw_degrees);
+                const auto payload = game::net::encodePigState(pig.net_id, pig.position.x, pig.position.y,
+                                                               pig.position.z, pig.yaw_degrees);
                 m_net_server->broadcast(payload);
             }
         }
@@ -1359,8 +1361,7 @@ void GameApp::syncNetwork(float dt) {
         for (const game::net::BlockEdit& edit : events.edits) {
             // 远处还没加载的区块先记下来，等区块流式加载后再重试；
             // 直接丢弃会让晚加入的客户端永久缺少历史改动。
-            if (!m_terrain_world.setBlock(edit.x, edit.y, edit.z, edit.block) &&
-                m_pending_edits.size() < 4096U) {
+            if (!m_terrain_world.setBlock(edit.x, edit.y, edit.z, edit.block) && m_pending_edits.size() < 4096U) {
                 m_pending_edits.push_back(edit);
             }
         }
@@ -1375,9 +1376,8 @@ void GameApp::syncNetwork(float dt) {
         for (const game::net::ItemSpawn& spawn : events.item_spawns) {
             const mc::ItemStack stack = mc::MakeItemStack(m_data, spawn.type, static_cast<int>(spawn.count));
             if (m_entity_world.spawnItemWithId(spawn.id, glm::vec3(spawn.x, spawn.y, spawn.z), stack) != 0U) {
-                g_log.info("掉落物  : 镜像 id {} {} ×{}（场上 {}）", spawn.id,
-                           m_data.DisplayNameForItem(spawn.type), spawn.count,
-                           m_entity_world.items().size());
+                g_log.info("掉落物  : 镜像 id {} {} ×{}（场上 {}）", spawn.id, m_data.DisplayNameForItem(spawn.type),
+                           spawn.count, m_entity_world.items().size());
             }
         }
         for (const std::uint16_t id : events.item_despawns) {
@@ -1406,8 +1406,7 @@ void GameApp::syncNetwork(float dt) {
             }
         }
         for (const game::net::PigSpawn& spawn : events.pig_spawns) {
-            m_remote_pigs[spawn.id] =
-                RemotePigView{glm::vec3(spawn.x, spawn.y, spawn.z), spawn.yaw_degrees, 0.0F};
+            m_remote_pigs[spawn.id] = RemotePigView{glm::vec3(spawn.x, spawn.y, spawn.z), spawn.yaw_degrees, 0.0F};
             g_log.info("猪      : 镜像 id {}（场上 {} 只）", spawn.id, m_remote_pigs.size());
         }
         for (const game::net::PigState& state_msg : events.pig_states) {
@@ -1554,14 +1553,12 @@ void GameApp::buildScene() {
         m_terrain.addItemBoxes(world, projection * view, m_animation_time_seconds, m_item_boxes);
     }
     if (!m_pure_drop_positions.empty() && m_item_renderer.ready()) {
-        m_item_renderer.addDrops(world, projection * view, m_pure_drop_positions, m_pure_drop_tints,
-                                      0.16F);
+        m_item_renderer.addDrops(world, projection * view, m_pure_drop_positions, m_pure_drop_tints, 0.16F);
     }
 
     // 猪：每只相位不同，逐只采样、逐只提交；联机时渲染镜像，单机渲染本地。
     if (m_pig_renderer.ready() && m_pig_model) {
-        const auto render_pig = [&](glm::vec3 position, float yaw_degrees, float animation_seconds,
-                                    glm::vec4 tint) {
+        const auto render_pig = [&](glm::vec3 position, float yaw_degrees, float animation_seconds, glm::vec4 tint) {
             glm::mat4 model(1.0F);
             model = glm::translate(model, position);
             model = glm::rotate(model, glm::radians(yaw_degrees), glm::vec3(0.0F, 1.0F, 0.0F));
@@ -1571,8 +1568,7 @@ void GameApp::buildScene() {
                 return;
             }
             const float loop_time = std::fmod(animation_seconds, m_pig_animation.duration);
-            const std::vector<glm::mat4> node_locals =
-                mc::sampleAnimation(*m_pig_model, m_pig_animation, loop_time);
+            const std::vector<glm::mat4> node_locals = mc::sampleAnimation(*m_pig_model, m_pig_animation, loop_time);
             m_pig_renderer.addAnimatedInstances(world, projection * view, transform, node_locals, tint);
         };
         if (m_net_client.connected()) {
@@ -1582,8 +1578,7 @@ void GameApp::buildScene() {
             }
         } else {
             for (const game::entity::PigWorld::Pig& pig : m_pig_world.pigs()) {
-                const glm::vec4 tint = pig.flash_seconds > 0.0F ? glm::vec4(1.9F, 0.45F, 0.45F, 1.0F)
-                                                                : glm::vec4(1.0F);
+                const glm::vec4 tint = pig.flash_seconds > 0.0F ? glm::vec4(1.9F, 0.45F, 0.45F, 1.0F) : glm::vec4(1.0F);
                 render_pig(pig.position, pig.yaw_degrees, pig.animation_seconds, tint);
             }
         }
@@ -1613,8 +1608,7 @@ void GameApp::buildScene() {
 
     // 手持方块：模型矩阵先乘投影、push 用单位矩阵，等于钉在相机空间里。
     {
-        const mc::ItemStack& held =
-            m_state.inventory[static_cast<std::size_t>(m_state.hotbar_index)];
+        const mc::ItemStack& held = m_state.inventory[static_cast<std::size_t>(m_state.hotbar_index)];
         const mc::BlockId hand_block = held.isEmpty() ? mc::AIR_ID : m_data.GetItem(held.type).placeBlock;
         if (hand_block != mc::AIR_ID && hand_block != mc::UNKNOWN_ID) {
             const int layer = m_terrain.tileLayer(m_data.Get(hand_block).render.ForTop().tile);
@@ -1674,8 +1668,7 @@ void GameApp::submitRender() {
     m_scene.record(commands);
     commands.end();
 
-    if (!m_options.screenshot.empty() && !m_screenshot_taken &&
-        m_frame_index >= m_options.screenshot_frame) {
+    if (!m_options.screenshot.empty() && !m_screenshot_taken && m_frame_index >= m_options.screenshot_frame) {
         std::vector<std::byte> pixels;
         std::uint32_t shot_width = 0;
         std::uint32_t shot_height = 0;

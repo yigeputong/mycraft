@@ -15,11 +15,10 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <string>
-#include <vector>
-
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <string>
+#include <vector>
 
 #include "MyCraft/core.hpp"
 
@@ -119,9 +118,7 @@ struct GltfModel {
         if (scenes.empty()) {
             return nullptr;
         }
-        const int index = default_scene >= 0 && default_scene < static_cast<int>(scenes.size())
-                              ? default_scene
-                              : 0;
+        const int index = default_scene >= 0 && default_scene < static_cast<int>(scenes.size()) ? default_scene : 0;
         return &scenes[static_cast<std::size_t>(index)];
     }
 };
@@ -134,8 +131,7 @@ struct GltfModel {
 /// 采样一条动画，返回每个节点的局部矩阵（长度 == model.nodes.size()）。
 /// time 会被夹到 [0, duration]；没有通道的节点用 rest TRS。rotation 用
 /// slerp，translation/scale 用线性插值，STEP 通道取前一个关键帧。
-[[nodiscard]] std::vector<glm::mat4> sampleAnimation(const GltfModel& model,
-                                                     const GltfAnimation& animation,
+[[nodiscard]] std::vector<glm::mat4> sampleAnimation(const GltfModel& model, const GltfAnimation& animation,
                                                      float time);
 
 /// 把所有动画合并成一条（旧客户端就是这么播的：4 条腿各一条动画同时放）。

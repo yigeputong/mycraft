@@ -7,17 +7,17 @@ namespace mc {
 namespace {
 
 [[nodiscard]] std::uint64_t steadyNowNanoseconds() noexcept {
-    const auto elapsed =
-        std::chrono::steady_clock::now().time_since_epoch();
-    return static_cast<std::uint64_t>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
+    const auto elapsed = std::chrono::steady_clock::now().time_since_epoch();
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
 }
 
 constexpr double kNanosecondsPerSecond = 1'000'000'000.0;
 
 }  // namespace
 
-std::uint64_t nowNanoseconds() noexcept { return steadyNowNanoseconds(); }
+std::uint64_t nowNanoseconds() noexcept {
+    return steadyNowNanoseconds();
+}
 
 double nowSeconds() noexcept {
     return static_cast<double>(steadyNowNanoseconds()) / kNanosecondsPerSecond;

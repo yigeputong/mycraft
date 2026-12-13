@@ -5,7 +5,6 @@
 // 所以网络上只传"改过的格子"。
 #include <MyCraft/core.hpp>
 #include <MyCraft/platform.hpp>
-
 #include <array>
 #include <chrono>
 #include <csignal>
@@ -15,11 +14,11 @@
 #include <unordered_map>
 #include <vector>
 
+#include "game/app/AppSettings.h"
+#include "game/app/WorldStore.h"
 #include "game/entity/EntityWorld.h"
 #include "game/entity/PigWorld.h"
 #include "game/net/NetSession.h"
-#include "game/app/AppSettings.h"
-#include "game/app/WorldStore.h"
 #include "game/server/WorldGenerator.h"
 #include "game/world/TerrainWorld.h"
 
@@ -36,7 +35,9 @@ constexpr float kAutosaveInterval = 10.0F;
 
 volatile std::sig_atomic_t g_stop = 0;
 
-void onSignal(int) { g_stop = 1; }
+void onSignal(int) {
+    g_stop = 1;
+}
 
 struct PeerWorld {
     glm::vec3 position{0.0F};
@@ -44,12 +45,13 @@ struct PeerWorld {
 };
 
 void printUsage() {
-    std::fputs("用法：mycraft-server [选项]\n"
-               "  --world <id>   打开 saves/<id>（不存在则新建）\n"
-               "  --port <n>     监听端口（默认 47811）\n"
-               "  --name <s>     房主名字（显示在客户端名单里）\n"
-               "  --seed <n>     新世界种子（默认 114514）\n",
-               stdout);
+    std::fputs(
+        "用法：mycraft-server [选项]\n"
+        "  --world <id>   打开 saves/<id>（不存在则新建）\n"
+        "  --port <n>     监听端口（默认 47811）\n"
+        "  --name <s>     房主名字（显示在客户端名单里）\n"
+        "  --seed <n>     新世界种子（默认 114514）\n",
+        stdout);
 }
 
 [[nodiscard]] std::string resolveWorldId(std::string_view requested, std::uint32_t seed) {
@@ -170,8 +172,8 @@ int main(int argc, char* argv[]) {
         mc::shutdown();
         return 1;
     }
-    g_log.info("net     : 监听 0.0.0.0:{}（种子 {}，出生点 {:.1f},{:.1f},{:.1f}）", port, meta->seed, spawn.x,
-               spawn.y, spawn.z);
+    g_log.info("net     : 监听 0.0.0.0:{}（种子 {}，出生点 {:.1f},{:.1f},{:.1f}）", port, meta->seed, spawn.x, spawn.y,
+               spawn.z);
 
     std::unordered_map<std::uint16_t, PeerWorld> peers;
     std::uint64_t saved_revision = terrain.revision();
@@ -193,9 +195,9 @@ int main(int argc, char* argv[]) {
                 }
             }
             for (const game::entity::DroppedItem& item : items.items()) {
-                server.sendTo(joined.id, game::net::encodeItemSpawn(
-                                             item.id, item.position.x, item.position.y, item.position.z,
-                                             item.stack.type, static_cast<std::uint16_t>(item.stack.count)));
+                server.sendTo(joined.id, game::net::encodeItemSpawn(item.id, item.position.x, item.position.y,
+                                                                    item.position.z, item.stack.type,
+                                                                    static_cast<std::uint16_t>(item.stack.count)));
             }
             for (const game::entity::PigWorld::Pig& pig : pigs.pigs()) {
                 server.sendTo(joined.id, game::net::encodePigSpawn(pig.net_id, pig.position.x, pig.position.y,
@@ -213,7 +215,8 @@ int main(int argc, char* argv[]) {
             peer.position = glm::vec3(state.x, state.y, state.z);
             // 没加载的区块补上：方块校验和掉落物物理都要读到它。
             terrain.ensureAround(game::world::worldToChunk(static_cast<int>(std::floor(state.x)), game::CHUNK_SIZE_X),
-                                 game::world::worldToChunk(static_cast<int>(std::floor(state.z)), game::CHUNK_SIZE_Z), 2);
+                                 game::world::worldToChunk(static_cast<int>(std::floor(state.z)), game::CHUNK_SIZE_Z),
+                                 2);
         }
         for (const game::net::BlockEditRequest& request : events.edits) {
             const auto peer = peers.find(request.player_id);
@@ -224,8 +227,7 @@ int main(int argc, char* argv[]) {
                 continue;
             }
             const mc::BlockId old_block = terrain.blockAt(request.x, request.y, request.z);
-            const mc::BlockId block =
-                request.action == game::net::EditAction::Break ? mc::AIR_ID : request.block;
+            const mc::BlockId block = request.action == game::net::EditAction::Break ? mc::AIR_ID : request.block;
             if (!terrain.setBlock(request.x, request.y, request.z, block)) {
                 continue;
             }

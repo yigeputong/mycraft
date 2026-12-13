@@ -27,7 +27,6 @@
 #pragma once
 
 #include <MyCraft/core.hpp>
-
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -70,8 +69,7 @@ enum class Platform : std::uint8_t {
  * \returns 是否为桌面平台。
  */
 [[nodiscard]] constexpr bool isDesktop(Platform platform) noexcept {
-    return platform != Platform::Unknown && platform != Platform::Android &&
-           platform != Platform::IOS;
+    return platform != Platform::Unknown && platform != Platform::Android && platform != Platform::IOS;
 }
 
 /**
@@ -361,8 +359,7 @@ void setAssetsRoot(std::string root);
  * \param extension 扩展名过滤，需带点且忽略大小写；空表示不过滤。
  * \returns 路径列表；目录打不开时带错误描述。
  */
-[[nodiscard]] Expected<std::vector<std::string>> listFiles(std::string_view directory,
-                                                           std::string_view extension = {});
+[[nodiscard]] Expected<std::vector<std::string>> listFiles(std::string_view directory, std::string_view extension = {});
 
 /**
  * 列出目录下的子目录。

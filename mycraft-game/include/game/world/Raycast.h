@@ -31,9 +31,9 @@ class TerrainWorld;
 
 /** 射线命中的结果。 */
 struct RayHit {
-    bool hit = false;       /**< 是否命中方块。 */
-    glm::ivec3 block{0};    /**< 命中的方块坐标（世界坐标，整数格）。 */
-    glm::ivec3 normal{0};   /**< 命中面的法线，指向方块外侧；放置位置 = block + normal。 */
+    bool hit = false;     /**< 是否命中方块。 */
+    glm::ivec3 block{0};  /**< 命中的方块坐标（世界坐标，整数格）。 */
+    glm::ivec3 normal{0}; /**< 命中面的法线，指向方块外侧；放置位置 = block + normal。 */
 };
 
 /**
@@ -45,7 +45,7 @@ struct RayHit {
  * \param max_distance 最远距离，单位是格；超出这个距离视为没打中。
  * \returns 命中结果；没打中时 `hit == false`。
  */
-[[nodiscard]] RayHit raycastBlocks(const TerrainWorld& world, const glm::vec3& origin,
-                                   const glm::vec3& direction, float max_distance);
+[[nodiscard]] RayHit raycastBlocks(const TerrainWorld& world, const glm::vec3& origin, const glm::vec3& direction,
+                                   float max_distance);
 
 }  // namespace game::world

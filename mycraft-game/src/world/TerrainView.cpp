@@ -11,16 +11,15 @@
 
 #include "game/world/TerrainView.h"
 
+#include <MyCraft/asset.hpp>
+#include <MyCraft/core.hpp>
+#include <MyCraft/platform.hpp>
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
-
-#include <MyCraft/asset.hpp>
-#include <MyCraft/core.hpp>
-#include <MyCraft/platform.hpp>
 
 #include "game/world/TerrainWorld.h"
 
@@ -122,9 +121,13 @@ void applyTint(mc::Image& image, const std::string& tint) {
 
 }  // namespace
 
-TerrainView::~TerrainView() { shutdown(); }
+TerrainView::~TerrainView() {
+    shutdown();
+}
 
-glm::vec3 TerrainView::tintFactor(std::string_view tint) { return tintFactorOf(tint); }
+glm::vec3 TerrainView::tintFactor(std::string_view tint) {
+    return tintFactorOf(tint);
+}
 
 bool TerrainView::rebuildAtlas(mc::IDevice& device, std::uint32_t mipmap_levels, float anisotropy) {
     if (m_atlas_images.empty()) {
@@ -134,8 +137,8 @@ bool TerrainView::rebuildAtlas(mc::IDevice& device, std::uint32_t mipmap_levels,
     // 16×16 的方块图集最多 5 级 mip（16→1）。UI 里 0..4 表示“额外降采样几次”，
     // 到这边换算成级数后再按纹理尺寸夹一次，避免向设备申请不存在的级数。
     std::uint32_t max_levels = 1;
-    for (std::uint32_t size = std::max(m_atlas_images.front().width, m_atlas_images.front().height);
-         size > 1; size >>= 1U) {
+    for (std::uint32_t size = std::max(m_atlas_images.front().width, m_atlas_images.front().height); size > 1;
+         size >>= 1U) {
         ++max_levels;
     }
     mipmap_levels = std::clamp(mipmap_levels, 1U, max_levels);
@@ -212,8 +215,7 @@ bool TerrainView::initialize(mc::IDevice& device, const mc::GameData& data, cons
     if (!rebuildAtlas(device, settings.mipmap_levels, settings.anisotropy)) {
         return false;
     }
-    log.info("画质：AO {:.2f}，mip {} 级，各向异性 {:.0f}×", m_ao_strength, m_atlas_mip_levels,
-             m_atlas_anisotropy);
+    log.info("画质：AO {:.2f}，mip {} 级，各向异性 {:.0f}×", m_ao_strength, m_atlas_mip_levels, m_atlas_anisotropy);
 
     // ---- 2. 着色器与管线 ----
     const mc::Backend backend = device.backend();
@@ -235,7 +237,7 @@ bool TerrainView::initialize(mc::IDevice& device, const mc::GameData& data, cons
     // 顶点顺序沿用旧实现（按 GL 的 Y 向上、逆时针为正面写的）。引擎现在用
     // Vulkan/D3D 的裁剪空间（Y 向下），同一个三角形在 NDC 里绕序反转，所以
     // 这里仍然声明逆时针为正面——两者相抵，外表面才会被留下。
-        // 顶点顺序是"右手系、Y 向上、从外侧看逆时针"写的；引擎的裁剪空间是 Y 向下
+    // 顶点顺序是"右手系、Y 向上、从外侧看逆时针"写的；引擎的裁剪空间是 Y 向下
     // （Vulkan/D3D 约定），同一个三角形在 NDC 里绕序反转，所以这里按顺时针声明正面。
     pipeline_desc.state.rasterizer.front_face = mc::FrontFace::Clockwise;
     pipeline_desc.color_format = mc::TextureFormat::RGBA8_UNorm;
@@ -314,8 +316,8 @@ void TerrainView::sync(mc::IDevice& device, const TerrainWorld& world) {
             continue;
         }
         const auto sky = [&world](int wx, int wy, int wz) { return world.skyAt(wx, wy, wz); };
-    const auto block_light = [&world](int wx, int wy, int wz) { return world.blockLightAt(wx, wy, wz); };
-    ChunkMesh mesh = buildChunkMesh(chunk, world.data(), *m_layers, sky, block_light, at);
+        const auto block_light = [&world](int wx, int wy, int wz) { return world.blockLightAt(wx, wy, wz); };
+        ChunkMesh mesh = buildChunkMesh(chunk, world.data(), *m_layers, sky, block_light, at);
         if (mesh.vertices.empty() && mesh.sprite_vertices.empty()) {
             // 空区块（整块空气）也要记一笔，否则每帧都会重新网格化它。
             m_chunks.emplace(key, ChunkGpu{});
@@ -431,8 +433,8 @@ mc::TextureHandle TerrainView::depthTarget(mc::IDevice& device, std::uint32_t wi
     return m_depth.handle();
 }
 
-void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_projection,
-                             float animation_time_seconds, const ViewCull& cull) const {
+void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_projection, float animation_time_seconds,
+                             const ViewCull& cull) const {
     if (!m_ready || !m_atlas.valid() || !m_pipeline.valid()) {
         return;
     }
@@ -532,8 +534,8 @@ void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_project
     }
 }
 
-void TerrainView::addItemBoxes(mc::RenderPass& pass, const glm::mat4& view_projection,
-                               float animation_time_seconds, std::span<const ItemBox> boxes) {
+void TerrainView::addItemBoxes(mc::RenderPass& pass, const glm::mat4& view_projection, float animation_time_seconds,
+                               std::span<const ItemBox> boxes) {
     if (!m_ready || m_device == nullptr || !m_pipeline.valid() || !m_atlas.valid() || boxes.empty()) {
         return;
     }
@@ -647,8 +649,8 @@ void TerrainView::addItemBoxes(mc::RenderPass& pass, const glm::mat4& view_proje
             indices.push_back(first + 3);
         }
     }
-    const std::span<const std::byte> vertex_bytes{
-        reinterpret_cast<const std::byte*>(vertices.data()), vertices.size() * sizeof(TerrainVertex)};
+    const std::span<const std::byte> vertex_bytes{reinterpret_cast<const std::byte*>(vertices.data()),
+                                                  vertices.size() * sizeof(TerrainVertex)};
     const std::span<const std::byte> index_bytes{reinterpret_cast<const std::byte*>(indices.data()),
                                                  indices.size() * sizeof(std::uint32_t)};
     m_device->updateBuffer(m_item_vertex_buffer.handle(), 0, vertex_bytes);

@@ -50,8 +50,7 @@ struct EnumerationState {
     std::vector<std::string> entries;
 };
 
-SDL_EnumerationResult SDLCALL onDirectoryEntry(void* userdata, const char* /*directory*/,
-                                               const char* name) {
+SDL_EnumerationResult SDLCALL onDirectoryEntry(void* userdata, const char* /*directory*/, const char* name) {
     auto* state = static_cast<EnumerationState*>(userdata);
     if (name == nullptr) {
         return SDL_ENUM_CONTINUE;
@@ -74,8 +73,7 @@ SDL_EnumerationResult SDLCALL onDirectoryEntry(void* userdata, const char* /*dir
     if (info.type != SDL_PATHTYPE_FILE) {
         return SDL_ENUM_CONTINUE;
     }
-    if (!state->extension.empty() &&
-        lowercase(pathExtension(name)) != lowercase(state->extension)) {
+    if (!state->extension.empty() && lowercase(pathExtension(name)) != lowercase(state->extension)) {
         return SDL_ENUM_CONTINUE;
     }
 
@@ -83,9 +81,8 @@ SDL_EnumerationResult SDLCALL onDirectoryEntry(void* userdata, const char* /*dir
     return SDL_ENUM_CONTINUE;
 }
 
-[[nodiscard]] Expected<std::vector<std::string>> enumerate(std::string_view directory,
-                                                          std::string_view extension,
-                                                          bool want_directories) {
+[[nodiscard]] Expected<std::vector<std::string>> enumerate(std::string_view directory, std::string_view extension,
+                                                           bool want_directories) {
     EnumerationState state;
     state.directory = resolvePath(directory);
     state.extension = std::string{extension};
@@ -149,18 +146,17 @@ bool pathIsAbsolute(std::string_view path) {
     if (path.empty()) {
         return false;
     }
-if constexpr (kPlatformWindows) {
-    // "C:\..." 或 "C:/..."
-    if (path.size() >= 3 && (std::isalpha(static_cast<unsigned char>(path[0])) != 0) && path[1] == ':' &&
-        (path[2] == '\\' || path[2] == '/')) {
-        return true;
+    if constexpr (kPlatformWindows) {
+        // "C:\..." 或 "C:/..."
+        if (path.size() >= 3 && (std::isalpha(static_cast<unsigned char>(path[0])) != 0) && path[1] == ':' &&
+            (path[2] == '\\' || path[2] == '/')) {
+            return true;
+        }
+        // UNC：\\server\share
+        if (path.size() >= 2 && (path[0] == '\\' || path[0] == '/') && (path[1] == '\\' || path[1] == '/')) {
+            return true;
+        }
     }
-    // UNC：\\server\share
-    if (path.size() >= 2 && (path[0] == '\\' || path[0] == '/') &&
-        (path[1] == '\\' || path[1] == '/')) {
-        return true;
-    }
-}
     return path[0] == '/';
 }
 
@@ -287,8 +283,8 @@ Status writeFileBytes(std::string_view path, std::span<const std::byte> bytes) {
 }
 
 Status writeFileText(std::string_view path, std::string_view text) {
-    return writeFileBytes(path, std::span<const std::byte>{
-                                    reinterpret_cast<const std::byte*>(text.data()), text.size()});
+    return writeFileBytes(path,
+                          std::span<const std::byte>{reinterpret_cast<const std::byte*>(text.data()), text.size()});
 }
 
 Status writeFileAtomic(std::string_view path, std::string_view text) {
@@ -333,8 +329,7 @@ Status ensureDirectory(std::string_view path) {
 // 枚举
 // =============================================================================
 
-Expected<std::vector<std::string>> listFiles(std::string_view directory,
-                                             std::string_view extension) {
+Expected<std::vector<std::string>> listFiles(std::string_view directory, std::string_view extension) {
     return enumerate(directory, extension, false);
 }
 

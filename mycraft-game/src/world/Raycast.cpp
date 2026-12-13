@@ -56,8 +56,7 @@ RayHit raycastBlocks(const TerrainWorld& world, const glm::vec3& origin, const g
                             dir.z == 0.0F ? kInfinity : std::abs(1.0F / dir.z)};
 
     // 到下一次跨过各轴边界的 t。
-    glm::vec3 t_max{boundaryT(origin.x, cell.x, step.x, dir.x),
-                    boundaryT(origin.y, cell.y, step.y, dir.y),
+    glm::vec3 t_max{boundaryT(origin.x, cell.x, step.x, dir.x), boundaryT(origin.y, cell.y, step.y, dir.y),
                     boundaryT(origin.z, cell.z, step.z, dir.z)};
 
     // 起点已经在方块里（卡在墙里）：按"朝上"处理，至少还能放方块。

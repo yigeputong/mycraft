@@ -88,11 +88,11 @@ struct RenderPacket {
      */
     bool wide_indices = false;
 
-    std::uint32_t texture_count = 0;                          /**< 绑定的贴图数。 */
-    TextureHandle textures[kMaxPacketTextures]{};             /**< 贴图，下标即 binding。 */
+    std::uint32_t texture_count = 0;              /**< 绑定的贴图数。 */
+    TextureHandle textures[kMaxPacketTextures]{}; /**< 贴图，下标即 binding。 */
 
-    std::uint32_t push_size = 0;                              /**< push constant 字节数。 */
-    std::byte push_constants[kMaxPushConstantBytes]{};        /**< push constant 内容。 */
+    std::uint32_t push_size = 0;                       /**< push constant 字节数。 */
+    std::byte push_constants[kMaxPushConstantBytes]{}; /**< push constant 内容。 */
 
     /**
      * 间接绘制。
@@ -101,7 +101,7 @@ struct RenderPacket {
      * 这是把「计数来源」写清楚——引擎不去猜这一包该用 draw 还是 drawIndexedIndirect。
      */
     BufferHandle indirect_buffer{};
-    std::uint32_t indirect_count = 0; /**< 命令条数。 */
+    std::uint32_t indirect_count = 0;                            /**< 命令条数。 */
     std::uint32_t indirect_stride = sizeof(DrawIndirectCommand); /**< 每条命令的步长。 */
 
     float depth = 0.0f; /**< 透明排序用：越大越远（先画远的）。 */
@@ -259,8 +259,7 @@ inline bool canMergePackets(const RenderPacket& head, const RenderPacket& next,
             return false;
         }
     }
-    if (head.push_size != 0 &&
-        std::memcmp(head.push_constants, next.push_constants, head.push_size) != 0) {
+    if (head.push_size != 0 && std::memcmp(head.push_constants, next.push_constants, head.push_size) != 0) {
         return false;
     }
     // 索引段必须首尾相接，否则相减出来的区间会覆盖中间的别人的索引
@@ -542,8 +541,7 @@ public:
                 // 裁剪框：只有声明了才改；一旦改过，后面不裁剪的包要显式恢复满目标，
                 // 否则会继承上一包的裁剪框
                 if (head.scissor_width != 0) {
-                    commands.setScissor(head.scissor_x, head.scissor_y, head.scissor_width,
-                                        head.scissor_height);
+                    commands.setScissor(head.scissor_x, head.scissor_y, head.scissor_width, head.scissor_height);
                     scissor_active = true;
                 } else if (scissor_active && m_extent_width != 0 && m_extent_height != 0) {
                     commands.setScissor(0, 0, m_extent_width, m_extent_height);
@@ -558,14 +556,12 @@ public:
                     commands.bindTexture(head.textures[t], t);
                 }
                 if (head.push_size != 0) {
-                    commands.pushConstants(
-                        std::span<const std::byte>(head.push_constants, head.push_size));
+                    commands.pushConstants(std::span<const std::byte>(head.push_constants, head.push_size));
                 }
 
                 if (head.indirect_buffer.valid()) {
                     // 计数在 GPU 上：这里只说明从哪个缓冲、按什么步长读几条
-                    commands.drawIndexedIndirect(head.indirect_buffer, 0, head.indirect_count,
-                                                 head.indirect_stride);
+                    commands.drawIndexedIndirect(head.indirect_buffer, 0, head.indirect_count, head.indirect_stride);
                     ++m_last_draw_count;
                     ++i;
                     continue;
@@ -584,8 +580,8 @@ public:
                 }
 
                 ++m_last_draw_count;
-                commands.drawIndexed(merged_index_count, head.instance_count, head.first_index,
-                                     head.base_vertex, head.first_instance);
+                commands.drawIndexed(merged_index_count, head.instance_count, head.first_index, head.base_vertex,
+                                     head.first_instance);
                 i = next;
             }
 

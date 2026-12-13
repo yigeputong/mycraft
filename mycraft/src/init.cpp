@@ -3,11 +3,9 @@
 
 #include "MyCraft/core.hpp"
 #include "MyCraft/platform.hpp"
-
-#include "platform_internal.hpp"
 #include "SDL3/SDL_error.h"
-
 #include "SDL3/SDL_init.h"
+#include "platform_internal.hpp"
 #define SDL_MAIN_HANDLED
 #include "SDL3/SDL_main.h"
 #undef SDL_MAIN_HANDLED
@@ -49,8 +47,7 @@ Status init(const Config& config) {
     // 不再有"shaders 相对 exe、textures 相对 assets"两套说法。
     setAssetsRoot(config.assets_root);
 
-    SDL_SetAppMetadata(g_config.app_name.c_str(), g_config.version.c_str(),
-                       g_config.org_name.c_str());
+    SDL_SetAppMetadata(g_config.app_name.c_str(), g_config.version.c_str(), g_config.org_name.c_str());
 
     // 进程若以"DPI 不感知"启动，系统会把整个窗口内容按 150%/200% 拉伸，
     // 而帧缓冲仍是 1280x720——画面和字体都会发虚，UI 也拿不到真实像素密度。
@@ -67,11 +64,8 @@ Status init(const Config& config) {
 
     g_initialized = 1;
 
-    g_core_log.debug("{} {} on {} (features={:#04x}, assets=\"{}\")",
-                    g_config.app_name, g_config.version,
-                    platformName(currentPlatform()),
-                    static_cast<unsigned>(g_config.features),
-                    g_config.assets_root);
+    g_core_log.debug("{} {} on {} (features={:#04x}, assets=\"{}\")", g_config.app_name, g_config.version,
+                     platformName(currentPlatform()), static_cast<unsigned>(g_config.features), g_config.assets_root);
     return ok();
 }
 
@@ -90,10 +84,16 @@ void shutdown() {
     g_config = Config{};
 }
 
-bool initialized() noexcept { return g_initialized != 0; }
+bool initialized() noexcept {
+    return g_initialized != 0;
+}
 
-Feature features() noexcept { return g_config.features; }
+Feature features() noexcept {
+    return g_config.features;
+}
 
-const Config& config() noexcept { return g_config; }
+const Config& config() noexcept {
+    return g_config;
+}
 
 }  // namespace mc

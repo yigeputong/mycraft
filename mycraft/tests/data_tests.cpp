@@ -1,10 +1,8 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
-
 #include <MyCraft/data.hpp>
 #include <MyCraft/platform.hpp>
-
 #include <algorithm>
+#include <doctest/doctest.h>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -26,17 +24,15 @@ void writeJson(const std::filesystem::path& file, std::string_view content) {
 }
 
 std::size_t errorCount(const std::vector<mc::Diagnostic>& diags) {
-    return std::ranges::count_if(diags, [](const mc::Diagnostic& diag) {
-        return diag.severity == mc::Severity::Error;
-    });
+    return std::ranges::count_if(diags,
+                                 [](const mc::Diagnostic& diag) { return diag.severity == mc::Severity::Error; });
 }
 
 }  // namespace
 
 TEST_CASE("DataLoader：缺少 properties 的文件被安全拒绝") {
     const auto root = freshTempDir("mc-test-data-missing-properties");
-    writeJson(root / "data/blocks/stone.json",
-              R"({"render":{"tiles":{"all":"block/stone"}}})");
+    writeJson(root / "data/blocks/stone.json", R"({"render":{"tiles":{"all":"block/stone"}}})");
 
     mc::GameData data;
     const auto diags = mc::DataLoader::Load(root.generic_string(), data);

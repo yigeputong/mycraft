@@ -36,7 +36,6 @@
 static_assert(mc::kEnableNet, "MyCraft: net 模块未启用（CMake 里打开 MC_ENABLE_NET）");
 
 #include <MyCraft/core.hpp>
-
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -109,8 +108,7 @@ public:
      * \param timeout 等多久；`0` 表示只看当前缓冲区，不等待。
      * \returns 见 NetPoll。
      */
-    NetPoll receive(std::vector<std::byte>& payload,
-                    std::chrono::milliseconds timeout = std::chrono::milliseconds{0});
+    NetPoll receive(std::vector<std::byte>& payload, std::chrono::milliseconds timeout = std::chrono::milliseconds{0});
 
     /**
      * 作为客户端连到对端。
@@ -169,8 +167,7 @@ public:
      * \param timeout 等多久；`0` 表示立刻返回。
      * \returns NetPoll::Message 表示接到了；Empty 表示还没有人连进来。
      */
-    NetPoll accept(NetChannel& out,
-                   std::chrono::milliseconds timeout = std::chrono::milliseconds{0});
+    NetPoll accept(NetChannel& out, std::chrono::milliseconds timeout = std::chrono::milliseconds{0});
 
 private:
     explicit NetListener(std::unique_ptr<detail::NetListenerState> state) noexcept;

@@ -1,11 +1,9 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
-
 #include <MyCraft/platform.hpp>
-
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <doctest/doctest.h>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -50,17 +48,17 @@ TEST_CASE("pathExtension：只认文件名里的最后一个点") {
 }
 
 TEST_CASE("pathIsAbsolute：Windows 驱动器 / UNC / 根路径") {
-if constexpr (mc::kPlatformWindows) {
-    // 注意：这些用例只在 Windows 上成立，测试文件里允许用平台宏。
-    CHECK(mc::pathIsAbsolute("C:/x"));
-    CHECK(mc::pathIsAbsolute("C:\\x"));
-    CHECK(mc::pathIsAbsolute("C:/"));
-    CHECK(mc::pathIsAbsolute("//server/share"));
-    CHECK(mc::pathIsAbsolute("\\\\server\\share"));
-    CHECK_FALSE(mc::pathIsAbsolute("C:x"));
-    CHECK_FALSE(mc::pathIsAbsolute("x/y"));
-    CHECK_FALSE(mc::pathIsAbsolute(""));
-}
+    if constexpr (mc::kPlatformWindows) {
+        // 注意：这些用例只在 Windows 上成立，测试文件里允许用平台宏。
+        CHECK(mc::pathIsAbsolute("C:/x"));
+        CHECK(mc::pathIsAbsolute("C:\\x"));
+        CHECK(mc::pathIsAbsolute("C:/"));
+        CHECK(mc::pathIsAbsolute("//server/share"));
+        CHECK(mc::pathIsAbsolute("\\\\server\\share"));
+        CHECK_FALSE(mc::pathIsAbsolute("C:x"));
+        CHECK_FALSE(mc::pathIsAbsolute("x/y"));
+        CHECK_FALSE(mc::pathIsAbsolute(""));
+    }
     CHECK(mc::pathIsAbsolute("/x"));
 }
 
@@ -96,7 +94,7 @@ TEST_CASE("Clock / nowNanoseconds：单调递增") {
 
     clock.reset();
     const std::uint64_t reset_elapsed = clock.elapsedNanoseconds();
-    CHECK(reset_elapsed < 1'000'000); // reset 后几乎为 0（第一次 tick 前可能已有极小的设置开销）。
+    CHECK(reset_elapsed < 1'000'000);  // reset 后几乎为 0（第一次 tick 前可能已有极小的设置开销）。
     CHECK(clock.elapsedSeconds() < 0.01);
 }
 

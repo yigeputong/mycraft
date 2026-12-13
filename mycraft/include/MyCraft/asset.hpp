@@ -35,16 +35,15 @@ namespace mc {
  * 原始格式只会把问题推到装配阶段。
  */
 struct Image {
-    std::uint32_t width = 0;      /**< 像素宽。 */
-    std::uint32_t height = 0;     /**< 像素高。 */
-    std::vector<std::byte> rgba;  /**< 紧密排列、行优先、自上而下。 */
+    std::uint32_t width = 0;     /**< 像素宽。 */
+    std::uint32_t height = 0;    /**< 像素高。 */
+    std::vector<std::byte> rgba; /**< 紧密排列、行优先、自上而下。 */
 
     /**
      * \returns 尺寸与字节数是否自洽。
      */
     [[nodiscard]] bool valid() const noexcept {
-        return width != 0 && height != 0 &&
-               rgba.size() == static_cast<std::size_t>(width) * height * 4;
+        return width != 0 && height != 0 && rgba.size() == static_cast<std::size_t>(width) * height * 4;
     }
 };
 
@@ -69,8 +68,7 @@ Expected<Image> loadImage(std::string_view path);
  * \param sampler 采样器参数。
  * \returns 贴图；失败时带错误描述。
  */
-Expected<TextureRef> createTextureArray(IDevice& device, std::span<const Image> layers,
-                                        std::uint32_t mip_levels = 1,
+Expected<TextureRef> createTextureArray(IDevice& device, std::span<const Image> layers, std::uint32_t mip_levels = 1,
                                         const SamplerDesc& sampler = {});
 
 /**
@@ -84,7 +82,6 @@ Expected<TextureRef> createTextureArray(IDevice& device, std::span<const Image> 
  * \param stage 阶段，决定文件后缀（.vert / .frag / .comp）。
  * \returns 着色器；文件缺失或编译失败时返回无效句柄，并把原因写进日志。
  */
-ShaderRef loadShader(IDevice& device, Backend backend, std::string_view name,
-                     ShaderStage stage);
+ShaderRef loadShader(IDevice& device, Backend backend, std::string_view name, ShaderStage stage);
 
 }  // namespace mc

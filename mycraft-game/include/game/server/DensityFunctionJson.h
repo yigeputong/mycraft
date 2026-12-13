@@ -1,6 +1,7 @@
 #pragma once
-#include "game/server/DensityFunction.h"
 #include <nlohmann/json_fwd.hpp>
+
+#include "game/server/DensityFunction.h"
 
 namespace game::server {
 
@@ -12,4 +13,4 @@ public:
     static DFPtr Create(const nlohmann::json& j, const PerlinNoise& noise);
 };
 
-} // namespace game::server
+}  // namespace game::server

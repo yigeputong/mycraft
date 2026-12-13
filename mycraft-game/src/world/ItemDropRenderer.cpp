@@ -11,13 +11,11 @@
 
 #include "game/world/ItemDropRenderer.h"
 
-#include <array>
-#include <cstring>
-
-#include <glm/gtc/matrix_transform.hpp>
-
 #include <MyCraft/asset.hpp>
 #include <MyCraft/core.hpp>
+#include <array>
+#include <cstring>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "game/world/TerrainVertex.h"
 
@@ -144,11 +142,8 @@ bool ItemDropRenderer::initialize(mc::IDevice& device) {
     return true;
 }
 
-void ItemDropRenderer::addDrops(mc::RenderPass& pass,
-                                const glm::mat4& view_projection,
-                                std::span<const glm::vec3> positions,
-                                std::span<const glm::vec4> tints,
-                                float size) {
+void ItemDropRenderer::addDrops(mc::RenderPass& pass, const glm::mat4& view_projection,
+                                std::span<const glm::vec3> positions, std::span<const glm::vec4> tints, float size) {
     if (!m_ready || positions.size() != tints.size()) {
         return;
     }
@@ -164,8 +159,7 @@ void ItemDropRenderer::addDrops(mc::RenderPass& pass,
 
         PushConstants push;
         push.view_projection = view_projection;
-        push.model = glm::translate(glm::mat4(1.0F), positions[i]) *
-                     glm::scale(glm::mat4(1.0F), glm::vec3(size));
+        push.model = glm::translate(glm::mat4(1.0F), positions[i]) * glm::scale(glm::mat4(1.0F), glm::vec3(size));
         push.tint = tints[i];
         packet.push_size = sizeof(PushConstants);
         std::memcpy(packet.push_constants, &push, sizeof(PushConstants));

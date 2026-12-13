@@ -11,14 +11,13 @@
 
 #include "game/net/NetSession.h"
 
-#include "game/net/Protocol.h"
-
 #include <MyCraft/core.hpp>
-
 #include <algorithm>
-#include <format>
 #include <chrono>
 #include <cstring>
+#include <format>
+
+#include "game/net/Protocol.h"
 
 namespace game::net {
 
@@ -37,8 +36,8 @@ bool isType(std::span<const std::byte> payload, MessageType type) {
 // NetServer
 // ---------------------------------------------------------------------------
 
-Status NetServer::start(std::string_view bind_host, std::uint16_t port, std::uint32_t seed,
-                        std::string_view host_name, float spawn_x, float spawn_y, float spawn_z) {
+Status NetServer::start(std::string_view bind_host, std::uint16_t port, std::uint32_t seed, std::string_view host_name,
+                        float spawn_x, float spawn_y, float spawn_z) {
     m_host_name = std::string(host_name);
     auto listener = mc::NetListener::open(bind_host, port);
     if (!listener) {
@@ -203,47 +202,47 @@ void NetServer::pump(float dt, ServerEvents& events) {
 
         const auto type = static_cast<MessageType>(static_cast<std::uint8_t>(payload.front()));
         switch (type) {
-        case MessageType::PlayerState: {
-            auto state = decodePlayerState(payload.subspan(1U));
-            if (state) {
-                peer.position = glm::vec3(state->x, state->y, state->z);
-                peer.has_position = true;
-                events.states.push_back(*state);
-                // 转发给其它客户端：它们要看到这个人的移动。
-                const auto bytes = encodePlayerState(*state);
-                broadcastExcept(bytes, peer.id);
+            case MessageType::PlayerState: {
+                auto state = decodePlayerState(payload.subspan(1U));
+                if (state) {
+                    peer.position = glm::vec3(state->x, state->y, state->z);
+                    peer.has_position = true;
+                    events.states.push_back(*state);
+                    // 转发给其它客户端：它们要看到这个人的移动。
+                    const auto bytes = encodePlayerState(*state);
+                    broadcastExcept(bytes, peer.id);
+                }
+                break;
             }
-            break;
-        }
-        case MessageType::BlockEditRequest: {
-            auto request = decodeBlockEditRequest(payload.subspan(1U));
-            if (request) {
-                request->player_id = peer.id;
-                events.edits.push_back(*request);
-                g_log.debug("net     : 客户端 {} 请求改方块 ({},{},{}) -> {}", peer.id, request->x,
-                            request->y, request->z, request->block);
+            case MessageType::BlockEditRequest: {
+                auto request = decodeBlockEditRequest(payload.subspan(1U));
+                if (request) {
+                    request->player_id = peer.id;
+                    events.edits.push_back(*request);
+                    g_log.debug("net     : 客户端 {} 请求改方块 ({},{},{}) -> {}", peer.id, request->x, request->y,
+                                request->z, request->block);
+                }
+                break;
             }
-            break;
-        }
-        case MessageType::ItemPickupRequest: {
-            auto request = decodeItemPickupRequest(payload.subspan(1U));
-            if (request) {
-                request->player_id = peer.id;
-                events.item_requests.push_back(*request);
+            case MessageType::ItemPickupRequest: {
+                auto request = decodeItemPickupRequest(payload.subspan(1U));
+                if (request) {
+                    request->player_id = peer.id;
+                    events.item_requests.push_back(*request);
+                }
+                break;
             }
-            break;
-        }
-        case MessageType::ItemDropRequest: {
-            auto request = decodeItemDropRequest(payload.subspan(1U));
-            if (request) {
-                request->player_id = peer.id;
-                events.item_drops.push_back(*request);
+            case MessageType::ItemDropRequest: {
+                auto request = decodeItemDropRequest(payload.subspan(1U));
+                if (request) {
+                    request->player_id = peer.id;
+                    events.item_drops.push_back(*request);
+                }
+                break;
             }
-            break;
-        }
-        default:
-            // 未知类型：忽略，便于以后加消息不打断老客户端。
-            break;
+            default:
+                // 未知类型：忽略，便于以后加消息不打断老客户端。
+                break;
         }
         ++i;
     }
@@ -253,8 +252,8 @@ void NetServer::pump(float dt, ServerEvents& events) {
 // NetClient
 // ---------------------------------------------------------------------------
 
-Expected<ServerWelcome> NetClient::connect(std::string_view host, std::uint16_t port,
-                                           std::string_view name, float timeout_seconds) {
+Expected<ServerWelcome> NetClient::connect(std::string_view host, std::uint16_t port, std::string_view name,
+                                           float timeout_seconds) {
     auto channel = mc::NetChannel::connect(host, port, std::chrono::milliseconds{5000});
     if (!channel) {
         return failAs<ServerWelcome>(std::format("连接 {}:{} 失败：{}", host, port, mc::errorText(channel.error())));
@@ -268,8 +267,9 @@ Expected<ServerWelcome> NetClient::connect(std::string_view host, std::uint16_t 
         return failAs<ServerWelcome>("发送 hello 失败");
     }
 
-    const auto deadline = std::chrono::steady_clock::now() +
-                          std::chrono::milliseconds{static_cast<int>(std::clamp(timeout_seconds, 0.5F, 30.0F) * 1000.0F)};
+    const auto deadline =
+        std::chrono::steady_clock::now() +
+        std::chrono::milliseconds{static_cast<int>(std::clamp(timeout_seconds, 0.5F, 30.0F) * 1000.0F)};
     while (std::chrono::steady_clock::now() < deadline) {
         std::vector<std::byte> inbox;
         const mc::NetPoll poll = m_channel.receive(inbox, std::chrono::milliseconds{50});
@@ -284,8 +284,7 @@ Expected<ServerWelcome> NetClient::connect(std::string_view host, std::uint16_t 
         if (isType(payload, MessageType::ServerReject)) {
             auto reason = decodeServerReject(payload.subspan(1U));
             m_channel.close();
-            return failAs<ServerWelcome>(
-                std::format("服务器拒绝连接：{}", reason ? *reason : std::string("原因未知")));
+            return failAs<ServerWelcome>(std::format("服务器拒绝连接：{}", reason ? *reason : std::string("原因未知")));
         }
         if (isType(payload, MessageType::ServerWelcome)) {
             auto welcome = decodeServerWelcome(payload.subspan(1U));
@@ -295,8 +294,8 @@ Expected<ServerWelcome> NetClient::connect(std::string_view host, std::uint16_t 
             }
             if (welcome->version != kProtocolVersion) {
                 m_channel.close();
-                return failAs<ServerWelcome>(std::format("协议版本不一致（服务器 {} / 本地 {}）", welcome->version,
-                                                         kProtocolVersion));
+                return failAs<ServerWelcome>(
+                    std::format("协议版本不一致（服务器 {} / 本地 {}）", welcome->version, kProtocolVersion));
             }
             m_player_id = welcome->player_id;
             m_seed = welcome->seed;
@@ -328,8 +327,7 @@ void NetClient::sendState(const RemotePlayerState& state) {
     }
 }
 
-void NetClient::requestEdit(EditAction action, std::int32_t x, std::int32_t y, std::int32_t z,
-                            std::uint16_t block) {
+void NetClient::requestEdit(EditAction action, std::int32_t x, std::int32_t y, std::int32_t z, std::uint16_t block) {
     if (!m_channel.valid()) {
         return;
     }
@@ -349,8 +347,8 @@ void NetClient::requestPickup(std::uint16_t item_id) {
     }
 }
 
-void NetClient::requestDrop(float x, float y, float z, float vx, float vy, float vz,
-                            std::uint16_t type, std::uint16_t count) {
+void NetClient::requestDrop(float x, float y, float z, float vx, float vy, float vz, std::uint16_t type,
+                            std::uint16_t count) {
     if (!m_channel.valid()) {
         return;
     }
@@ -385,58 +383,58 @@ void NetClient::pump(ClientEvents& events) {
         }
         const auto type = static_cast<MessageType>(static_cast<std::uint8_t>(payload.front()));
         switch (type) {
-        case MessageType::PlayerJoined:
-            if (auto joined = decodePlayerJoined(payload.subspan(1U))) {
-                events.joined.push_back(*joined);
-            }
-            break;
-        case MessageType::PlayerLeft:
-            if (auto id = decodePlayerLeft(payload.subspan(1U))) {
-                events.left.push_back(*id);
-            }
-            break;
-        case MessageType::PlayerState:
-            if (auto state = decodePlayerState(payload.subspan(1U))) {
-                events.states.push_back(*state);
-            }
-            break;
-        case MessageType::BlockEdit:
-            if (auto edit = decodeBlockEdit(payload.subspan(1U))) {
-                events.edits.push_back(*edit);
-            }
-            break;
-        case MessageType::ItemSpawn:
-            if (auto spawn = decodeItemSpawn(payload.subspan(1U))) {
-                events.item_spawns.push_back(*spawn);
-            }
-            break;
-        case MessageType::ItemDespawn:
-            if (auto id = decodeItemDespawn(payload.subspan(1U))) {
-                events.item_despawns.push_back(*id);
-            }
-            break;
-        case MessageType::ItemTaken:
-            if (auto taken = decodeItemTaken(payload.subspan(1U))) {
-                events.item_taken.push_back(*taken);
-            }
-            break;
-        case MessageType::PigSpawn:
-            if (auto spawn = decodePigSpawn(payload.subspan(1U))) {
-                events.pig_spawns.push_back(*spawn);
-            }
-            break;
-        case MessageType::PigDespawn:
-            if (auto id = decodePigDespawn(payload.subspan(1U))) {
-                events.pig_despawns.push_back(*id);
-            }
-            break;
-        case MessageType::PigState:
-            if (auto state = decodePigState(payload.subspan(1U))) {
-                events.pig_states.push_back(*state);
-            }
-            break;
-        default:
-            break;
+            case MessageType::PlayerJoined:
+                if (auto joined = decodePlayerJoined(payload.subspan(1U))) {
+                    events.joined.push_back(*joined);
+                }
+                break;
+            case MessageType::PlayerLeft:
+                if (auto id = decodePlayerLeft(payload.subspan(1U))) {
+                    events.left.push_back(*id);
+                }
+                break;
+            case MessageType::PlayerState:
+                if (auto state = decodePlayerState(payload.subspan(1U))) {
+                    events.states.push_back(*state);
+                }
+                break;
+            case MessageType::BlockEdit:
+                if (auto edit = decodeBlockEdit(payload.subspan(1U))) {
+                    events.edits.push_back(*edit);
+                }
+                break;
+            case MessageType::ItemSpawn:
+                if (auto spawn = decodeItemSpawn(payload.subspan(1U))) {
+                    events.item_spawns.push_back(*spawn);
+                }
+                break;
+            case MessageType::ItemDespawn:
+                if (auto id = decodeItemDespawn(payload.subspan(1U))) {
+                    events.item_despawns.push_back(*id);
+                }
+                break;
+            case MessageType::ItemTaken:
+                if (auto taken = decodeItemTaken(payload.subspan(1U))) {
+                    events.item_taken.push_back(*taken);
+                }
+                break;
+            case MessageType::PigSpawn:
+                if (auto spawn = decodePigSpawn(payload.subspan(1U))) {
+                    events.pig_spawns.push_back(*spawn);
+                }
+                break;
+            case MessageType::PigDespawn:
+                if (auto id = decodePigDespawn(payload.subspan(1U))) {
+                    events.pig_despawns.push_back(*id);
+                }
+                break;
+            case MessageType::PigState:
+                if (auto state = decodePigState(payload.subspan(1U))) {
+                    events.pig_states.push_back(*state);
+                }
+                break;
+            default:
+                break;
         }
     }
 }

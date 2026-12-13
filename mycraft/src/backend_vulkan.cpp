@@ -247,10 +247,12 @@ VkBufferUsageFlags toVkBufferUsage(BufferUsage usage) {
         flags |= static_cast<VkFlags>(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         // SSBO 是 GPU 生成的结果：updateBuffer 要能拷进去，readBuffer 要能拷出来。
         // 两个传输位不能少，否则 beginSingleTime 里的 vkCmdCopyBuffer 描述符不合法。
-        flags |= static_cast<VkFlags>(VK_BUFFER_USAGE_TRANSFER_SRC_BIT) | static_cast<VkFlags>(VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        flags |= static_cast<VkFlags>(VK_BUFFER_USAGE_TRANSFER_SRC_BIT) |
+                 static_cast<VkFlags>(VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     }
     if (hasFlag(usage, BufferUsage::Readback)) {
-        flags |= static_cast<VkFlags>(VK_BUFFER_USAGE_TRANSFER_SRC_BIT) | static_cast<VkFlags>(VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        flags |= static_cast<VkFlags>(VK_BUFFER_USAGE_TRANSFER_SRC_BIT) |
+                 static_cast<VkFlags>(VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     }
     return flags;
 }
@@ -853,8 +855,9 @@ void VkCommandBufferImpl::ensureRendering() {
     }
 
     vkCmdPipelineBarrier(m_buffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                         static_cast<VkFlags>(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT) | static_cast<VkFlags>(VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT), 0,
-                         0, nullptr, 0, nullptr, barrier_count, barriers);
+                         static_cast<VkFlags>(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT) |
+                             static_cast<VkFlags>(VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT),
+                         0, 0, nullptr, 0, nullptr, barrier_count, barriers);
 
     VkRenderingAttachmentInfo color{};
     color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -1248,19 +1251,28 @@ void VkCommandBufferImpl::memoryBarrier(MemoryBarrierKind kind) {
         case MemoryBarrierKind::ComputeToGraphics:
             // dispatch 的写要对"顶点读取 / 间接绘制参数 / 传输读取 / 片元采样"可见。
             source_stage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-            destination_stage = static_cast<VkFlags>(VK_PIPELINE_STAGE_VERTEX_INPUT_BIT) | static_cast<VkFlags>(VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT) |
-                                static_cast<VkFlags>(VK_PIPELINE_STAGE_TRANSFER_BIT) | static_cast<VkFlags>(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            destination_stage = static_cast<VkFlags>(VK_PIPELINE_STAGE_VERTEX_INPUT_BIT) |
+                                static_cast<VkFlags>(VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT) |
+                                static_cast<VkFlags>(VK_PIPELINE_STAGE_TRANSFER_BIT) |
+                                static_cast<VkFlags>(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             source_access = VK_ACCESS_SHADER_WRITE_BIT;
-            destination_access = static_cast<VkFlags>(VK_ACCESS_SHADER_READ_BIT) | static_cast<VkFlags>(VK_ACCESS_INDIRECT_COMMAND_READ_BIT) |
-                                 static_cast<VkFlags>(VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT) | static_cast<VkFlags>(VK_ACCESS_TRANSFER_READ_BIT);
+            destination_access = static_cast<VkFlags>(VK_ACCESS_SHADER_READ_BIT) |
+                                 static_cast<VkFlags>(VK_ACCESS_INDIRECT_COMMAND_READ_BIT) |
+                                 static_cast<VkFlags>(VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT) |
+                                 static_cast<VkFlags>(VK_ACCESS_TRANSFER_READ_BIT);
             break;
         case MemoryBarrierKind::GraphicsToCompute:
             // 反过来：图形/传输写完之后再 dispatch，不能读到半截数据。
-            source_stage = static_cast<VkFlags>(VK_PIPELINE_STAGE_VERTEX_INPUT_BIT) | static_cast<VkFlags>(VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT) |
-                           static_cast<VkFlags>(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT) | static_cast<VkFlags>(VK_PIPELINE_STAGE_TRANSFER_BIT);
+            source_stage = static_cast<VkFlags>(VK_PIPELINE_STAGE_VERTEX_INPUT_BIT) |
+                           static_cast<VkFlags>(VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT) |
+                           static_cast<VkFlags>(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT) |
+                           static_cast<VkFlags>(VK_PIPELINE_STAGE_TRANSFER_BIT);
             destination_stage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-            source_access = static_cast<VkFlags>(VK_ACCESS_SHADER_WRITE_BIT) | static_cast<VkFlags>(VK_ACCESS_TRANSFER_WRITE_BIT) | static_cast<VkFlags>(VK_ACCESS_HOST_WRITE_BIT);
-            destination_access = static_cast<VkFlags>(VK_ACCESS_SHADER_READ_BIT) | static_cast<VkFlags>(VK_ACCESS_SHADER_WRITE_BIT);
+            source_access = static_cast<VkFlags>(VK_ACCESS_SHADER_WRITE_BIT) |
+                            static_cast<VkFlags>(VK_ACCESS_TRANSFER_WRITE_BIT) |
+                            static_cast<VkFlags>(VK_ACCESS_HOST_WRITE_BIT);
+            destination_access =
+                static_cast<VkFlags>(VK_ACCESS_SHADER_READ_BIT) | static_cast<VkFlags>(VK_ACCESS_SHADER_WRITE_BIT);
             break;
     }
 
@@ -1295,7 +1307,8 @@ void VkCommandBufferImpl::pushConstants(std::span<const std::byte> data) {
     // 图形与计算各有一套 layout：计算 layout 的 push range 只声明了 COMPUTE 阶段，
     // 用图形 layout 的 stageFlags 去下发（或反过来）都是非法调用，所以按最近绑定的管线选。
     VkPipelineLayout layout = m_pipeline_layout;
-    VkShaderStageFlags stages = static_cast<VkFlags>(VK_SHADER_STAGE_VERTEX_BIT) | static_cast<VkFlags>(VK_SHADER_STAGE_FRAGMENT_BIT);
+    VkShaderStageFlags stages =
+        static_cast<VkFlags>(VK_SHADER_STAGE_VERTEX_BIT) | static_cast<VkFlags>(VK_SHADER_STAGE_FRAGMENT_BIT);
     std::uint32_t limit = m_push_size;
     if (m_bound == BoundPipeline::Compute) {
         layout = m_compute_layout;
@@ -1597,8 +1610,8 @@ void VkDeviceImpl::createInstance() {
     }
     VkDebugUtilsMessengerCreateInfoEXT messenger{};
     messenger.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
-    messenger.messageSeverity =
-        static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) | static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT);
+    messenger.messageSeverity = static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) |
+                                static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT);
     messenger.messageType = static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT) |
                             static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) |
                             static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT);
@@ -2146,7 +2159,8 @@ void VkDeviceImpl::createFallbackResources() {
     // 这块 256 字节的零缓冲同时当 set0 的空 UBO 和 set2 的空 SSBO 用：
     // STORAGE 描述符要求 buffer 带 STORAGE_BUFFER 用途，少了这一位，
     // writeBindings 里给未绑定槽写 fallback 就是非法描述符。
-    buffer.usage = static_cast<VkFlags>(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) | static_cast<VkFlags>(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    buffer.usage = static_cast<VkFlags>(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) |
+                   static_cast<VkFlags>(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 
     VmaAllocationCreateInfo allocation{};
     allocation.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
@@ -2175,7 +2189,8 @@ void VkDeviceImpl::createFallbackResources() {
     image.arrayLayers = 1;
     image.samples = VK_SAMPLE_COUNT_1_BIT;
     image.tiling = VK_IMAGE_TILING_OPTIMAL;
-    image.usage = static_cast<VkFlags>(VK_IMAGE_USAGE_SAMPLED_BIT) | static_cast<VkFlags>(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    image.usage =
+        static_cast<VkFlags>(VK_IMAGE_USAGE_SAMPLED_BIT) | static_cast<VkFlags>(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     VmaAllocationCreateInfo image_allocation{};
     image_allocation.usage = VMA_MEMORY_USAGE_GPU_ONLY;
     auto white = detail::VmaImage::create(m_allocator, image, image_allocation);
@@ -2310,7 +2325,8 @@ void VkDeviceImpl::transitionImage(VkCommandBuffer cmd, VkImage image, VkImageLa
         destination_stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
     } else {
         barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
-        barrier.dstAccessMask = static_cast<VkFlags>(VK_ACCESS_MEMORY_READ_BIT) | static_cast<VkFlags>(VK_ACCESS_MEMORY_WRITE_BIT);
+        barrier.dstAccessMask =
+            static_cast<VkFlags>(VK_ACCESS_MEMORY_READ_BIT) | static_cast<VkFlags>(VK_ACCESS_MEMORY_WRITE_BIT);
     }
 
     vkCmdPipelineBarrier(cmd, source_stage, destination_stage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
@@ -2431,10 +2447,9 @@ BufferRef VkDeviceImpl::createBuffer(const BufferDesc& desc) {
         allocation.usage = desc.dynamic ? VMA_MEMORY_USAGE_CPU_TO_GPU : VMA_MEMORY_USAGE_AUTO;
         // VMA 的这组 flag 是无固定底层类型的 enum（底层为 int），直接 | 会被判为有符号位运算；
         // 先转成 VkFlags（uint32）再组合，结果赋给 VmaAllocationCreateFlags 不损失任何位。
-        allocation.flags =
-            desc.dynamic ? (static_cast<VkFlags>(VMA_ALLOCATION_CREATE_MAPPED_BIT) |
-                            static_cast<VkFlags>(VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT))
-                         : static_cast<VkFlags>(VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT);
+        allocation.flags = desc.dynamic ? (static_cast<VkFlags>(VMA_ALLOCATION_CREATE_MAPPED_BIT) |
+                                           static_cast<VkFlags>(VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT))
+                                        : static_cast<VkFlags>(VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT);
     }
 
     BufferSlot slot{};
@@ -2647,8 +2662,7 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
                         description.format = vk::Format::eR32G32B32A32Sfloat;
                         break;
                 }
-                description.offset =
-                    attribute.offset + (row * components * static_cast<std::uint32_t>(sizeof(float)));
+                description.offset = attribute.offset + (row * components * static_cast<std::uint32_t>(sizeof(float)));
                 attributes.push_back(description);
             }
         }
@@ -3016,7 +3030,8 @@ void VkDeviceImpl::readBuffer(BufferHandle handle, std::uint64_t offset, std::sp
     allocation.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
     // 明确要求 HOST_COHERENT：满足的话 memcpy 前不需要 vmaInvalidateAllocation，
     // 读回路径也就没有"忘了 invalidate 拿到旧数据"这种坑。
-    allocation.requiredFlags = static_cast<VkFlags>(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) | static_cast<VkFlags>(VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    allocation.requiredFlags = static_cast<VkFlags>(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) |
+                               static_cast<VkFlags>(VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
     VkBuffer staging = VK_NULL_HANDLE;
     VmaAllocation staging_allocation = nullptr;
@@ -3311,7 +3326,8 @@ bool VkDeviceImpl::captureFrame(std::vector<std::byte>& out, std::uint32_t& widt
     allocation.usage = VMA_MEMORY_USAGE_CPU_ONLY;
     allocation.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
     // 和 readBuffer 一样明确要求 HOST_COHERENT：读回前不需要再 invalidate。
-    allocation.requiredFlags = static_cast<VkFlags>(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) | static_cast<VkFlags>(VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    allocation.requiredFlags = static_cast<VkFlags>(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) |
+                               static_cast<VkFlags>(VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
     VkBuffer staging = VK_NULL_HANDLE;
     VmaAllocation staging_allocation = nullptr;

@@ -1,17 +1,16 @@
 #include "game/world/LodRenderer.h"
 
+#include <MyCraft/asset.hpp>
+#include <MyCraft/core.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
 
-#include <MyCraft/asset.hpp>
-#include <MyCraft/core.hpp>
-
 namespace game::world {
 namespace {
 
-constexpr int kBuildBudgetPerFrame = 8;   // 每帧最多建几个单元，避免首帧长卡
+constexpr int kBuildBudgetPerFrame = 8;  // 每帧最多建几个单元，避免首帧长卡
 constexpr std::size_t kCompactionThreshold = 2000;
 constexpr int kSkirtDepth = 20;
 constexpr int kSkirtFloor = -10;
@@ -29,7 +28,9 @@ static_assert(sizeof(PushConstants) == 80, "LOD push constant 与 shader 布局�
 
 }  // namespace
 
-LodRenderer::~LodRenderer() { shutdown(); }
+LodRenderer::~LodRenderer() {
+    shutdown();
+}
 
 bool LodRenderer::initialize(mc::IDevice& device, const mc::GameData& data, std::uint32_t seed,
                              mc::TextureHandle atlas) {
@@ -110,8 +111,7 @@ void LodRenderer::resetCpuGeometry() {
     m_garbage_units = 0;
 }
 
-void LodRenderer::update(mc::IDevice& device, const glm::vec3& camera_position, int render_distance,
-                         int lod_distance) {
+void LodRenderer::update(mc::IDevice& device, const glm::vec3& camera_position, int render_distance, int lod_distance) {
     if (!m_ready) {
         return;
     }
@@ -133,7 +133,8 @@ void LodRenderer::update(mc::IDevice& device, const glm::vec3& camera_position, 
 }
 
 void LodRenderer::refreshWanted(int player_chunk_x, int player_chunk_z, int render_distance, int lod_distance) {
-    const std::vector<LodUnitKey> wanted = lodWantedUnits(render_distance, lod_distance, player_chunk_x, player_chunk_z);
+    const std::vector<LodUnitKey> wanted =
+        lodWantedUnits(render_distance, lod_distance, player_chunk_x, player_chunk_z);
 
     m_wanted.clear();
     m_wanted.reserve(wanted.size());
@@ -191,10 +192,9 @@ void LodRenderer::refreshWanted(int player_chunk_x, int player_chunk_z, int rend
     }
 
     // 由远到近排序，用 pop_back 取最近的，省得 pop_front 搬数组。
-    std::sort(m_queue.begin(), m_queue.end(),
-              [](const std::pair<LodUnitKey, int>& a, const std::pair<LodUnitKey, int>& b) {
-                  return a.second > b.second;
-              });
+    std::sort(
+        m_queue.begin(), m_queue.end(),
+        [](const std::pair<LodUnitKey, int>& a, const std::pair<LodUnitKey, int>& b) { return a.second > b.second; });
 }
 
 void LodRenderer::buildPending(mc::IDevice& device) {
@@ -388,7 +388,6 @@ void LodRenderer::buildUnitGeometry(const LodUnitKey& key, std::vector<TerrainVe
         return layer < 0 ? 0 : layer;
     };
 
-
     out_min = glm::vec3(1.0e30F);
     out_max = glm::vec3(-1.0e30F);
     auto push_vertex = [&](const glm::vec3& position, const glm::vec3& normal, const glm::vec2& uv, float ao,
@@ -449,10 +448,8 @@ void LodRenderer::buildUnitGeometry(const LodUnitKey& key, std::vector<TerrainVe
 
             const int neighbor_i[4] = {i + 1, i - 1, i, i};
             const int neighbor_j[4] = {j, j, j + 1, j - 1};
-            const glm::vec3 normals[4] = {{1.0F, 0.0F, 0.0F},
-                                          {-1.0F, 0.0F, 0.0F},
-                                          {0.0F, 0.0F, 1.0F},
-                                          {0.0F, 0.0F, -1.0F}};
+            const glm::vec3 normals[4] = {
+                {1.0F, 0.0F, 0.0F}, {-1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F}, {0.0F, 0.0F, -1.0F}};
 
             for (int face = 0; face < 4; ++face) {
                 const int qi = std::clamp(neighbor_i[face], 0, NP - 1);

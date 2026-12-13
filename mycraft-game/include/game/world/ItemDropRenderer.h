@@ -11,14 +11,12 @@
 
 #pragma once
 
-#include <cstdint>
-#include <span>
-#include <vector>
-
-#include <glm/glm.hpp>
-
 #include <MyCraft/rhi.hpp>
 #include <MyCraft/scene.hpp>
+#include <cstdint>
+#include <glm/glm.hpp>
+#include <span>
+#include <vector>
 
 namespace game::world {
 
@@ -39,11 +37,8 @@ public:
      *
      * \param drops 每件物品的世界坐标（底心）、tint 颜色与边长。
      */
-    void addDrops(mc::RenderPass& pass,
-                  const glm::mat4& view_projection,
-                  std::span<const glm::vec3> positions,
-                  std::span<const glm::vec4> tints,
-                  float size);
+    void addDrops(mc::RenderPass& pass, const glm::mat4& view_projection, std::span<const glm::vec3> positions,
+                  std::span<const glm::vec4> tints, float size);
 
     [[nodiscard]] bool ready() const noexcept { return m_ready; }
 

@@ -20,19 +20,17 @@
 
 #pragma once
 
+#include <MyCraft/asset.hpp>
+#include <MyCraft/data.hpp>
+#include <MyCraft/rhi.hpp>
+#include <MyCraft/scene.hpp>
 #include <cstdint>
+#include <glm/glm.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
-
-#include <glm/glm.hpp>
-
-#include <MyCraft/asset.hpp>
-#include <MyCraft/data.hpp>
-#include <MyCraft/rhi.hpp>
-#include <MyCraft/scene.hpp>
 
 #include "game/world/ChunkMesher.h"
 
@@ -63,9 +61,9 @@ struct ViewCull {
  * 网格化，只重建图集纹理即可。
  */
 struct TerrainViewSettings {
-    std::uint32_t mipmap_levels = 1;  /**< 图集 mip 级数；1 表示不生成。 */
-    float anisotropy = 1.0F;          /**< 各向异性倍数；1 表示关闭。 */
-    float ao_strength = 1.0F;         /**< 顶点 AO 强度，0 = 不压暗，1 = 全强度。 */
+    std::uint32_t mipmap_levels = 1; /**< 图集 mip 级数；1 表示不生成。 */
+    float anisotropy = 1.0F;         /**< 各向异性倍数；1 表示关闭。 */
+    float ao_strength = 1.0F;        /**< 顶点 AO 强度，0 = 不压暗，1 = 全强度。 */
 };
 
 /**
@@ -153,9 +151,9 @@ public:
      * 不另起管线是刻意的——掉落物数量少，多一条管线只会多一份 shader 与状态。
      */
     struct ItemBox {
-        glm::mat4 transform{1.0F};                    /**< 单位立方体（±0.5）的模型矩阵。 */
-        int layer = 0;                                /**< 图集层号。 */
-        glm::vec4 light{1.0F, 0.0F, 0.0F, 0.0F};      /**< (天光, 方块光, 0, 0)，0..15。 */
+        glm::mat4 transform{1.0F};               /**< 单位立方体（±0.5）的模型矩阵。 */
+        int layer = 0;                           /**< 图集层号。 */
+        glm::vec4 light{1.0F, 0.0F, 0.0F, 0.0F}; /**< (天光, 方块光, 0, 0)，0..15。 */
     };
 
     /**

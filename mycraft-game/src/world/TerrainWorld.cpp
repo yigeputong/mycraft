@@ -11,6 +11,7 @@
 
 #include "game/world/TerrainWorld.h"
 
+#include <MyCraft/core.hpp>
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -19,8 +20,6 @@
 #include <queue>
 #include <unordered_set>
 #include <vector>
-
-#include <MyCraft/core.hpp>
 
 #include "game/server/WorldGenerator.h"
 
@@ -31,7 +30,12 @@ namespace {
 const Logger log{"terrain"};
 
 constexpr std::array<std::array<int, 3>, 6> kNeighbours{{
-    {{1, 0, 0}}, {{-1, 0, 0}}, {{0, 1, 0}}, {{0, -1, 0}}, {{0, 0, 1}}, {{0, 0, -1}},
+    {{1, 0, 0}},
+    {{-1, 0, 0}},
+    {{0, 1, 0}},
+    {{0, -1, 0}},
+    {{0, 0, 1}},
+    {{0, 0, -1}},
 }};
 
 }  // namespace
@@ -271,8 +275,7 @@ void TerrainWorld::rebuildSkyLight(Chunk& chunk) const {
             const int nx = lx + offset[0];
             const int ny = ly + offset[1];
             const int nz = lz + offset[2];
-            if (nx < 0 || nx >= CHUNK_SIZE_X || ny < 0 || ny >= CHUNK_SIZE_Y || nz < 0 ||
-                nz >= CHUNK_SIZE_Z) {
+            if (nx < 0 || nx >= CHUNK_SIZE_X || ny < 0 || ny >= CHUNK_SIZE_Y || nz < 0 || nz >= CHUNK_SIZE_Z) {
                 continue;
             }
             const int next = ChunkIndex(nx, ny, nz);
@@ -328,8 +331,7 @@ void TerrainWorld::rebuildBlockLight(Chunk& chunk) const {
             const int nx = lx + offset[0];
             const int ny = ly + offset[1];
             const int nz = lz + offset[2];
-            if (nx < 0 || nx >= CHUNK_SIZE_X || ny < 0 || ny >= CHUNK_SIZE_Y || nz < 0 ||
-                nz >= CHUNK_SIZE_Z) {
+            if (nx < 0 || nx >= CHUNK_SIZE_X || ny < 0 || ny >= CHUNK_SIZE_Y || nz < 0 || nz >= CHUNK_SIZE_Z) {
                 continue;
             }
             const int next = ChunkIndex(nx, ny, nz);
@@ -381,8 +383,7 @@ int TerrainWorld::skyLowestSourceY(int world_x, int world_z) const {
     return 0;
 }
 
-void TerrainWorld::propagateSkyAdd(std::deque<LightCell>& add,
-                                   std::unordered_set<std::uint64_t>& touched) {
+void TerrainWorld::propagateSkyAdd(std::deque<LightCell>& add, std::unordered_set<std::uint64_t>& touched) {
     while (!add.empty()) {
         const LightCell cell = add.front();
         add.pop_front();
@@ -460,8 +461,7 @@ void TerrainWorld::propagateSkyRemove(std::deque<LightCell>& remove, std::deque<
     }
 }
 
-void TerrainWorld::propagateBlockAdd(std::deque<LightCell>& add,
-                                     std::unordered_set<std::uint64_t>& touched) {
+void TerrainWorld::propagateBlockAdd(std::deque<LightCell>& add, std::unordered_set<std::uint64_t>& touched) {
     while (!add.empty()) {
         const LightCell cell = add.front();
         add.pop_front();
@@ -580,9 +580,9 @@ void TerrainWorld::propagateChunkBorders(Chunk& chunk) {
             seed_plane(it->second, lx0, lx1, lz0, lz1);
         }
     };
-    seed_neighbour(1, 0, 0, 0, 0, CHUNK_SIZE_Z - 1);                                  // 东邻的 x=0 边
+    seed_neighbour(1, 0, 0, 0, 0, CHUNK_SIZE_Z - 1);                                 // 东邻的 x=0 边
     seed_neighbour(-1, 0, CHUNK_SIZE_X - 1, CHUNK_SIZE_X - 1, 0, CHUNK_SIZE_Z - 1);  // 西邻的 x=15 边
-    seed_neighbour(0, 1, 0, CHUNK_SIZE_X - 1, 0, 0);                                  // 北邻的 z=0 边
+    seed_neighbour(0, 1, 0, CHUNK_SIZE_X - 1, 0, 0);                                 // 北邻的 z=0 边
     seed_neighbour(0, -1, 0, CHUNK_SIZE_X - 1, CHUNK_SIZE_Z - 1, CHUNK_SIZE_Z - 1);  // 南邻的 z=15 边
 
     propagateSkyAdd(sky_add, touched);
@@ -632,9 +632,8 @@ void TerrainWorld::updateLightOnBlockChange(int world_x, int world_y, int world_
         }
     }
 
-    const bool in_column_range =
-        (new_low > old_low && world_y >= old_low && world_y < new_low) ||
-        (new_low < old_low && world_y >= new_low && world_y < old_low);
+    const bool in_column_range = (new_low > old_low && world_y >= old_low && world_y < new_low) ||
+                                 (new_low < old_low && world_y >= new_low && world_y < old_low);
 
     // 被改的那一格：opaque 化要撤掉它身上残留的光；挖开要靠邻居把光拉进来。
     // 透明度没变（空气换水、石头换土之类）时这一格的光不用动。
@@ -689,10 +688,9 @@ void TerrainWorld::updateLightOnBlockChange(int world_x, int world_y, int world_
     propagateBlockRemove(block_remove, block_add, touched);
     propagateBlockAdd(block_add, touched);
     m_last_light_change = "(" + std::to_string(world_x) + "," + std::to_string(world_y) + "," +
-                          std::to_string(world_z) + ") old_low " + std::to_string(old_low) +
-                          " new_low " + std::to_string(new_low) + " seed sky- " +
-                          std::to_string(seed_sky_remove) + " sky+ " + std::to_string(seed_sky_add) +
-                          " block- " + std::to_string(seed_block_remove) + " block+ " +
+                          std::to_string(world_z) + ") old_low " + std::to_string(old_low) + " new_low " +
+                          std::to_string(new_low) + " seed sky- " + std::to_string(seed_sky_remove) + " sky+ " +
+                          std::to_string(seed_sky_add) + " block- " + std::to_string(seed_block_remove) + " block+ " +
                           std::to_string(seed_block_add) + " touched " + std::to_string(touched.size());
 
     for (const std::uint64_t key : touched) {

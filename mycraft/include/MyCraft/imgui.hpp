@@ -32,10 +32,11 @@
 #pragma once
 
 #include <MyCraft/config.hpp>
-
 #include <string>
 
-static_assert(mc::kEnableImGui, "MyCraft: ImGui 模块未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_IMGUI ON)，并链接 mc。");
+static_assert(
+    mc::kEnableImGui,
+    "MyCraft: ImGui 模块未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_IMGUI ON)，并链接 mc。");
 
 #include "MyCraft/window.hpp"
 
@@ -56,9 +57,9 @@ struct Config {
     std::string font_path;
     /** 是否按简体中文常用字集加载字形。只有 font_path 非空时生效。 */
     bool font_cjk_ranges = true;
-    bool save_layout = false; /**< 是否写布局文件；工具集默认不写。 */
+    bool save_layout = false;              /**< 是否写布局文件；工具集默认不写。 */
     std::string layout_path = "imgui.ini"; /**< 布局文件路径。 */
-    bool enable_keyboard_nav = true; /**< 键盘导航（Tab 切控件）。 */
+    bool enable_keyboard_nav = true;       /**< 键盘导航（Tab 切控件）。 */
 };
 
 /**

@@ -1,9 +1,9 @@
 #include "MyCraft/imgui_renderer.hpp"
 
+#include <MyCraft/imgui_util.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <MyCraft/imgui_util.hpp>
 #include <imgui.h>
 #include <span>
 #include <string>
@@ -73,7 +73,9 @@ PipelineDesc makeUiPipeline(ShaderHandle vertex, ShaderHandle fragment) {
 
 }  // namespace
 
-ImGuiRenderer::~ImGuiRenderer() { shutdown(); }
+ImGuiRenderer::~ImGuiRenderer() {
+    shutdown();
+}
 
 bool ImGuiRenderer::initialize(IDevice& device, Backend backend) {
     m_device = &device;
@@ -123,8 +125,7 @@ bool ImGuiRenderer::initialize(IDevice& device, Backend backend) {
         return false;
     }
 
-    m_pipeline = m_device->createPipeline(
-        makeUiPipeline(vertex_shader.handle(), fragment_shader.handle()));
+    m_pipeline = m_device->createPipeline(makeUiPipeline(vertex_shader.handle(), fragment_shader.handle()));
     if (!m_pipeline.valid()) {
         uiLog().error("UI 管线创建失败（多半是顶点布局或着色器接口对不上）");
         return false;
@@ -246,13 +247,10 @@ bool ImGuiRenderer::syncTextures() {
                 const auto* base = static_cast<const std::byte*>(texture->GetPixelsAt(rect.x, rect.y));
                 // 子矩形按整张图集的 pitch 跨行：除最后一行外都是整行跨度，最后一行到 rect.w。
                 // 传 packed 尺寸（w*h*4）会让后端按 pitch 读越界，llvmpipe 上会段错误。
-                const std::size_t bytes =
-                    static_cast<std::size_t>(pitch) * static_cast<std::size_t>(rect.h - 1) +
-                    static_cast<std::size_t>(rect.w) * 4U;
-                m_device->updateTextureRegion(slot->texture.handle(), 0,
-                                              static_cast<std::uint32_t>(rect.x),
-                                              static_cast<std::uint32_t>(rect.y),
-                                              static_cast<std::uint32_t>(rect.w),
+                const std::size_t bytes = static_cast<std::size_t>(pitch) * static_cast<std::size_t>(rect.h - 1) +
+                                          static_cast<std::size_t>(rect.w) * 4U;
+                m_device->updateTextureRegion(slot->texture.handle(), 0, static_cast<std::uint32_t>(rect.x),
+                                              static_cast<std::uint32_t>(rect.y), static_cast<std::uint32_t>(rect.w),
                                               static_cast<std::uint32_t>(rect.h),
                                               std::span<const std::byte>(base, bytes), pitch);
             }
@@ -264,8 +262,7 @@ bool ImGuiRenderer::syncTextures() {
         const auto* pixels = static_cast<const std::byte*>(texture->GetPixels());
         const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U;
         if (pixels != nullptr && size > 0) {
-            m_device->updateTexture(slot->texture.handle(), 0, 0,
-                                    std::span<const std::byte>(pixels, size));
+            m_device->updateTexture(slot->texture.handle(), 0, 0, std::span<const std::byte>(pixels, size));
         }
         texture->SetStatus(ImTextureStatus_OK);
     }
@@ -349,7 +346,6 @@ bool ImGuiRenderer::addPass(SceneFrame& frame, std::uint32_t width, std::uint32_
         std::memcpy(indices, list->IdxBuffer.Data, sizeof(ImDrawIdx) * static_cast<std::size_t>(list->IdxBuffer.Size));
         indices += list->IdxBuffer.Size;
     }
-
 
     if (!ensureVertexCapacity(vertex_bytes, false) || !ensureVertexCapacity(index_bytes, true)) {
         return false;

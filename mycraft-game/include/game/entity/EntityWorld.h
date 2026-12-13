@@ -21,13 +21,11 @@
 
 #pragma once
 
+#include <MyCraft/data.hpp>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
-
 #include <glm/glm.hpp>
-
-#include <MyCraft/data.hpp>
+#include <vector>
 
 namespace game::world {
 class TerrainWorld;
@@ -45,12 +43,12 @@ namespace game::entity {
  * 用的是服务端下发的 id。
  */
 struct DroppedItem {
-    std::uint16_t id = 0U;      /**< 联机同步用的稳定 id（host 权威）。 */
-    glm::vec3 position{0.0F};   /**< 底心，世界坐标。 */
-    glm::vec3 velocity{0.0F};   /**< 当前速度（米/秒）。 */
-    mc::ItemStack stack{};      /**< 物品（type+count）。 */
-    float age = 0.0F;           /**< 已存活秒数。 */
-    bool on_ground = false;     /**< 是否已经落到地面（只用于避免重复落地音效，当前未用）。 */
+    std::uint16_t id = 0U;    /**< 联机同步用的稳定 id（host 权威）。 */
+    glm::vec3 position{0.0F}; /**< 底心，世界坐标。 */
+    glm::vec3 velocity{0.0F}; /**< 当前速度（米/秒）。 */
+    mc::ItemStack stack{};    /**< 物品（type+count）。 */
+    float age = 0.0F;         /**< 已存活秒数。 */
+    bool on_ground = false;   /**< 是否已经落到地面（只用于避免重复落地音效，当前未用）。 */
 };
 
 /**
@@ -89,8 +87,7 @@ public:
      *
      * \returns 新 id；重复 id 或空物品返回 0。
      */
-    std::uint16_t spawnItemWithId(std::uint16_t id, const glm::vec3& position,
-                                  const mc::ItemStack& stack);
+    std::uint16_t spawnItemWithId(std::uint16_t id, const glm::vec3& position, const mc::ItemStack& stack);
 
     /** \returns id 对应的物品；不存在返回 nullptr。 */
     [[nodiscard]] const DroppedItem* findItem(std::uint16_t id) const noexcept;
@@ -103,8 +100,7 @@ public:
      *
      * \returns 是否找到并完成拾取；背包满时保留实体并返回 false。
      */
-    bool giveItem(std::uint16_t id, mc::ItemStack* slots, std::size_t slot_count,
-                  const mc::GameData& data);
+    bool giveItem(std::uint16_t id, mc::ItemStack* slots, std::size_t slot_count, const mc::GameData& data);
 
     /**
      * 推进一帧：重力、逐轴碰撞、存活时间。

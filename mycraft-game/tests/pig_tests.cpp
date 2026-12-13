@@ -4,14 +4,11 @@
 // 同一个种子行为可复现、走路时动画推进、停下时动画归零。
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
-
-#include <cmath>
-#include <vector>
-
-#include <glm/glm.hpp>
-
 #include <MyCraft/data.hpp>
+#include <cmath>
+#include <doctest/doctest.h>
+#include <glm/glm.hpp>
+#include <vector>
 
 #include "game/entity/PigWorld.h"
 #include "game/server/WorldGenerator.h"
@@ -177,9 +174,6 @@ TEST_CASE("dt 过大时被截断，不会一步穿过地面") {
     pigs.update(10.0F, world);
     CHECK(pigs.pigs().front().position.y > static_cast<float>(surface));
 }
-
-
-
 
 TEST_CASE("受击：掉血、闪红、击退，三下打死") {
     mc::GameData data = loadGameData();

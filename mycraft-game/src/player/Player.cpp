@@ -20,13 +20,13 @@ namespace game::player {
 
 namespace {
 
-constexpr float kGravity = 32.0F;      // m/s^2，比现实大，手感更像 MC
-constexpr float kJumpSpeed = 9.0F;     // 起跳初速度，约 1.25 格高
-constexpr float kWalkSpeed = 4.317F;   // m/s
+constexpr float kGravity = 32.0F;     // m/s^2，比现实大，手感更像 MC
+constexpr float kJumpSpeed = 9.0F;    // 起跳初速度，约 1.25 格高
+constexpr float kWalkSpeed = 4.317F;  // m/s
 constexpr float kSprintSpeed = 5.612F;
 constexpr float kFlySpeed = 12.0F;
 constexpr float kLookSensitivity = 0.0025F;
-constexpr float kMaxPitch = 1.5533F;   // 89 度
+constexpr float kMaxPitch = 1.5533F;  // 89 度
 /** 判定"贴着地面"用的余量：玩家脚底正好落在整数 y 时不至于抖动。 */
 constexpr float kGroundEpsilon = 0.001F;
 
@@ -88,7 +88,9 @@ glm::vec3 forward(const State& state) {
     return glm::vec3(-std::sin(state.yaw) * cos_pitch, std::sin(state.pitch), -std::cos(state.yaw) * cos_pitch);
 }
 
-glm::vec3 eye(const State& state) { return state.position + glm::vec3(0.0F, kEyeHeight, 0.0F); }
+glm::vec3 eye(const State& state) {
+    return state.position + glm::vec3(0.0F, kEyeHeight, 0.0F);
+}
 
 void update(State& state, const Input& input, float dt, const world::TerrainWorld& world) {
     if (dt <= 0.0F) {

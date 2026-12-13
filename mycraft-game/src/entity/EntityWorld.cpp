@@ -11,13 +11,11 @@
 
 #include "game/entity/EntityWorld.h"
 
+#include <MyCraft/core.hpp>
 #include <algorithm>
 #include <cmath>
-#include <span>
-
 #include <glm/geometric.hpp>
-
-#include <MyCraft/core.hpp>
+#include <span>
 
 #include "game/world/TerrainWorld.h"
 
@@ -117,8 +115,7 @@ int insertStack(const mc::ItemStack& stack, std::span<mc::ItemStack> bag, const 
 
 }  // namespace
 
-std::uint16_t EntityWorld::spawnItem(const glm::vec3& position, const mc::ItemStack& stack,
-                                     const glm::vec3& velocity) {
+std::uint16_t EntityWorld::spawnItem(const glm::vec3& position, const mc::ItemStack& stack, const glm::vec3& velocity) {
     if (stack.isEmpty()) {
         return 0U;
     }
@@ -132,8 +129,7 @@ std::uint16_t EntityWorld::spawnItem(const glm::vec3& position, const mc::ItemSt
     return item.id;
 }
 
-std::uint16_t EntityWorld::spawnItemWithId(std::uint16_t id, const glm::vec3& position,
-                                           const mc::ItemStack& stack) {
+std::uint16_t EntityWorld::spawnItemWithId(std::uint16_t id, const glm::vec3& position, const mc::ItemStack& stack) {
     if (id == 0U || stack.isEmpty() || findItem(id) != nullptr) {
         return 0U;
     }
@@ -168,8 +164,7 @@ bool EntityWorld::removeItem(std::uint16_t id) noexcept {
     return false;
 }
 
-bool EntityWorld::giveItem(std::uint16_t id, mc::ItemStack* slots, std::size_t slot_count,
-                           const mc::GameData& data) {
+bool EntityWorld::giveItem(std::uint16_t id, mc::ItemStack* slots, std::size_t slot_count, const mc::GameData& data) {
     if (slots == nullptr || slot_count == 0) {
         return false;
     }
@@ -206,9 +201,9 @@ void EntityWorld::update(float dt, const game::world::TerrainWorld& terrain) {
         moveAxis(item, 2, item.velocity.z * dt, terrain);
     }
 
-    m_items.erase(std::remove_if(m_items.begin(), m_items.end(),
-                                 [](const DroppedItem& item) { return item.age > kDespawnAge; }),
-                  m_items.end());
+    m_items.erase(
+        std::remove_if(m_items.begin(), m_items.end(), [](const DroppedItem& item) { return item.age > kDespawnAge; }),
+        m_items.end());
 }
 
 std::size_t EntityWorld::pickupInto(const glm::vec3& eye, mc::ItemStack* slots, std::size_t slot_count,

@@ -28,7 +28,9 @@ inline constexpr int kLodUnitCells = 8;
 inline constexpr int kLodSeaLevel = 64;
 
 /** 第 level 级的采样步长（格）；level 从 1 开始。 */
-[[nodiscard]] inline constexpr int lodSampleStep(int level) { return 1 << std::max(level, 1); }
+[[nodiscard]] inline constexpr int lodSampleStep(int level) {
+    return 1 << std::max(level, 1);
+}
 
 /** 第 level 级的单元宽度（区块）。level=1 时是 1 个区块，之后每级翻倍。 */
 [[nodiscard]] inline constexpr int lodUnitChunkWidth(int level) {
@@ -90,8 +92,8 @@ inline void lodRingChunks(int render_distance, int lod_distance, int level, int&
  *  2. 第 2 级及以上，完全落在内层环带里的单元不要；
  *  3. 其余按级遍历，直到某级外边界到达 lod_distance。
  */
-[[nodiscard]] inline std::vector<LodUnitKey> lodWantedUnits(int render_distance, int lod_distance,
-                                                           int player_chunk_x, int player_chunk_z) {
+[[nodiscard]] inline std::vector<LodUnitKey> lodWantedUnits(int render_distance, int lod_distance, int player_chunk_x,
+                                                            int player_chunk_z) {
     std::vector<LodUnitKey> wanted;
     const int levels = lodLevelCount(render_distance, lod_distance);
     if (levels == 0) {
@@ -129,8 +131,8 @@ inline void lodRingChunks(int render_distance, int lod_distance, int level, int&
 
                 const int center_cx = unit_x * width + width / 2;
                 const int center_cz = unit_z * width + width / 2;
-                const int distance = std::max(std::abs(center_cx - player_chunk_x),
-                                              std::abs(center_cz - player_chunk_z));
+                const int distance =
+                    std::max(std::abs(center_cx - player_chunk_x), std::abs(center_cz - player_chunk_z));
 
                 if (level > 1 && distance + width / 2 <= inner) {
                     continue;  // 规则 2：被内层环带盖住

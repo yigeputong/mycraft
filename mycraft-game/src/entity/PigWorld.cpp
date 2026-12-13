@@ -65,8 +65,8 @@ bool PigWorld::overlapsSolid(const game::world::TerrainWorld& terrain, const glm
     return false;
 }
 
-bool PigWorld::find_walk_target(const game::world::TerrainWorld& terrain, const glm::vec3& from,
-                                std::uint32_t& rng, glm::vec3& out_target) {
+bool PigWorld::find_walk_target(const game::world::TerrainWorld& terrain, const glm::vec3& from, std::uint32_t& rng,
+                                glm::vec3& out_target) {
     // 旧实现最多试 10 次：脚下必须实、身体两格必须空，否则换一个点。
     for (int attempt = 0; attempt < 10; ++attempt) {
         const float dx = random_float(rng, kIdleSearchRadius);
@@ -75,8 +75,7 @@ bool PigWorld::find_walk_target(const game::world::TerrainWorld& terrain, const 
         const int bx = static_cast<int>(std::floor(candidate.x));
         const int by = static_cast<int>(std::floor(candidate.y));
         const int bz = static_cast<int>(std::floor(candidate.z));
-        if (terrain.isSolid(bx, by - 1, bz) && !terrain.isSolid(bx, by, bz) &&
-            !terrain.isSolid(bx, by + 1, bz)) {
+        if (terrain.isSolid(bx, by - 1, bz) && !terrain.isSolid(bx, by, bz) && !terrain.isSolid(bx, by + 1, bz)) {
             out_target = candidate;
             return true;
         }
@@ -84,8 +83,7 @@ bool PigWorld::find_walk_target(const game::world::TerrainWorld& terrain, const 
     return false;
 }
 
-void PigWorld::spawn(glm::vec3 feet_position, float idle_seconds, std::uint32_t rng_state,
-                     float animation_seconds) {
+void PigWorld::spawn(glm::vec3 feet_position, float idle_seconds, std::uint32_t rng_state, float animation_seconds) {
     Pig pig;
     pig.position = feet_position;
     pig.yaw_degrees = 0.0F;
@@ -95,16 +93,15 @@ void PigWorld::spawn(glm::vec3 feet_position, float idle_seconds, std::uint32_t 
     m_pigs.push_back(pig);
 }
 
-bool PigWorld::spawn_on_ground(const game::world::TerrainWorld& terrain, glm::vec3 near,
-                               glm::vec2 player_xz, float idle_seconds, std::uint32_t rng_state,
-                               float animation_seconds) {
+bool PigWorld::spawn_on_ground(const game::world::TerrainWorld& terrain, glm::vec3 near, glm::vec2 player_xz,
+                               float idle_seconds, std::uint32_t rng_state, float animation_seconds) {
     // near.y<=0 时用 near 那一列的地表作为高度参照；否则把 near.y 当作参照脚底。
     int near_feet = 0;
     if (near.y > 0.5F) {
         near_feet = static_cast<int>(std::lround(near.y));
     } else {
-        const int near_ground = terrain.surfaceY(static_cast<int>(std::floor(near.x)),
-                                                 static_cast<int>(std::floor(near.z)));
+        const int near_ground =
+            terrain.surfaceY(static_cast<int>(std::floor(near.x)), static_cast<int>(std::floor(near.z)));
         near_feet = near_ground + 1;
     }
 
@@ -137,10 +134,10 @@ bool PigWorld::spawn_on_ground(const game::world::TerrainWorld& terrain, glm::ve
     }
 
     // 兜底：放在给定位置那一列的真实地表上（不要悬空，否则会掉下悬崖）。
-    const int fallback_ground = terrain.surfaceY(static_cast<int>(std::floor(near.x)),
-                                                 static_cast<int>(std::floor(near.z)));
-    spawn(glm::vec3(near.x, static_cast<float>(fallback_ground + 1), near.z), idle_seconds,
-          rng_state, animation_seconds);
+    const int fallback_ground =
+        terrain.surfaceY(static_cast<int>(std::floor(near.x)), static_cast<int>(std::floor(near.z)));
+    spawn(glm::vec3(near.x, static_cast<float>(fallback_ground + 1), near.z), idle_seconds, rng_state,
+          animation_seconds);
     return fallback_ground > 0;
 }
 
@@ -193,8 +190,7 @@ void PigWorld::update(float dt, const game::world::TerrainWorld& terrain) {
                 const float target_yaw = glm::degrees(std::atan2(move_dir.x, move_dir.z));
                 const float diff = wrap_degrees(target_yaw - pig.yaw_degrees);
                 const float max_turn = kTurnSpeedDegrees * dt;
-                pig.yaw_degrees = wrap_degrees(pig.yaw_degrees +
-                                               std::clamp(diff, -max_turn, max_turn));
+                pig.yaw_degrees = wrap_degrees(pig.yaw_degrees + std::clamp(diff, -max_turn, max_turn));
             }
         }
 
@@ -256,8 +252,7 @@ void PigWorld::update(float dt, const game::world::TerrainWorld& terrain) {
 
         // 卡死检测：想走但实际没挪动，累计到 0.5 秒就放弃这次目标。
         if (speed > 0.01F) {
-            const float moved = (next.x - start.x) * (next.x - start.x) +
-                                (next.z - start.z) * (next.z - start.z);
+            const float moved = (next.x - start.x) * (next.x - start.x) + (next.z - start.z) * (next.z - start.z);
             if (moved < 1e-6F) {
                 pig.stuck_timer += dt;
             } else {

@@ -1,5 +1,7 @@
-#include <MyCraft/core.hpp>
+#include "game/app/AppOptions.h"
+
 #include <MyCraft/asset.hpp>
+#include <MyCraft/core.hpp>
 #include <MyCraft/data.hpp>
 #include <MyCraft/imgui.hpp>
 #include <MyCraft/imgui_renderer.hpp>
@@ -7,7 +9,6 @@
 #include <MyCraft/rhi.hpp>
 #include <MyCraft/scene.hpp>
 #include <MyCraft/window.hpp>
-#include <stb_image_write.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -22,12 +23,14 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <span>
+#include <stb_image_write.h>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
+#include "game/app/AppSettings.h"
 #include "game/entity/EntityWorld.h"
 #include "game/entity/PigWorld.h"
 #include "game/net/NetSession.h"
@@ -35,25 +38,19 @@
 #include "game/player/Player.h"
 #include "game/server/WorldGenerator.h"
 #include "game/ui/Ui.h"
+#include "game/world/ItemDropRenderer.h"
+#include "game/world/LodRenderer.h"
 #include "game/world/ModelRenderer.h"
 #include "game/world/PlayerRenderer.h"
 #include "game/world/Raycast.h"
-#include "game/world/TerrainView.h"
 #include "game/world/Sky.h"
 #include "game/world/SkyRenderer.h"
-#include "game/world/LodRenderer.h"
-#include "game/world/ItemDropRenderer.h"
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
-
-
-#include "game/app/AppSettings.h"
-#include "game/app/AppOptions.h"
 
 namespace game::app {
 
 const mc::Logger g_log{"app"};
-
 
 [[nodiscard]] Options parseOptions(int argc, char* argv[]) {
     Options options;

@@ -1,15 +1,14 @@
 #include "MyCraft/imgui.hpp"
-#include "MyCraft/imgui_util.hpp"
 
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
 #include <imgui_internal.h>
 
+#include "MyCraft/core.hpp"
+#include "MyCraft/imgui_util.hpp"
 #include "MyCraft/window.hpp"
 #include "SDL3/SDL_events.h"
 #include "SDL3/SDL_video.h"
-
-#include "MyCraft/core.hpp"
 
 namespace mc::imgui {
 namespace {
@@ -42,10 +41,8 @@ void buildFonts(ImGuiIO& io) {
     ImFont* loaded = nullptr;
     if (!g_config.font_path.empty()) {
         // 用 ImGui 自己的文件读取：字体数据必须活到图集销毁，交给它管最省心。
-        const ImWchar* ranges =
-            g_config.font_cjk_ranges ? io.Fonts->GetGlyphRangesChineseSimplifiedCommon() : nullptr;
-        loaded = io.Fonts->AddFontFromFileTTF(g_config.font_path.c_str(), g_config.font_size,
-                                              &font_config, ranges);
+        const ImWchar* ranges = g_config.font_cjk_ranges ? io.Fonts->GetGlyphRangesChineseSimplifiedCommon() : nullptr;
+        loaded = io.Fonts->AddFontFromFileTTF(g_config.font_path.c_str(), g_config.font_size, &font_config, ranges);
         if (loaded == nullptr) {
             log.warn("font load failed, falling back to the built-in font: {}", g_config.font_path);
         }
@@ -86,7 +83,7 @@ bool init(Window& window, const Config& config) {
     } else {
         // 清位：|= 的 mcOrFlags 不覆盖这种用法，这里逐个转 unsigned 再做取反与与。
         io.ConfigFlags = static_cast<ImGuiConfigFlags>(static_cast<unsigned>(io.ConfigFlags) &
-                                                      ~static_cast<unsigned>(ImGuiConfigFlags_NavEnableKeyboard));
+                                                       ~static_cast<unsigned>(ImGuiConfigFlags_NavEnableKeyboard));
     }
 
     if (g_config.save_layout) {
@@ -107,17 +104,16 @@ bool init(Window& window, const Config& config) {
     }
     buildFonts(io);
     log.info("style: FontScaleMain={:.2f} FontScaleDpi={:.2f} FontSizeBase={:.2f} ItemSpacing={:.2f}",
-             ImGui::GetStyle().FontScaleMain, ImGui::GetStyle().FontScaleDpi,
-             ImGui::GetStyle().FontSizeBase, ImGui::GetStyle().ItemSpacing.y);
+             ImGui::GetStyle().FontScaleMain, ImGui::GetStyle().FontScaleDpi, ImGui::GetStyle().FontSizeBase,
+             ImGui::GetStyle().ItemSpacing.y);
     int logical_w = 0;
     int logical_h = 0;
     int pixel_w = 0;
     int pixel_h = 0;
     SDL_GetWindowSize(window.nativeHandle(), &logical_w, &logical_h);
     SDL_GetWindowSizeInPixels(window.nativeHandle(), &pixel_w, &pixel_h);
-    log.info("font {}px, pixel density {:.2f}, display scale {:.2f}, logical {}x{}, pixels {}x{}",
-             g_config.font_size, g_pixel_density, SDL_GetWindowDisplayScale(window.nativeHandle()),
-             logical_w, logical_h, pixel_w, pixel_h);
+    log.info("font {}px, pixel density {:.2f}, display scale {:.2f}, logical {}x{}, pixels {}x{}", g_config.font_size,
+             g_pixel_density, SDL_GetWindowDisplayScale(window.nativeHandle()), logical_w, logical_h, pixel_w, pixel_h);
 
     if (!ImGui_ImplSDL3_InitForOther(window.nativeHandle())) {
         ImGui::DestroyContext(context);
@@ -182,8 +178,7 @@ void newFrame() {
     // 保持与输入事件、渲染目标同一坐标系。
     if (g_window != nullptr && g_window->valid()) {
         ImGuiIO& io = ImGui::GetIO();
-        io.DisplaySize = ImVec2(static_cast<float>(g_window->width()),
-                                static_cast<float>(g_window->height()));
+        io.DisplaySize = ImVec2(static_cast<float>(g_window->width()), static_cast<float>(g_window->height()));
     }
 
     ImGui::NewFrame();
@@ -201,7 +196,9 @@ void setPixelDensity(float density) {
     buildFonts(ImGui::GetIO());
 }
 
-bool initialized() noexcept { return g_initialized; }
+bool initialized() noexcept {
+    return g_initialized;
+}
 
 void registerUserTexture(ImTextureData* texture) {
     if (!g_initialized || texture == nullptr) {

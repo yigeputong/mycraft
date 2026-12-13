@@ -48,26 +48,22 @@
 #include <MyCraft/rhi.hpp>
 #include <MyCraft/scene.hpp>
 #include <MyCraft/window.hpp>
-
-#include <stb_image_write.h>
-
-#include <glm/ext/matrix_clip_space.hpp>
-#include <glm/ext/matrix_transform.hpp>
-#include <glm/gtc/matrix_inverse.hpp>
-#include <glm/gtc/type_ptr.hpp>
-#include <glm/glm.hpp>
-
-#include <imgui.h>
-
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <glm/ext/matrix_clip_space.hpp>
+#include <glm/ext/matrix_transform.hpp>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_inverse.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <imgui.h>
 #include <memory>
 #include <optional>
 #include <print>
 #include <span>
+#include <stb_image_write.h>
 #include <string>
 #include <utility>
 #include <vector>
@@ -267,8 +263,7 @@ bool buildCull(mc::IDevice& device, CullResources& out) {
     if (!out.indices) {
         return false;
     }
-    device.updateBuffer(out.indices.handle(), 0,
-                        std::as_bytes(std::span<const std::uint16_t>(indices)));
+    device.updateBuffer(out.indices.handle(), 0, std::as_bytes(std::span<const std::uint16_t>(indices)));
 
     out.color = device.createTexture(mc::TextureDesc{
         .width = 64,
@@ -322,8 +317,7 @@ struct InstanceData {
     float layer;  // 采样图集的哪一层（方块 id 落到 layer 就是这个形状）
 };
 
-bool buildInstances(mc::IDevice& device, mc::Backend backend, const QuadResources& quad,
-                    InstanceResources& out) {
+bool buildInstances(mc::IDevice& device, mc::Backend backend, const QuadResources& quad, InstanceResources& out) {
     constexpr InstanceData kInstances[3] = {
         {.offset_x = -0.45F, .offset_y = 0.35F, .scale = 0.45F, .layer = 3.0F},
         {.offset_x = 0.45F, .offset_y = 0.35F, .scale = 0.32F, .layer = 7.0F},
@@ -471,8 +465,7 @@ struct CubeResources {
     bool ready = false;
 };
 
-bool buildCube(mc::IDevice& device, mc::Backend backend, const mc::VertexLayout& layout,
-               CubeResources& out) {
+bool buildCube(mc::IDevice& device, mc::Backend backend, const mc::VertexLayout& layout, CubeResources& out) {
     // 24 个顶点（每面 4 个），每个顶点 8 个 float：位置 3 + UV 2 + 法线 3。
     // 面与面之间不共享顶点，因为法线不同——共享会让光照糊成一片。
     struct Vertex {
@@ -552,8 +545,8 @@ bool buildCube(mc::IDevice& device, mc::Backend backend, const mc::VertexLayout&
 
     // 相机站在 +Z 看向原点；等价于把世界往 -Z 平移 6。用 lookAt 而不是手写平移：
     // 视线方向一改，平移量就得跟着算，这里不用。
-    const glm::mat4 view = glm::lookAt(glm::vec3{0.0F, 0.0F, 6.0F}, glm::vec3{0.0F, 0.0F, 0.0F},
-                                       glm::vec3{0.0F, 1.0F, 0.0F});
+    const glm::mat4 view =
+        glm::lookAt(glm::vec3{0.0F, 0.0F, 6.0F}, glm::vec3{0.0F, 0.0F, 0.0F}, glm::vec3{0.0F, 1.0F, 0.0F});
     // 投影矩阵三个后端共用一份：深度 [0,1]、裁剪空间 Y 向下，不再需要传后端。
     const glm::mat4 projection = mc::makePerspective(0.9F, 1.0F, 0.1F, 50.0F);
     for (std::size_t i = 0; i < out.mvp.size(); ++i) {
@@ -653,8 +646,7 @@ bool checkMath() {
     }
 
     // 列主序：平移量落在第 4 列，即 m[3][0..2]；如果哪天变成行主序，这里是第一个报警点
-    if (!near_eq(translate[3][0], 1.0F) || !near_eq(translate[3][1], 2.0F) ||
-        !near_eq(translate[3][2], 3.0F)) {
+    if (!near_eq(translate[3][0], 1.0F) || !near_eq(translate[3][1], 2.0F) || !near_eq(translate[3][2], 3.0F)) {
         return false;
     }
 
@@ -666,11 +658,10 @@ bool checkMath() {
     }
 
     // 逆矩阵：M * M⁻¹ 必须是单位矩阵
-    const glm::mat4 composed =
-        glm::translate(glm::mat4{1.0F}, glm::vec3{3.0F, -2.0F, 5.0F}) *
-        glm::rotate(glm::mat4{1.0F}, 0.7F, glm::vec3{0.0F, 1.0F, 0.0F}) *
-        glm::rotate(glm::mat4{1.0F}, -0.3F, glm::vec3{1.0F, 0.0F, 0.0F}) *
-        glm::scale(glm::mat4{1.0F}, glm::vec3{2.0F, 0.5F, 1.5F});
+    const glm::mat4 composed = glm::translate(glm::mat4{1.0F}, glm::vec3{3.0F, -2.0F, 5.0F}) *
+                               glm::rotate(glm::mat4{1.0F}, 0.7F, glm::vec3{0.0F, 1.0F, 0.0F}) *
+                               glm::rotate(glm::mat4{1.0F}, -0.3F, glm::vec3{1.0F, 0.0F, 0.0F}) *
+                               glm::scale(glm::mat4{1.0F}, glm::vec3{2.0F, 0.5F, 1.5F});
     const glm::mat4 identity = composed * glm::inverse(composed);
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
@@ -695,8 +686,8 @@ bool checkMath() {
     }
 
     // 观察矩阵：相机在 +Z 看原点，等价于把世界往 -Z 平移 6
-    const glm::mat4 view = glm::lookAt(glm::vec3{0.0F, 0.0F, 6.0F}, glm::vec3{0.0F, 0.0F, 0.0F},
-                                       glm::vec3{0.0F, 1.0F, 0.0F});
+    const glm::mat4 view =
+        glm::lookAt(glm::vec3{0.0F, 0.0F, 6.0F}, glm::vec3{0.0F, 0.0F, 0.0F}, glm::vec3{0.0F, 1.0F, 0.0F});
     return near_eq(view[3][2], -6.0F, 1e-5F) && near_eq(view[0][0], 1.0F, 1e-5F);
 }
 
@@ -706,10 +697,10 @@ bool checkMath() {
 struct SmokeOptions {
     bool use_vulkan = false;
     bool net_test = false;
-    bool headless = false;  // 跑 6 帧自动退出
+    bool headless = false;   // 跑 6 帧自动退出
     std::string screenshot;  // 非空 = 抓一帧写 PNG
     std::uint32_t screenshot_frame = 5;
-    std::uint32_t frames = 0;  // 0 = 不限；其余 = 跑够这么多帧自动退出
+    std::uint32_t frames = 0;      // 0 = 不限；其余 = 跑够这么多帧自动退出
     bool frames_explicit = false;  // 命令行是否显式给了 --frames
 };
 
@@ -742,8 +733,9 @@ bool parseOptions(int argc, char* argv[], SmokeOptions& out) {
             out.frames = static_cast<std::uint32_t>(std::stoul(argv[++i]));
             out.frames_explicit = true;
         } else {
-            std::println(stderr, "未知参数：{}（支持 --vulkan --net --headless --screenshot <path> "
-                                 "--screenshot-frame <n> --frames <n>）",
+            std::println(stderr,
+                         "未知参数：{}（支持 --vulkan --net --headless --screenshot <path> "
+                         "--screenshot-frame <n> --frames <n>）",
                          arg);
             return false;
         }
@@ -769,8 +761,7 @@ bool parseOptions(int argc, char* argv[], SmokeOptions& out) {
 //  captureFrame 返回的行序是 OpenGL 原生的"从下往上"（两个后端一致），这里翻成
 //  PNG 需要的"从上往下"。如果哪天截图上下颠倒，第一个要查的就是这个循环。
 // -----------------------------------------------------------------------------
-bool savePng(const std::string& path, const std::vector<std::byte>& rgba, std::uint32_t width,
-             std::uint32_t height) {
+bool savePng(const std::string& path, const std::vector<std::byte>& rgba, std::uint32_t width, std::uint32_t height) {
     const std::size_t row_bytes = static_cast<std::size_t>(width) * 4U;
     // 先翻成 PNG 需要的"从上往下"再编码；stb 不会替我们翻（颠倒时先查这里）。
     std::vector<std::byte> flipped(static_cast<std::size_t>(width) * height * 4U);
@@ -914,7 +905,8 @@ int main(int argc, char* argv[]) {
             .height = 540,
             // 截图/headless 都不需要人看窗口：藏起来既避免闪一下，也符合 CI 的无头语义。
             .hidden = options.headless || captures,
-            .graphics_api = options.use_vulkan ? mc::WindowDesc::GraphicsApi::Auto : mc::WindowDesc::GraphicsApi::OpenGL,
+            .graphics_api =
+                options.use_vulkan ? mc::WindowDesc::GraphicsApi::Auto : mc::WindowDesc::GraphicsApi::OpenGL,
         }};
         if (!window.valid()) {
             std::println(stderr, "window creation failed");
@@ -971,8 +963,8 @@ int main(int argc, char* argv[]) {
                     // 数组贴图要求所有层尺寸一致。方块目录里有 16x512 的动画条
                     // （water_still.png），它不是"尺寸不一致的坏资产"，而是另一种东西：
                     // 动画帧序列。跳过并计数，等真正需要动画时再单独处理。
-                    if (!images.empty() && (image->width != images.front().width ||
-                                            image->height != images.front().height)) {
+                    if (!images.empty() &&
+                        (image->width != images.front().width || image->height != images.front().height)) {
                         ++skipped;
                         continue;
                     }
@@ -1010,8 +1002,7 @@ int main(int argc, char* argv[]) {
             if (!strip.has_value()) {
                 std::println("water : SKIPPED ({})", mc::errorText(strip.error()));
             } else if (strip->width == 0 || strip->height % strip->width != 0) {
-                std::println("water : SKIPPED (strip {}x{} is not a stack of squares)", strip->width,
-                             strip->height);
+                std::println("water : SKIPPED (strip {}x{} is not a stack of squares)", strip->width, strip->height);
             } else {
                 const std::uint32_t frame_size = strip->width;
                 const std::size_t frames = strip->height / frame_size;
@@ -1289,11 +1280,9 @@ int main(int argc, char* argv[]) {
                 cull_merge_frame.record(commands, &frustum);
                 const std::size_t merge_visible = cull_merge_frame.lastDrawCount();
 
-                const bool cull_ok = split_all == 4 && split_visible == 2 && merge_all == 1 &&
-                                     merge_visible == 2;
-                std::println("cull   : {} (split {} -> {}, merge {} -> {})",
-                             cull_ok ? "ok" : "FAILED", split_all, split_visible, merge_all,
-                             merge_visible);
+                const bool cull_ok = split_all == 4 && split_visible == 2 && merge_all == 1 && merge_visible == 2;
+                std::println("cull   : {} (split {} -> {}, merge {} -> {})", cull_ok ? "ok" : "FAILED", split_all,
+                             split_visible, merge_all, merge_visible);
             }
 
             // ---- UI：ImGui 的 draw data 变成场景层的 "ui" pass ----
@@ -1389,17 +1378,18 @@ int main(int argc, char* argv[]) {
                 std::vector<std::byte> pixels;
                 std::uint32_t shot_width = 0;
                 std::uint32_t shot_height = 0;
-                if (device->captureFrame(pixels, shot_width, shot_height) && shot_width > 0 &&
-                    shot_height > 0) {
+                if (device->captureFrame(pixels, shot_width, shot_height) && shot_width > 0 && shot_height > 0) {
                     const auto* bytes = reinterpret_cast<const unsigned char*>(pixels.data());
                     std::size_t painted = 0;
                     std::size_t background = 0;
                     const std::size_t count = shot_width * shot_height;
                     for (std::size_t i = 0; i < count; ++i) {
-                        const bool near_clear =
-                            std::abs(static_cast<int>(bytes[i * 4 + 0]) - static_cast<int>(expected_color[0] * 255.0F + 0.5F)) <= 8 &&
-                            std::abs(static_cast<int>(bytes[i * 4 + 1]) - static_cast<int>(expected_color[1] * 255.0F + 0.5F)) <= 8 &&
-                            std::abs(static_cast<int>(bytes[i * 4 + 2]) - static_cast<int>(expected_color[2] * 255.0F + 0.5F)) <= 8;
+                        const bool near_clear = std::abs(static_cast<int>(bytes[i * 4 + 0]) -
+                                                         static_cast<int>(expected_color[0] * 255.0F + 0.5F)) <= 8 &&
+                                                std::abs(static_cast<int>(bytes[i * 4 + 1]) -
+                                                         static_cast<int>(expected_color[1] * 255.0F + 0.5F)) <= 8 &&
+                                                std::abs(static_cast<int>(bytes[i * 4 + 2]) -
+                                                         static_cast<int>(expected_color[2] * 255.0F + 0.5F)) <= 8;
                         if (near_clear) {
                             ++background;
                         } else {
@@ -1407,8 +1397,8 @@ int main(int argc, char* argv[]) {
                         }
                     }
                     const bool ok = painted * 100 > count * 5 && background * 100 > count * 5;
-                    std::println("pixels : {} ({}x{}, 绘制 {} / 底色 {})", ok ? "ok" : "BLANK",
-                                 shot_width, shot_height, painted, background);
+                    std::println("pixels : {} ({}x{}, 绘制 {} / 底色 {})", ok ? "ok" : "BLANK", shot_width, shot_height,
+                                 painted, background);
                     if (!ok) {
                         screenshot_failed = true;
                     }
@@ -1444,8 +1434,7 @@ int main(int argc, char* argv[]) {
 
             if (compute_stage == 1) {
                 std::vector<std::uint32_t> result(kComputeCount, 0);
-                device->readBuffer(compute.data.handle(), 0,
-                                   std::as_writable_bytes(std::span<std::uint32_t>(result)));
+                device->readBuffer(compute.data.handle(), 0, std::as_writable_bytes(std::span<std::uint32_t>(result)));
                 std::size_t mismatched = 0;
                 for (std::uint32_t i = 0; i < kComputeCount; ++i) {
                     if (result[i] != (i * 2U) + 7U) {

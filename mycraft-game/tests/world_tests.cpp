@@ -4,12 +4,10 @@
 // 还能还原，而且同一格反复挖放只占一个条目——否则世界文件会随每次点击膨胀。
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
-
-#include <chrono>
-#include <thread>
-
 #include <MyCraft/data.hpp>
+#include <chrono>
+#include <doctest/doctest.h>
+#include <thread>
 
 #include "game/core/World.h"
 #include "game/server/WorldGenerator.h"
@@ -138,8 +136,7 @@ TEST_CASE("setEdits 丢弃越界坐标与不存在的方块 id") {
     std::vector<game::world::TerrainWorld::BlockEdit> edits;
     edits.push_back(game::world::TerrainWorld::BlockEdit{0, -1, 0, mc::AIR_ID});
     edits.push_back(game::world::TerrainWorld::BlockEdit{0, game::CHUNK_SIZE_Y, 0, mc::AIR_ID});
-    edits.push_back(
-        game::world::TerrainWorld::BlockEdit{0, 100, 0, static_cast<mc::BlockId>(data.Count() + 5U)});
+    edits.push_back(game::world::TerrainWorld::BlockEdit{0, 100, 0, static_cast<mc::BlockId>(data.Count() + 5U)});
     world.setEdits(edits);
     CHECK(world.edits().empty());
 }

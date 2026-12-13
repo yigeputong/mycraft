@@ -5,12 +5,10 @@
 
 #pragma once
 
-#include <cstdint>
-
-#include <glm/glm.hpp>
-
 #include <MyCraft/rhi.hpp>
 #include <MyCraft/scene.hpp>
+#include <cstdint>
+#include <glm/glm.hpp>
 
 namespace game::world {
 

@@ -79,7 +79,6 @@
 #pragma once
 
 #include <MyCraft/config.hpp>
-
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -90,7 +89,9 @@
 #include <utility>
 #include <vector>
 
-static_assert(mc::kEnableRhi, "MyCraft: RHI 未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_RHI_GL ON) 和/或 set(MC_ENABLE_RHI_VK ON)，并链接 mc。");
+static_assert(mc::kEnableRhi,
+              "MyCraft: RHI 未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_RHI_GL ON) 和/或 "
+              "set(MC_ENABLE_RHI_VK ON)，并链接 mc。");
 
 // glm 的深度范围必须是 [0,1]；这个宏由 mc-core 作为 PUBLIC 定义下发。
 // 在 include glm 之前检查，否则查的是"已经被影响过一遍"的宏状态。
@@ -269,13 +270,17 @@ enum class VertexFormat : std::uint8_t {
 [[nodiscard]] constexpr std::uint32_t componentCount(VertexFormat format) noexcept {
     switch (format) {
         case VertexFormat::Float:
-        case VertexFormat::Mat1x1: return 1;
+        case VertexFormat::Mat1x1:
+            return 1;
         case VertexFormat::Vec2:
-        case VertexFormat::Mat2x2: return 2;
+        case VertexFormat::Mat2x2:
+            return 2;
         case VertexFormat::Vec3:
-        case VertexFormat::Mat3x3: return 3;
+        case VertexFormat::Mat3x3:
+            return 3;
         case VertexFormat::Vec4:
-        case VertexFormat::Mat4x4: return 4;
+        case VertexFormat::Mat4x4:
+            return 4;
     }
     return 0;
 }
@@ -290,10 +295,14 @@ enum class VertexFormat : std::uint8_t {
         case VertexFormat::Vec2:
         case VertexFormat::Vec3:
         case VertexFormat::Vec4:
-        case VertexFormat::Mat1x1: return 1;
-        case VertexFormat::Mat2x2: return 2;
-        case VertexFormat::Mat3x3: return 3;
-        case VertexFormat::Mat4x4: return 4;
+        case VertexFormat::Mat1x1:
+            return 1;
+        case VertexFormat::Mat2x2:
+            return 2;
+        case VertexFormat::Mat3x3:
+            return 3;
+        case VertexFormat::Mat4x4:
+            return 4;
     }
     return 0;
 }
@@ -310,9 +319,9 @@ enum class VertexFormat : std::uint8_t {
  * 一个顶点属性。
  */
 struct VertexAttribute {
-    std::uint32_t location = 0;                  /**< 着色器里的 location 号。 */
-    VertexFormat format = VertexFormat::Vec3;    /**< 格式。 */
-    std::uint32_t offset = 0;                    /**< 在步长内的字节偏移。 */
+    std::uint32_t location = 0;               /**< 着色器里的 location 号。 */
+    VertexFormat format = VertexFormat::Vec3; /**< 格式。 */
+    std::uint32_t offset = 0;                 /**< 在步长内的字节偏移。 */
 };
 
 /**
@@ -342,8 +351,7 @@ struct VertexLayout {
  * \param instance 实例流布局。
  * \returns true 表示有冲突。
  */
-[[nodiscard]] inline bool vertexStreamsConflict(const VertexLayout& vertex,
-                                                const VertexLayout& instance) noexcept {
+[[nodiscard]] inline bool vertexStreamsConflict(const VertexLayout& vertex, const VertexLayout& instance) noexcept {
     for (const VertexAttribute& a : vertex.attributes) {
         for (const VertexAttribute& b : instance.attributes) {
             const std::uint32_t count_a = locationCount(a.format);
@@ -415,40 +423,40 @@ struct RasterizerState {
  * 深度/模板状态。
  */
 struct DepthStencilState {
-    bool depth_test = true;                     /**< 是否做深度测试。 */
-    bool depth_write = true;                    /**< 是否写深度。 */
+    bool depth_test = true;                           /**< 是否做深度测试。 */
+    bool depth_write = true;                          /**< 是否写深度。 */
     CompareOp depth_compare = CompareOp::LessOrEqual; /**< 深度比较函数。 */
-    bool stencil_test = false;                  /**< 模板测试；目前后端未实现。 */
+    bool stencil_test = false;                        /**< 模板测试；目前后端未实现。 */
 };
 
 /**
  * 混合状态。
  */
 struct BlendState {
-    bool enabled = false;                                /**< 是否开启混合。 */
-    BlendFactor src_color = BlendFactor::SrcAlpha;       /**< 颜色源因子。 */
+    bool enabled = false;                                  /**< 是否开启混合。 */
+    BlendFactor src_color = BlendFactor::SrcAlpha;         /**< 颜色源因子。 */
     BlendFactor dst_color = BlendFactor::OneMinusSrcAlpha; /**< 颜色目标因子。 */
-    BlendOp color_op = BlendOp::Add;                     /**< 颜色运算。 */
-    BlendFactor src_alpha = BlendFactor::One;            /**< alpha 源因子。 */
-    BlendFactor dst_alpha = BlendFactor::Zero;           /**< alpha 目标因子。 */
-    BlendOp alpha_op = BlendOp::Add;                     /**< alpha 运算。 */
-    std::uint8_t write_mask = 0x0F;                      /**< 颜色写掩码，RGBA 位。 */
+    BlendOp color_op = BlendOp::Add;                       /**< 颜色运算。 */
+    BlendFactor src_alpha = BlendFactor::One;              /**< alpha 源因子。 */
+    BlendFactor dst_alpha = BlendFactor::Zero;             /**< alpha 目标因子。 */
+    BlendOp alpha_op = BlendOp::Add;                       /**< alpha 运算。 */
+    std::uint8_t write_mask = 0x0F;                        /**< 颜色写掩码，RGBA 位。 */
 };
 
 /**
  * 固定管线状态全集。
  */
 struct GraphicsPipelineState {
-    RasterizerState rasterizer{};       /**< 光栅化。 */
-    DepthStencilState depth_stencil{};  /**< 深度/模板。 */
-    BlendState blend{};                 /**< 混合。 */
+    RasterizerState rasterizer{};      /**< 光栅化。 */
+    DepthStencilState depth_stencil{}; /**< 深度/模板。 */
+    BlendState blend{};                /**< 混合。 */
 };
 
 /**
  * 缓冲用途，可以按位或。
  */
 enum class BufferUsage : std::uint8_t {
-    None = 0,        /**< 未声明。 */
+    None = 0,           /**< 未声明。 */
     Vertex = 1u << 0,   /**< 顶点流。 */
     Index = 1u << 1,    /**< 索引流。 */
     Uniform = 1u << 2,  /**< uniform 缓冲。 */
@@ -485,18 +493,18 @@ enum class BufferUsage : std::uint8_t {
  * 缓冲描述。
  */
 struct BufferDesc {
-    std::uint64_t size = 0;              /**< 字节数。 */
+    std::uint64_t size = 0;                  /**< 字节数。 */
     BufferUsage usage = BufferUsage::Vertex; /**< 用途。 */
-    bool dynamic = false;                /**< CPU 每帧写（UBO / 实例数据）。 */
-    std::string debug_name;              /**< 调试名，显示在后端日志里。 */
+    bool dynamic = false;                    /**< CPU 每帧写（UBO / 实例数据）。 */
+    std::string debug_name;                  /**< 调试名，显示在后端日志里。 */
 };
 
 /** 贴图格式。 */
 enum class TextureFormat : std::uint8_t {
-    RGBA8_UNorm,  /**< 8 位颜色图集、UI。 */
-    RGBA16_SFloat,/**< 半浮点，HDR 中间结果。 */
-    R8_UNorm,     /**< 单通道，数据图。 */
-    D32_SFloat,   /**< 深度。 */
+    RGBA8_UNorm,   /**< 8 位颜色图集、UI。 */
+    RGBA16_SFloat, /**< 半浮点，HDR 中间结果。 */
+    R8_UNorm,      /**< 单通道，数据图。 */
+    D32_SFloat,    /**< 深度。 */
 };
 
 /**
@@ -537,26 +545,26 @@ enum class WrapMode : std::uint8_t { Repeat, ClampToEdge, MirrorRepeat };
  * 采样器描述。
  */
 struct SamplerDesc {
-    Filter min_filter = Filter::Linear;   /**< 缩小过滤。 */
-    Filter mag_filter = Filter::Linear;   /**< 放大过滤。 */
-    Filter mipmap_filter = Filter::Linear;/**< mip 间过滤。 */
-    WrapMode wrap_u = WrapMode::Repeat;   /**< U 方向环绕。 */
-    WrapMode wrap_v = WrapMode::Repeat;   /**< V 方向环绕。 */
-    float anisotropy = 1.0f;              /**< 各向异性倍数，1 表示关闭。 */
+    Filter min_filter = Filter::Linear;    /**< 缩小过滤。 */
+    Filter mag_filter = Filter::Linear;    /**< 放大过滤。 */
+    Filter mipmap_filter = Filter::Linear; /**< mip 间过滤。 */
+    WrapMode wrap_u = WrapMode::Repeat;    /**< U 方向环绕。 */
+    WrapMode wrap_v = WrapMode::Repeat;    /**< V 方向环绕。 */
+    float anisotropy = 1.0f;               /**< 各向异性倍数，1 表示关闭。 */
 };
 
 /**
  * 贴图描述。贴图恒为 2D 数组。
  */
 struct TextureDesc {
-    std::uint32_t width = 1;                       /**< 宽（像素）。 */
-    std::uint32_t height = 1;                      /**< 高（像素）。 */
-    std::uint32_t array_layers = 1;                /**< 层数，1 也是数组。 */
-    std::uint32_t mip_levels = 1;                  /**< mip 级数。 */
+    std::uint32_t width = 1;                           /**< 宽（像素）。 */
+    std::uint32_t height = 1;                          /**< 高（像素）。 */
+    std::uint32_t array_layers = 1;                    /**< 层数，1 也是数组。 */
+    std::uint32_t mip_levels = 1;                      /**< mip 级数。 */
     TextureFormat format = TextureFormat::RGBA8_UNorm; /**< 格式。 */
-    TextureUsage usage = TextureUsage::Sampled;    /**< 用途。 */
-    SamplerDesc sampler{};                         /**< 采样器参数。 */
-    std::string debug_name;                        /**< 调试名。 */
+    TextureUsage usage = TextureUsage::Sampled;        /**< 用途。 */
+    SamplerDesc sampler{};                             /**< 采样器参数。 */
+    std::string debug_name;                            /**< 调试名。 */
 };
 
 /** 着色器阶段。 */
@@ -574,11 +582,11 @@ enum class ShaderLanguage : std::uint8_t {
  * 着色器描述。
  */
 struct ShaderDesc {
-    ShaderStage stage = ShaderStage::Vertex;   /**< 阶段。 */
+    ShaderStage stage = ShaderStage::Vertex;         /**< 阶段。 */
     ShaderLanguage language = ShaderLanguage::SpirV; /**< 语言。 */
-    std::string entry_point = "main";          /**< 入口名。 */
-    std::span<const std::byte> bytecode;       /**< 字节码或源码。 */
-    std::string debug_name;                    /**< 调试名。 */
+    std::string entry_point = "main";                /**< 入口名。 */
+    std::span<const std::byte> bytecode;             /**< 字节码或源码。 */
+    std::string debug_name;                          /**< 调试名。 */
 };
 
 /**
@@ -601,11 +609,11 @@ struct PipelineDesc {
      */
     VertexLayout instance_layout{};
 
-    GraphicsPipelineState state{};  /**< 固定状态。 */
+    GraphicsPipelineState state{};                           /**< 固定状态。 */
     TextureFormat color_format = TextureFormat::RGBA8_UNorm; /**< 颜色目标格式。 */
     TextureFormat depth_format = TextureFormat::D32_SFloat;  /**< 深度目标格式。 */
-    std::uint32_t push_constant_size = 0; /**< push constant 字节数。 */
-    std::string debug_name;         /**< 调试名。 */
+    std::uint32_t push_constant_size = 0;                    /**< push constant 字节数。 */
+    std::string debug_name;                                  /**< 调试名。 */
 };
 
 /**
@@ -656,8 +664,7 @@ struct DrawIndirectCommand {
  * \param binding set 内的绑定点编号。
  * \returns 两个后端共用的全局编号。
  */
-[[nodiscard]] constexpr std::uint32_t globalBinding(std::uint32_t set,
-                                                    std::uint32_t binding) noexcept {
+[[nodiscard]] constexpr std::uint32_t globalBinding(std::uint32_t set, std::uint32_t binding) noexcept {
     return set * 16 + binding;
 }
 
@@ -712,8 +719,7 @@ public:
      * \param wide_indices true = 32 位索引，false = 16 位。
      * \param offset 起始字节偏移。
      */
-    virtual void bindIndexBuffer(BufferHandle buffer, bool wide_indices = false,
-                                 std::uint64_t offset = 0) = 0;
+    virtual void bindIndexBuffer(BufferHandle buffer, bool wide_indices = false, std::uint64_t offset = 0) = 0;
 
     /**
      * \param buffer uniform 缓冲。
@@ -736,8 +742,7 @@ public:
      * \param binding set 2 内的编号（0..7），后端内部换算成 `globalBinding(2, binding)`。
      * \param offset 起始字节偏移。
      */
-    virtual void bindStorageBuffer(BufferHandle buffer, std::uint32_t binding,
-                                   std::uint64_t offset = 0) = 0;
+    virtual void bindStorageBuffer(BufferHandle buffer, std::uint32_t binding, std::uint64_t offset = 0) = 0;
 
     /**
      * \param pipeline 计算管线；与图形管线的句柄类型不同，传错编译期失败。
@@ -800,8 +805,8 @@ public:
      * \param min_depth 最小深度。
      * \param max_depth 最大深度。
      */
-    virtual void setViewport(float x, float y, float width, float height,
-                             float min_depth = 0.0f, float max_depth = 1.0f) = 0;
+    virtual void setViewport(float x, float y, float width, float height, float min_depth = 0.0f,
+                             float max_depth = 1.0f) = 0;
 
     /**
      * 设置裁剪框。它是命令流状态：不继承、不自动复原（见承诺 G）。
@@ -811,8 +816,7 @@ public:
      * \param width 宽。
      * \param height 高。
      */
-    virtual void setScissor(std::int32_t x, std::int32_t y, std::uint32_t width,
-                            std::uint32_t height) = 0;
+    virtual void setScissor(std::int32_t x, std::int32_t y, std::uint32_t width, std::uint32_t height) = 0;
 
     /**
      * 不带索引的绘制。
@@ -822,8 +826,7 @@ public:
      * \param first_vertex 起始顶点。
      * \param first_instance 起始实例。
      */
-    virtual void draw(std::uint32_t vertex_count, std::uint32_t instance_count = 1,
-                      std::uint32_t first_vertex = 0,
+    virtual void draw(std::uint32_t vertex_count, std::uint32_t instance_count = 1, std::uint32_t first_vertex = 0,
                       std::uint32_t first_instance = 0) = 0;
 
     /**
@@ -835,10 +838,8 @@ public:
      * \param vertex_offset 顶点基址。
      * \param first_instance 起始实例。
      */
-    virtual void drawIndexed(std::uint32_t index_count, std::uint32_t instance_count = 1,
-                             std::uint32_t first_index = 0,
-                             std::int32_t vertex_offset = 0,
-                             std::uint32_t first_instance = 0) = 0;
+    virtual void drawIndexed(std::uint32_t index_count, std::uint32_t instance_count = 1, std::uint32_t first_index = 0,
+                             std::int32_t vertex_offset = 0, std::uint32_t first_instance = 0) = 0;
 
     /**
      * 间接绘制：计数从缓冲里读。
@@ -848,8 +849,7 @@ public:
      * \param draw_count 命令条数。
      * \param stride 相邻命令的步长。
      */
-    virtual void drawIndexedIndirect(BufferHandle buffer, std::uint64_t offset,
-                                     std::uint32_t draw_count,
+    virtual void drawIndexedIndirect(BufferHandle buffer, std::uint64_t offset, std::uint32_t draw_count,
                                      std::uint32_t stride = sizeof(DrawIndirectCommand)) = 0;
 };
 
@@ -869,10 +869,10 @@ struct DeviceInfo {
  * 创建设备的参数。
  */
 struct DeviceDesc {
-    Window* window = nullptr;             /**< 窗口；Vulkan 需要它建 surface。 */
-    bool validation = false;              /**< 是否开 Vulkan 校验层。 */
-    bool vsync = true;                    /**< 是否垂直同步。 */
-    std::uint32_t frames_in_flight = 2;   /**< 同时在飞的帧数。 */
+    Window* window = nullptr;           /**< 窗口；Vulkan 需要它建 surface。 */
+    bool validation = false;            /**< 是否开 Vulkan 校验层。 */
+    bool vsync = true;                  /**< 是否垂直同步。 */
+    std::uint32_t frames_in_flight = 2; /**< 同时在飞的帧数。 */
 };
 
 /**
@@ -931,8 +931,7 @@ public:
      * \param desc 计算管线描述。
      * \returns 计算管线所有权。
      */
-    [[nodiscard]] virtual ComputePipelineRef createComputePipeline(
-        const ComputePipelineDesc& desc) = 0;
+    [[nodiscard]] virtual ComputePipelineRef createComputePipeline(const ComputePipelineDesc& desc) = 0;
 
     /**
      * \returns 一条可录制的命令缓冲。
@@ -984,8 +983,7 @@ public:
      * \param offset 起始字节偏移。
      * \param data 要写的字节。
      */
-    virtual void updateBuffer(BufferHandle handle, std::uint64_t offset,
-                              std::span<const std::byte> data) = 0;
+    virtual void updateBuffer(BufferHandle handle, std::uint64_t offset, std::span<const std::byte> data) = 0;
 
     /**
      * \param handle 目标贴图。
@@ -993,8 +991,7 @@ public:
      * \param mip_level mip 级。
      * \param data 要写的字节。
      */
-    virtual void updateTexture(TextureHandle handle, std::uint32_t layer,
-                               std::uint32_t mip_level,
+    virtual void updateTexture(TextureHandle handle, std::uint32_t layer, std::uint32_t mip_level,
                                std::span<const std::byte> data) = 0;
 
     /**
@@ -1015,10 +1012,8 @@ public:
      *
      * \threadsafety 只能在一个录制线程上调用。
      */
-    virtual void updateTextureRegion(TextureHandle handle, std::uint32_t layer,
-                                     std::uint32_t x, std::uint32_t y,
-                                     std::uint32_t width, std::uint32_t height,
-                                     std::span<const std::byte> pixels,
+    virtual void updateTextureRegion(TextureHandle handle, std::uint32_t layer, std::uint32_t x, std::uint32_t y,
+                                     std::uint32_t width, std::uint32_t height, std::span<const std::byte> pixels,
                                      std::uint32_t row_pitch) = 0;
 
     /**
@@ -1032,8 +1027,7 @@ public:
      * \param offset 起始字节偏移。
      * \param out 写入目标。
      */
-    virtual void readBuffer(BufferHandle handle, std::uint64_t offset,
-                            std::span<std::byte> out) = 0;
+    virtual void readBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> out) = 0;
 
     /**
      * 生成完整 mip 链：从 level 0 逐级降采样到最末级。
@@ -1101,8 +1095,7 @@ public:
      * \threadsafety 录制线程。
      * \since This function is available since MyCraft 0.5.0.
      */
-    virtual bool captureFrame(std::vector<std::byte>& out, std::uint32_t& width,
-                              std::uint32_t& height) = 0;
+    virtual bool captureFrame(std::vector<std::byte>& out, std::uint32_t& width, std::uint32_t& height) = 0;
 
     /**
      * 运行时切换垂直同步。
@@ -1134,8 +1127,7 @@ public:
  * \param desc 参数。
  * \returns 设备所有权；失败时返回 `Error`（例如"该后端未编入""窗口不支持 Vulkan"）。
  */
-[[nodiscard]] Expected<std::shared_ptr<IDevice>> createDevice(Backend backend,
-                                                             const DeviceDesc& desc);
+[[nodiscard]] Expected<std::shared_ptr<IDevice>> createDevice(Backend backend, const DeviceDesc& desc);
 
 /**
  * 构造透视投影矩阵。

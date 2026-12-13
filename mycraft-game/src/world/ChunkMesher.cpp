@@ -20,20 +20,28 @@ namespace {
 
 // 六个面的四个角，围绕中心 (±0.5)。顺序与旧实现一致。
 constexpr std::array<std::array<std::array<float, 3>, 4>, 6> kFaceOffsets = {{
-    {{{0.5F, -0.5F, -0.5F}, {0.5F, 0.5F, -0.5F}, {0.5F, 0.5F, 0.5F}, {0.5F, -0.5F, 0.5F}}},   // +X
+    {{{0.5F, -0.5F, -0.5F}, {0.5F, 0.5F, -0.5F}, {0.5F, 0.5F, 0.5F}, {0.5F, -0.5F, 0.5F}}},      // +X
     {{{-0.5F, -0.5F, 0.5F}, {-0.5F, 0.5F, 0.5F}, {-0.5F, 0.5F, -0.5F}, {-0.5F, -0.5F, -0.5F}}},  // -X
-    {{{-0.5F, 0.5F, 0.5F}, {0.5F, 0.5F, 0.5F}, {0.5F, 0.5F, -0.5F}, {-0.5F, 0.5F, -0.5F}}},     // +Y
+    {{{-0.5F, 0.5F, 0.5F}, {0.5F, 0.5F, 0.5F}, {0.5F, 0.5F, -0.5F}, {-0.5F, 0.5F, -0.5F}}},      // +Y
     {{{-0.5F, -0.5F, -0.5F}, {0.5F, -0.5F, -0.5F}, {0.5F, -0.5F, 0.5F}, {-0.5F, -0.5F, 0.5F}}},  // -Y
-    {{{0.5F, -0.5F, 0.5F}, {0.5F, 0.5F, 0.5F}, {-0.5F, 0.5F, 0.5F}, {-0.5F, -0.5F, 0.5F}}},     // +Z
+    {{{0.5F, -0.5F, 0.5F}, {0.5F, 0.5F, 0.5F}, {-0.5F, 0.5F, 0.5F}, {-0.5F, -0.5F, 0.5F}}},      // +Z
     {{{-0.5F, -0.5F, -0.5F}, {-0.5F, 0.5F, -0.5F}, {0.5F, 0.5F, -0.5F}, {0.5F, -0.5F, -0.5F}}},  // -Z
 }};
 
 constexpr std::array<std::array<int, 3>, 6> kFaceNormals = {{
-    {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1},
+    {1, 0, 0},
+    {-1, 0, 0},
+    {0, 1, 0},
+    {0, -1, 0},
+    {0, 0, 1},
+    {0, 0, -1},
 }};
 
 constexpr std::array<std::array<float, 2>, 4> kFaceUVs = {{
-    {0.0F, 0.0F}, {0.0F, 1.0F}, {1.0F, 1.0F}, {1.0F, 0.0F},
+    {0.0F, 0.0F},
+    {0.0F, 1.0F},
+    {1.0F, 1.0F},
+    {1.0F, 0.0F},
 }};
 
 /**
@@ -97,9 +105,8 @@ void appendSprite(ChunkMesh& mesh, int world_x, int world_y, int world_z, int la
             vertex.light = glm::vec4(1.0F, 0.0F, 0.0F, 0.0F);
             mesh.sprite_vertices.push_back(vertex);
         }
-        mesh.sprite_indices.insert(mesh.sprite_indices.end(),
-                                   {base_vertex + 0U, base_vertex + 1U, base_vertex + 2U, base_vertex + 2U,
-                                    base_vertex + 3U, base_vertex + 0U});
+        mesh.sprite_indices.insert(mesh.sprite_indices.end(), {base_vertex + 0U, base_vertex + 1U, base_vertex + 2U,
+                                                               base_vertex + 2U, base_vertex + 3U, base_vertex + 0U});
     }
 }
 
@@ -111,8 +118,8 @@ void appendSprite(ChunkMesh& mesh, int world_x, int world_y, int world_z, int la
  * - 水面比整格低一点（0.875），看起来才像液体而不是一块玻璃；侧面上边缘跟着下沉。
  * - 水与水之间不画内部面，否则水下会看到一层层横着的面。
  */
-void appendLiquid(ChunkMesh& mesh, const mc::GameData& data, const LayerTable& layers, const BlockAt& at,
-                  int world_x, int world_y, int world_z, const mc::BlockRender& render) {
+void appendLiquid(ChunkMesh& mesh, const mc::GameData& data, const LayerTable& layers, const BlockAt& at, int world_x,
+                  int world_y, int world_z, const mc::BlockRender& render) {
     constexpr float kSurfaceOffset = 0.875F;
 
     std::array<bool, 6> visible{};
@@ -148,9 +155,9 @@ void appendLiquid(ChunkMesh& mesh, const mc::GameData& data, const LayerTable& l
             const float offset_z = kFaceOffsets[face][corner][2];
 
             TerrainVertex vertex;
-            vertex.position = glm::vec3(static_cast<float>(world_x) + offset_x + 0.5F,
-                                        static_cast<float>(world_y) + offset_y + 0.5F,
-                                        static_cast<float>(world_z) + offset_z + 0.5F);
+            vertex.position =
+                glm::vec3(static_cast<float>(world_x) + offset_x + 0.5F, static_cast<float>(world_y) + offset_y + 0.5F,
+                          static_cast<float>(world_z) + offset_z + 0.5F);
             // 顶面以及侧面靠上的两个角压到 0.875，水面才不会和方块顶齐平。
             if (offset_y > 0.0F) {
                 vertex.position.y = static_cast<float>(world_y) + kSurfaceOffset;
@@ -163,9 +170,8 @@ void appendLiquid(ChunkMesh& mesh, const mc::GameData& data, const LayerTable& l
             mesh.water_vertices.push_back(vertex);
         }
 
-        mesh.water_indices.insert(mesh.water_indices.end(),
-                                  {base_vertex + 0U, base_vertex + 1U, base_vertex + 2U, base_vertex + 2U,
-                                   base_vertex + 3U, base_vertex + 0U});
+        mesh.water_indices.insert(mesh.water_indices.end(), {base_vertex + 0U, base_vertex + 1U, base_vertex + 2U,
+                                                             base_vertex + 2U, base_vertex + 3U, base_vertex + 0U});
     }
 }
 
@@ -229,8 +235,8 @@ int LayerTable::layer(const std::string& tile) const {
  * \param corner 角号（0..3，见 kFaceOffsets）。
  * \returns 0..1 的遮蔽系数，1 表示全亮。
  */
-[[nodiscard]] float cornerOcclusion(const BlockAt& at, const mc::GameData& data, int world_x, int world_y,
-                                    int world_z, int face, int corner) {
+[[nodiscard]] float cornerOcclusion(const BlockAt& at, const mc::GameData& data, int world_x, int world_y, int world_z,
+                                    int face, int corner) {
     const int axis = (kFaceNormals[face][0] != 0) ? 0 : ((kFaceNormals[face][1] != 0) ? 1 : 2);
     const int axis_p = (axis + 1) % 3;
     const int axis_q = (axis + 2) % 3;
@@ -298,7 +304,7 @@ int LayerTable::layer(const std::string& tile) const {
     return static_cast<float>(sum) / (4.0F * 15.0F);
 }
 ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const LayerTable& layers, const SkyAt& sky,
-                          const SkyAt& block_light, const BlockAt& at) {
+                         const SkyAt& block_light, const BlockAt& at) {
     ChunkMesh mesh;
 
     const int base_x = chunk.chunk_x * CHUNK_SIZE_X;
@@ -340,8 +346,8 @@ ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const Lay
                 // 哪几面看得见：邻居不透明就挡住。
                 std::array<bool, 6> visible{};
                 for (int face = 0; face < 6; ++face) {
-                    const mc::BlockId neighbour =
-                        at(world_x + kFaceNormals[face][0], ly + kFaceNormals[face][1], world_z + kFaceNormals[face][2]);
+                    const mc::BlockId neighbour = at(world_x + kFaceNormals[face][0], ly + kFaceNormals[face][1],
+                                                     world_z + kFaceNormals[face][2]);
                     if (neighbour == mc::AIR_ID) {
                         visible[face] = true;
                         continue;
@@ -380,21 +386,20 @@ ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const Lay
                         vertex.uv = glm::vec2(kFaceUVs[corner][0], 1.0F - kFaceUVs[corner][1]);
                         vertex.layer = static_cast<float>(layer);
                         vertex.ao = corner_ao[static_cast<std::size_t>(corner)];
-                        vertex.light = glm::vec4(cornerSky(sky, world_x, ly, world_z, face, corner),
-                                                 cornerSky(block_light, world_x, ly, world_z, face, corner), 0.0F, 0.0F);
+                        vertex.light =
+                            glm::vec4(cornerSky(sky, world_x, ly, world_z, face, corner),
+                                      cornerSky(block_light, world_x, ly, world_z, face, corner), 0.0F, 0.0F);
                         mesh.vertices.push_back(vertex);
                     }
 
                     // 四个角的遮蔽值不一样时，沿哪条对角线切开会形成不同的明暗走向。
                     // 选"两个大值同侧"的那条，避免出现明显的三角面片感。
                     if (corner_ao[0] + corner_ao[2] > corner_ao[1] + corner_ao[3]) {
-                        mesh.indices.insert(mesh.indices.end(),
-                                            {base_vertex + 1U, base_vertex + 2U, base_vertex + 3U,
-                                             base_vertex + 3U, base_vertex + 0U, base_vertex + 1U});
+                        mesh.indices.insert(mesh.indices.end(), {base_vertex + 1U, base_vertex + 2U, base_vertex + 3U,
+                                                                 base_vertex + 3U, base_vertex + 0U, base_vertex + 1U});
                     } else {
-                        mesh.indices.insert(mesh.indices.end(),
-                                            {base_vertex + 0U, base_vertex + 1U, base_vertex + 2U,
-                                             base_vertex + 2U, base_vertex + 3U, base_vertex + 0U});
+                        mesh.indices.insert(mesh.indices.end(), {base_vertex + 0U, base_vertex + 1U, base_vertex + 2U,
+                                                                 base_vertex + 2U, base_vertex + 3U, base_vertex + 0U});
                     }
                 }
             }

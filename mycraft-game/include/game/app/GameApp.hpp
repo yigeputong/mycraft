@@ -1,7 +1,17 @@
 // 客户端主体：所有业务状态 + 剧本式主干。runApp 只负责按顺序调用生命周期方法。
 #pragma once
 
+#include <MyCraft/core.hpp>
+#include <MyCraft/data.hpp>
+#include <MyCraft/gltf.hpp>
+#include <MyCraft/imgui.hpp>
+#include <MyCraft/imgui_renderer.hpp>
+#include <MyCraft/platform.hpp>
+#include <MyCraft/rhi.hpp>
+#include <MyCraft/scene.hpp>
+#include <MyCraft/window.hpp>
 #include <cstdint>
+#include <glm/glm.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -10,8 +20,6 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-
-#include <glm/glm.hpp>
 
 #include "game/app/AppOptions.h"
 #include "game/app/AppSettings.h"
@@ -27,16 +35,6 @@
 #include "game/world/SkyRenderer.h"
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
-
-#include <MyCraft/core.hpp>
-#include <MyCraft/data.hpp>
-#include <MyCraft/gltf.hpp>
-#include <MyCraft/imgui.hpp>
-#include <MyCraft/imgui_renderer.hpp>
-#include <MyCraft/rhi.hpp>
-#include <MyCraft/platform.hpp>
-#include <MyCraft/scene.hpp>
-#include <MyCraft/window.hpp>
 
 namespace game::app {
 
@@ -162,11 +160,11 @@ private:
     game::entity::PigWorld m_pig_world;
 
     // ---- 当前世界 ----
-    std::string m_current_world_id;   // 空 = 临时世界（不读不写档案）
+    std::string m_current_world_id;  // 空 = 临时世界（不读不写档案）
     std::string m_current_world_dir;
-    std::string m_pending_world_id;   // 菜单请求，帧边界执行
+    std::string m_pending_world_id;  // 菜单请求，帧边界执行
     std::uint32_t m_world_seed = 0U;
-    bool m_world_active = false;                 // 进过世界，退出时要存 player.json
+    bool m_world_active = false;  // 进过世界，退出时要存 player.json
     std::uint64_t m_last_saved_revision = 0U;
     float m_autosave_timer = 0.0F;
     int m_last_view_radius = -1;

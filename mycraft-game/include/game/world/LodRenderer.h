@@ -1,17 +1,15 @@
 #pragma once
 
+#include <MyCraft/data.hpp>
+#include <MyCraft/rhi.hpp>
+#include <MyCraft/scene.hpp>
 #include <cstdint>
+#include <glm/glm.hpp>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
-
-#include <glm/glm.hpp>
-
-#include <MyCraft/data.hpp>
-#include <MyCraft/rhi.hpp>
-#include <MyCraft/scene.hpp>
 
 #include "game/server/WorldGenerator.h"
 #include "game/world/ChunkMesher.h"

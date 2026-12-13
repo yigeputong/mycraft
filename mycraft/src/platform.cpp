@@ -1,15 +1,13 @@
 #include "MyCraft/platform.hpp"
 
-#include "MyCraft/config.hpp"
-
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <string>
 #include <thread>
 
+#include "MyCraft/config.hpp"
 #include "SDL3/SDL_filesystem.h"
-
 #include "platform_internal.hpp"
 
 namespace mc {
@@ -38,12 +36,18 @@ Platform currentPlatform() noexcept {
 
 const char* platformName(Platform platform) noexcept {
     switch (platform) {
-        case Platform::Windows: return "Windows";
-        case Platform::Linux: return "Linux";
-        case Platform::MacOS: return "macOS";
-        case Platform::Android: return "Android";
-        case Platform::IOS: return "iOS";
-        case Platform::Unknown: break;
+        case Platform::Windows:
+            return "Windows";
+        case Platform::Linux:
+            return "Linux";
+        case Platform::MacOS:
+            return "macOS";
+        case Platform::Android:
+            return "Android";
+        case Platform::IOS:
+            return "iOS";
+        case Platform::Unknown:
+            break;
     }
     return "Unknown";
 }
@@ -72,6 +76,8 @@ void sleepMilliseconds(std::uint32_t milliseconds) noexcept {
     std::this_thread::sleep_for(std::chrono::milliseconds{milliseconds});
 }
 
-std::thread::id currentThreadId() noexcept { return std::this_thread::get_id(); }
+std::thread::id currentThreadId() noexcept {
+    return std::this_thread::get_id();
+}
 
 }  // namespace mc

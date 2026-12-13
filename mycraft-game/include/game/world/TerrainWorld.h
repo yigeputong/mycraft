@@ -32,9 +32,9 @@
 #include <unordered_set>
 #include <vector>
 
-#include "MyCraft/data.hpp"
-
 #include "game/core/World.h"
+
+#include "MyCraft/data.hpp"
 
 namespace game::server {
 class TerrainGenerator;
@@ -65,8 +65,7 @@ namespace game::world {
 
 /** 世界坐标 → 区块坐标（向下取整）。 */
 [[nodiscard]] constexpr int worldToChunk(int world_coord, int chunk_size) noexcept {
-    return (world_coord >= 0) ? (world_coord / chunk_size)
-                              : (((world_coord - (chunk_size - 1)) / chunk_size));
+    return (world_coord >= 0) ? (world_coord / chunk_size) : (((world_coord - (chunk_size - 1)) / chunk_size));
 }
 
 /** 一块区块在内存里的样子。 */
@@ -271,9 +270,7 @@ public:
      */
     void rebuildBlockLight(Chunk& chunk) const;
 
-    [[nodiscard]] const std::unordered_map<std::uint64_t, Chunk>& chunks() const noexcept {
-        return m_chunks;
-    }
+    [[nodiscard]] const std::unordered_map<std::uint64_t, Chunk>& chunks() const noexcept { return m_chunks; }
 
     /** \returns 方块数据（网格化时要用）。 */
     [[nodiscard]] const mc::GameData& data() const noexcept { return *m_data; }
@@ -350,8 +347,8 @@ private:
      * \param old_low 改动前这一列的天光光源起点（`skyLowestSourceY`）。
      * \param new_low 改动后的光源起点。
      */
-    void updateLightOnBlockChange(int world_x, int world_y, int world_z, mc::BlockId old_id,
-                                  mc::BlockId new_id, int old_low, int new_low);
+    void updateLightOnBlockChange(int world_x, int world_y, int world_z, mc::BlockId old_id, mc::BlockId new_id,
+                                  int old_low, int new_low);
 
     void markDirty(int chunk_x, int chunk_z);
 

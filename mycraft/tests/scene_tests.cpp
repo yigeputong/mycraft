@@ -1,11 +1,9 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
-
 #include <MyCraft/scene.hpp>
-
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <doctest/doctest.h>
 #include <span>
 #include <vector>
 
@@ -45,9 +43,7 @@ public:
     void memoryBarrier(mc::MemoryBarrierKind) override {}
     void pushConstants(std::span<const std::byte>) override {}
 
-    void clearColorAndDepth(const float color[4], float) override {
-        std::copy_n(color, 4, clear_color.begin());
-    }
+    void clearColorAndDepth(const float color[4], float) override { std::copy_n(color, 4, clear_color.begin()); }
 
     void beginRenderPass(mc::TextureHandle, mc::TextureHandle) override { ++begin_passes; }
     void endRenderPass() override { ++end_passes; }
@@ -56,25 +52,21 @@ public:
         viewports.insert(viewports.end(), {x, y, width, height});
     }
 
-    void setScissor(std::int32_t x, std::int32_t y, std::uint32_t width,
-                    std::uint32_t height) override {
-        scissors.push_back({x, y, static_cast<std::int32_t>(width),
-                            static_cast<std::int32_t>(height)});
+    void setScissor(std::int32_t x, std::int32_t y, std::uint32_t width, std::uint32_t height) override {
+        scissors.push_back({x, y, static_cast<std::int32_t>(width), static_cast<std::int32_t>(height)});
     }
 
-    void draw(std::uint32_t vertex_count, std::uint32_t instance_count,
-              std::uint32_t first_vertex, std::uint32_t first_instance) override {
+    void draw(std::uint32_t vertex_count, std::uint32_t instance_count, std::uint32_t first_vertex,
+              std::uint32_t first_instance) override {
         draws.push_back({vertex_count, instance_count, first_vertex, 0, first_instance});
     }
 
-    void drawIndexed(std::uint32_t index_count, std::uint32_t instance_count,
-                     std::uint32_t first_index, std::int32_t base_vertex,
-                     std::uint32_t first_instance) override {
+    void drawIndexed(std::uint32_t index_count, std::uint32_t instance_count, std::uint32_t first_index,
+                     std::int32_t base_vertex, std::uint32_t first_instance) override {
         draws.push_back({index_count, instance_count, first_index, base_vertex, first_instance});
     }
 
-    void drawIndexedIndirect(mc::BufferHandle, std::uint64_t, std::uint32_t,
-                             std::uint32_t) override {
+    void drawIndexedIndirect(mc::BufferHandle, std::uint64_t, std::uint32_t, std::uint32_t) override {
         ++indirect_draws;
     }
 };
@@ -93,8 +85,8 @@ struct State {
     mc::BufferHandle index_buffer = makeHandle<mc::BufferTag>(2);
 };
 
-mc::RenderPacket& appendPacket(mc::RenderPass& pass, const State& state,
-                               std::uint32_t first_index, std::uint32_t index_count) {
+mc::RenderPacket& appendPacket(mc::RenderPass& pass, const State& state, std::uint32_t first_index,
+                               std::uint32_t index_count) {
     mc::RenderPacket& packet = pass.append();
     packet.pipeline = state.pipeline;
     packet.vertex_buffer = state.vertex_buffer;
@@ -106,10 +98,7 @@ mc::RenderPacket& appendPacket(mc::RenderPass& pass, const State& state,
 
 mc::Frustum identityFrustum() {
     constexpr float identity[16] = {
-        1.0F, 0.0F, 0.0F, 0.0F,
-        0.0F, 1.0F, 0.0F, 0.0F,
-        0.0F, 0.0F, 1.0F, 0.0F,
-        0.0F, 0.0F, 0.0F, 1.0F,
+        1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
     };
     return mc::Frustum::fromViewProjection(identity);
 }

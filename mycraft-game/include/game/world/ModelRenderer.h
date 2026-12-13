@@ -11,16 +11,14 @@
 
 #pragma once
 
-#include <cstdint>
-#include <span>
-#include <string>
-#include <vector>
-
-#include <glm/glm.hpp>
-
 #include <MyCraft/gltf.hpp>
 #include <MyCraft/rhi.hpp>
 #include <MyCraft/scene.hpp>
+#include <cstdint>
+#include <glm/glm.hpp>
+#include <span>
+#include <string>
+#include <vector>
 
 namespace game::world {
 
@@ -48,19 +46,15 @@ public:
      *
      * \param tint 整体着色乘数；受击闪红时传 (1.8,0.5,0.5)，正常为白色。
      */
-    void addInstances(mc::RenderPass& pass,
-                      const glm::mat4& view_projection,
-                      std::span<const glm::mat4> transforms,
+    void addInstances(mc::RenderPass& pass, const glm::mat4& view_projection, std::span<const glm::mat4> transforms,
                       glm::vec4 tint = glm::vec4(1.0F)) const;
 
     /**
      * 动画版本：node_locals 是 sampleAnimation() 算出的每个节点局部矩阵，
      * 这里按父链合成世界矩阵再摆实例。尺寸必须等于模型节点数。
      */
-    void addAnimatedInstances(mc::RenderPass& pass,
-                              const glm::mat4& view_projection,
-                              std::span<const glm::mat4> transforms,
-                              std::span<const glm::mat4> node_locals,
+    void addAnimatedInstances(mc::RenderPass& pass, const glm::mat4& view_projection,
+                              std::span<const glm::mat4> transforms, std::span<const glm::mat4> node_locals,
                               glm::vec4 tint = glm::vec4(1.0F)) const;
 
     /** \returns 管线与缓冲是否已就绪。 */

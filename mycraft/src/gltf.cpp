@@ -9,20 +9,18 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include "MyCraft/gltf.hpp"
 
-#include <nlohmann/json.hpp>
-#include <stb_image.h>
-
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/quaternion.hpp>
-#include <glm/gtx/matrix_decompose.hpp>
-
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/gtx/matrix_decompose.hpp>
 #include <limits>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <span>
+#include <stb_image.h>
 #include <string_view>
 #include <utility>
 
@@ -33,9 +31,9 @@ namespace {
 
 using Json = nlohmann::json;
 
-constexpr std::uint32_t kGlbMagic = 0x46546C67U;      // "glTF"
-constexpr std::uint32_t kChunkJson = 0x4E4F534AU;   // "JSON"
-constexpr std::uint32_t kChunkBin = 0x004E4942U;    // "BIN\0"
+constexpr std::uint32_t kGlbMagic = 0x46546C67U;   // "glTF"
+constexpr std::uint32_t kChunkJson = 0x4E4F534AU;  // "JSON"
+constexpr std::uint32_t kChunkBin = 0x004E4942U;   // "BIN\0"
 
 struct BufferView {
     const std::byte* data = nullptr;
@@ -98,16 +96,16 @@ float readComponent(const std::byte* p, int component_type, bool normalized) {
             return normalized ? f / 255.0F : f;
         }
         case 5122: {  // signed short
-            const auto raw = static_cast<std::uint16_t>(
-                static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[0])) |
-                (static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[1])) << 8U));
+            const auto raw =
+                static_cast<std::uint16_t>(static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[0])) |
+                                           (static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[1])) << 8U));
             const float f = static_cast<float>(static_cast<std::int16_t>(raw));
             return normalized ? std::max(f / 32767.0F, -1.0F) : f;
         }
         case 5123: {  // unsigned short
-            const auto raw = static_cast<std::uint16_t>(
-                static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[0])) |
-                (static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[1])) << 8U));
+            const auto raw =
+                static_cast<std::uint16_t>(static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[0])) |
+                                           (static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[1])) << 8U));
             const float f = static_cast<float>(raw);
             return normalized ? f / 65535.0F : f;
         }
@@ -151,7 +149,7 @@ std::optional<std::vector<std::byte>> decodeBase64(std::string_view text) {
     std::uint32_t accumulator = 0;
     int bits = 0;
     for (const char c : text) {
-        if (c == '=' ) {
+        if (c == '=') {
             break;
         }
         const int value = value_of(c);
@@ -226,8 +224,8 @@ Expected<ParsedGltf> parseGlb(const std::vector<std::byte>& file, const std::str
         const std::uint32_t chunk_type = readU32Le(file.data() + offset + 4);
         offset += 8;
         if (offset + chunk_length > total) {
-            return failAs<ParsedGltf>("GLB chunk 越界（需要 " + std::to_string(chunk_length) +
-                                      " 字节，剩 " + std::to_string(total - offset) + "）: " + path);
+            return failAs<ParsedGltf>("GLB chunk 越界（需要 " + std::to_string(chunk_length) + " 字节，剩 " +
+                                      std::to_string(total - offset) + "）: " + path);
         }
         if (chunk_type == kChunkJson) {
             if (have_json) {
@@ -265,7 +263,7 @@ Expected<ParsedGltf> parseGltfJson(const std::vector<std::byte>& file, const std
 
 /// 把 buffers[] 解析成字节数组（GLB 内嵌 / 相对路径 / data URI）。
 Expected<std::vector<std::vector<std::byte>>> resolveBuffers(const Json& root, const std::string& path,
-                                                            std::vector<std::vector<std::byte>> bin_chunks) {
+                                                             std::vector<std::vector<std::byte>> bin_chunks) {
     std::vector<std::vector<std::byte>> buffers;
     const auto& list = root.at("buffers");
     if (!list.is_array()) {
@@ -293,22 +291,22 @@ Expected<std::vector<std::vector<std::byte>>> resolveBuffers(const Json& root, c
                 auto bytes = readWholeFile(pathJoin(dir, uri));
                 if (!bytes) {
                     return failAs<std::vector<std::vector<std::byte>>>("外部 buffer 读取失败: " +
-                                                                      std::string(errorText(bytes.error())));
+                                                                       std::string(errorText(bytes.error())));
                 }
                 buffers.push_back(std::move(*bytes));
             }
         }
         if (buffers.back().size() < declared) {
             return failAs<std::vector<std::vector<std::byte>>>(
-                "buffer 声明 " + std::to_string(declared) + " 字节，实际只有 " +
-                std::to_string(buffers.back().size()) + " 字节（截断）: " + path);
+                "buffer 声明 " + std::to_string(declared) + " 字节，实际只有 " + std::to_string(buffers.back().size()) +
+                " 字节（截断）: " + path);
         }
     }
     return buffers;
 }
 
-Expected<BufferView> resolveBufferView(const Json& root, const std::vector<std::vector<std::byte>>& buffers,
-                                       int index, const std::string& path) {
+Expected<BufferView> resolveBufferView(const Json& root, const std::vector<std::vector<std::byte>>& buffers, int index,
+                                       const std::string& path) {
     const auto& views = root.at("bufferViews");
     if (!views.is_array() || index < 0 || static_cast<std::size_t>(index) >= views.size()) {
         return failAs<BufferView>("bufferView 下标越界: " + std::to_string(index) + " @ " + path);
@@ -372,8 +370,8 @@ Expected<std::uint64_t> accessorByteStride(const Json& root, const std::vector<s
     if (!view) {
         return failAs<std::uint64_t>(errorText(view.error()));
     }
-    const std::uint64_t element = static_cast<std::uint64_t>(componentSize(meta.component_type))
-                                  * static_cast<std::uint64_t>(meta.components);
+    const std::uint64_t element =
+        static_cast<std::uint64_t>(componentSize(meta.component_type)) * static_cast<std::uint64_t>(meta.components);
     const std::uint64_t stride = view->stride != 0 ? view->stride : element;
     if (meta.count > 0) {
         const std::uint64_t needed = meta.byte_offset + (meta.count - 1) * stride + element;
@@ -402,13 +400,15 @@ Expected<std::vector<float>> readAccessorFloats(const Json& root, const std::vec
     const auto& views = root.at("bufferViews");
     const int buffer_index = views[static_cast<std::size_t>(meta->buffer_view)].value("buffer", -1);
     const auto& buffer = buffers[static_cast<std::size_t>(buffer_index)];
-    const std::uint64_t view_offset = views[static_cast<std::size_t>(meta->buffer_view)].value("byteOffset", std::uint64_t{0});
+    const std::uint64_t view_offset =
+        views[static_cast<std::size_t>(meta->buffer_view)].value("byteOffset", std::uint64_t{0});
     const std::byte* base = buffer.data() + view_offset + meta->byte_offset;
 
     std::vector<float> out(static_cast<std::size_t>(meta->count) * static_cast<std::size_t>(expected_components));
     for (std::uint64_t i = 0; i < meta->count; ++i) {
         for (int c = 0; c < expected_components; ++c) {
-            const std::byte* p = base + i * (*stride) + static_cast<std::uint64_t>(c * componentSize(meta->component_type));
+            const std::byte* p =
+                base + i * (*stride) + static_cast<std::uint64_t>(c * componentSize(meta->component_type));
             out[static_cast<std::size_t>(i) * static_cast<std::size_t>(expected_components) +
                 static_cast<std::size_t>(c)] = readComponent(p, meta->component_type, meta->normalized);
         }
@@ -417,8 +417,8 @@ Expected<std::vector<float>> readAccessorFloats(const Json& root, const std::vec
 }
 
 Expected<std::vector<std::uint32_t>> readAccessorIndices(const Json& root,
-                                                        const std::vector<std::vector<std::byte>>& buffers,
-                                                        int index, const std::string& path) {
+                                                         const std::vector<std::vector<std::byte>>& buffers, int index,
+                                                         const std::string& path) {
     auto meta = accessorMeta(root, index, path);
     if (!meta) {
         return failAs<std::vector<std::uint32_t>>(errorText(meta.error()));
@@ -451,19 +451,20 @@ glm::mat4 nodeTransform(const Json& node, const std::string& path) {
         }
         return m;
     }
-    const glm::vec3 translation = node.contains("translation")
-                                      ? glm::vec3(node["translation"][0].get<float>(), node["translation"][1].get<float>(),
-                                                  node["translation"][2].get<float>())
-                                      : glm::vec3(0.0F);
+    const glm::vec3 translation = node.contains("translation") ? glm::vec3(node["translation"][0].get<float>(),
+                                                                           node["translation"][1].get<float>(),
+                                                                           node["translation"][2].get<float>())
+                                                               : glm::vec3(0.0F);
     glm::quat rotation(1.0F, 0.0F, 0.0F, 0.0F);
     if (const auto it = node.find("rotation"); it != node.end() && it->is_array() && it->size() == 4) {
         // glTF 存的是 (x, y, z, w)，glm 构造是 (w, x, y, z)。
-        rotation = glm::quat((*it)[3].get<float>(), (*it)[0].get<float>(), (*it)[1].get<float>(), (*it)[2].get<float>());
+        rotation =
+            glm::quat((*it)[3].get<float>(), (*it)[0].get<float>(), (*it)[1].get<float>(), (*it)[2].get<float>());
     }
-    const glm::vec3 scale = node.contains("scale")
-                                ? glm::vec3(node["scale"][0].get<float>(), node["scale"][1].get<float>(),
-                                            node["scale"][2].get<float>())
-                                : glm::vec3(1.0F);
+    const glm::vec3 scale =
+        node.contains("scale")
+            ? glm::vec3(node["scale"][0].get<float>(), node["scale"][1].get<float>(), node["scale"][2].get<float>())
+            : glm::vec3(1.0F);
     (void)path;
     return glm::translate(glm::mat4(1.0F), translation) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0F), scale);
 }
@@ -492,8 +493,8 @@ std::optional<GltfImage> decodeImageBytes(const std::vector<std::byte>& bytes) {
 
 Expected<GltfModel> build(const Json& root, std::vector<std::vector<std::byte>> bin_chunks, const std::string& path) {
     GltfModel model;
-    if (!root.contains("asset") || !root["asset"].contains("version") ||
-        !root["asset"]["version"].is_string() || !root["asset"]["version"].get<std::string>().starts_with("2.")) {
+    if (!root.contains("asset") || !root["asset"].contains("version") || !root["asset"]["version"].is_string() ||
+        !root["asset"]["version"].get<std::string>().starts_with("2.")) {
         return failAs<GltfModel>("不是 glTF 2.x: " + path);
     }
     if (!root.contains("buffers") || !root.contains("accessors")) {
@@ -571,11 +572,11 @@ Expected<GltfModel> build(const Json& root, std::vector<std::vector<std::byte>> 
             out_material.double_sided = material.value("doubleSided", false);
             if (material.contains("pbrMetallicRoughness")) {
                 const auto& pbr = material["pbrMetallicRoughness"];
-                if (pbr.contains("baseColorFactor") && pbr["baseColorFactor"].is_array() && pbr["baseColorFactor"].size() == 4) {
-                    out_material.base_color_factor = glm::vec4(pbr["baseColorFactor"][0].get<float>(),
-                                                              pbr["baseColorFactor"][1].get<float>(),
-                                                              pbr["baseColorFactor"][2].get<float>(),
-                                                              pbr["baseColorFactor"][3].get<float>());
+                if (pbr.contains("baseColorFactor") && pbr["baseColorFactor"].is_array() &&
+                    pbr["baseColorFactor"].size() == 4) {
+                    out_material.base_color_factor =
+                        glm::vec4(pbr["baseColorFactor"][0].get<float>(), pbr["baseColorFactor"][1].get<float>(),
+                                  pbr["baseColorFactor"][2].get<float>(), pbr["baseColorFactor"][3].get<float>());
                 }
                 if (pbr.contains("baseColorTexture") && pbr["baseColorTexture"].contains("index")) {
                     out_material.base_color_texture = pbr["baseColorTexture"]["index"].get<int>();
@@ -590,7 +591,8 @@ Expected<GltfModel> build(const Json& root, std::vector<std::vector<std::byte>> 
     if (root.contains("images") && root["images"].is_array()) {
         for (const auto& image : root["images"]) {
             std::vector<std::byte> bytes;
-            if (image.contains("bufferView") && static_cast<std::size_t>(image["bufferView"].get<int>()) < root["bufferViews"].size()) {
+            if (image.contains("bufferView") &&
+                static_cast<std::size_t>(image["bufferView"].get<int>()) < root["bufferViews"].size()) {
                 auto view = resolveBufferView(root, buffer_snapshot, image["bufferView"].get<int>(), path);
                 if (!view) {
                     return failAs<GltfModel>(errorText(view.error()));
@@ -620,8 +622,8 @@ Expected<GltfModel> build(const Json& root, std::vector<std::vector<std::byte>> 
         for (const auto& texture : root["textures"]) {
             GltfTexture out_texture;
             out_texture.image = texture.value("source", -1);
-            if (texture.contains("sampler") && texture["sampler"].is_number_integer() &&
-                root.contains("samplers") && static_cast<std::size_t>(texture["sampler"].get<int>()) < root["samplers"].size()) {
+            if (texture.contains("sampler") && texture["sampler"].is_number_integer() && root.contains("samplers") &&
+                static_cast<std::size_t>(texture["sampler"].get<int>()) < root["samplers"].size()) {
                 const auto& sampler = root["samplers"][static_cast<std::size_t>(texture["sampler"].get<int>())];
                 const int mag = sampler.value("magFilter", 0);
                 out_texture.nearest_filter = (mag == 9728);
@@ -649,27 +651,26 @@ Expected<GltfModel> build(const Json& root, std::vector<std::vector<std::byte>> 
             if (node.contains("matrix") && node["matrix"].is_array() && node["matrix"].size() == 16) {
                 glm::vec3 skew{0.0F};
                 glm::vec4 perspective{0.0F};
-                if (!glm::decompose(out_node.local, out_node.scale, out_node.rotation,
-                                    out_node.translation, skew, perspective)) {
+                if (!glm::decompose(out_node.local, out_node.scale, out_node.rotation, out_node.translation, skew,
+                                    perspective)) {
                     out_node.scale = glm::vec3(1.0F);
                     out_node.rotation = glm::quat(1.0F, 0.0F, 0.0F, 0.0F);
                     out_node.translation = glm::vec3(0.0F);
                 }
             } else {
                 if (node.contains("translation") && node["translation"].is_array() && node["translation"].size() == 3) {
-                    out_node.translation = glm::vec3(node["translation"][0].get<float>(),
-                                                     node["translation"][1].get<float>(),
-                                                     node["translation"][2].get<float>());
+                    out_node.translation =
+                        glm::vec3(node["translation"][0].get<float>(), node["translation"][1].get<float>(),
+                                  node["translation"][2].get<float>());
                 }
                 if (node.contains("rotation") && node["rotation"].is_array() && node["rotation"].size() == 4) {
-                    out_node.rotation = glm::quat(node["rotation"][3].get<float>(),  // w
-                                                  node["rotation"][0].get<float>(),  // x
-                                                  node["rotation"][1].get<float>(),  // y
-                                                  node["rotation"][2].get<float>()); // z
+                    out_node.rotation = glm::quat(node["rotation"][3].get<float>(),   // w
+                                                  node["rotation"][0].get<float>(),   // x
+                                                  node["rotation"][1].get<float>(),   // y
+                                                  node["rotation"][2].get<float>());  // z
                 }
                 if (node.contains("scale") && node["scale"].is_array() && node["scale"].size() == 3) {
-                    out_node.scale = glm::vec3(node["scale"][0].get<float>(),
-                                               node["scale"][1].get<float>(),
+                    out_node.scale = glm::vec3(node["scale"][0].get<float>(), node["scale"][1].get<float>(),
                                                node["scale"][2].get<float>());
                 }
             }
@@ -781,8 +782,8 @@ std::pair<std::size_t, float> locateKey(const std::vector<float>& times, float t
 
 glm::quat readRotationKey(const GltfAnimationChannel& channel, std::size_t key) {
     const std::size_t base = key * 4;
-    return glm::quat(channel.values[base + 3], channel.values[base + 0],
-                     channel.values[base + 1], channel.values[base + 2]);
+    return glm::quat(channel.values[base + 3], channel.values[base + 0], channel.values[base + 1],
+                     channel.values[base + 2]);
 }
 
 glm::vec3 readVectorKey(const GltfAnimationChannel& channel, std::size_t key) {
@@ -848,8 +849,7 @@ std::vector<glm::mat4> sampleAnimation(const GltfModel& model, const GltfAnimati
     std::vector<glm::mat4> locals;
     locals.reserve(model.nodes.size());
     for (std::size_t i = 0; i < model.nodes.size(); ++i) {
-        locals.push_back(glm::translate(glm::mat4(1.0F), translations[i]) *
-                         glm::mat4_cast(rotations[i]) *
+        locals.push_back(glm::translate(glm::mat4(1.0F), translations[i]) * glm::mat4_cast(rotations[i]) *
                          glm::scale(glm::mat4(1.0F), scales[i]));
     }
     return locals;

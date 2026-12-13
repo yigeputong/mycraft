@@ -2,11 +2,10 @@
 #pragma once
 
 #include <cstdint>
+#include <glm/glm.hpp>
 #include <optional>
 #include <string>
 #include <vector>
-
-#include <glm/glm.hpp>
 
 namespace game::app {
 
@@ -96,7 +95,6 @@ struct Radii {
 void printUsage();
 
 // 把 RGBA（从下往上）写成 PNG。返回是否成功。
-bool savePng(const std::string& path, const std::vector<std::byte>& rgba, std::uint32_t width,
-             std::uint32_t height);
+bool savePng(const std::string& path, const std::vector<std::byte>& rgba, std::uint32_t width, std::uint32_t height);
 
 }  // namespace game::app

@@ -1,8 +1,6 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
-
 #include <MyCraft/ecs.hpp>
-
+#include <doctest/doctest.h>
 #include <vector>
 
 namespace {

@@ -1,7 +1,5 @@
 #include "game/server/WorldGenerator.h"
 
-#include "MyCraft/core.hpp"
-
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -12,6 +10,7 @@
 
 #include "game/server/DensityFunctionJson.h"
 
+#include "MyCraft/core.hpp"
 
 namespace game::server {
 
@@ -648,8 +647,8 @@ void TerrainGenerator::GeneratePhase_TerrainBlocks(ChunkGenContext& ctx) const {
                         BlockId below = ChunkGet(chunk, lx, surfaceY, lz);
                         if (below == ID_GRASS) {
                             // 整段按无符号算：原来的 int 乘溢出后同样落到这 32 位，取模是无符号的。
-                            const std::uint32_t mix = static_cast<std::uint32_t>(wx) * 73856093U ^
-                                                      static_cast<std::uint32_t>(wz) * 19349663U;
+                            const std::uint32_t mix =
+                                static_cast<std::uint32_t>(wx) * 73856093U ^ static_cast<std::uint32_t>(wz) * 19349663U;
                             uint32_t r = mix % 100U;
                             if (r < 10)
                                 type = ID_TALLGRASS;

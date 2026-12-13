@@ -29,7 +29,6 @@
 #pragma once
 
 #include <MyCraft/core.hpp>
-
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -53,22 +52,22 @@ inline constexpr std::size_t kMaxPlayerNameBytes = 64U;
 
 /** 单条消息类型。 */
 enum class MessageType : std::uint8_t {
-    ClientHello = 0x01U,      ///< 客户端 → 服务端：版本 + 名字。
-    ServerWelcome = 0x02U,    ///< 服务端 → 客户端：版本 + 种子 + 自己的 id + 出生点。
-    ServerReject = 0x03U,     ///< 服务端 → 客户端：拒绝原因（版本不符/满员）。
-    PlayerJoined = 0x04U,     ///< 服务端 → 客户端：新玩家加入。
-    PlayerLeft = 0x05U,       ///< 服务端 → 客户端：玩家离开。
-    PlayerState = 0x06U,      ///< 双向：玩家位置/朝向。
-    BlockEdit = 0x07U,        ///< 服务端 → 客户端：某格方块被改（权威结果）。
-    BlockEditRequest = 0x08U, ///< 客户端 → 服务端：请求改一格。
-    ItemSpawn = 0x09U,        ///< 服务端 → 客户端：某件掉落物出现（带权威 id）。
-    ItemDespawn = 0x0AU,      ///< 服务端 → 客户端：某件掉落物消失（超时）。
-    ItemPickupRequest = 0x0BU,///< 客户端 → 服务端：请求拾取某件掉落物。
-    ItemTaken = 0x0CU,        ///< 服务端 → 客户端：某件掉落物已被拾取（发起点入包）。
-    ItemDropRequest = 0x0DU,  ///< 客户端 → 服务端：请求丢出一件物品（host 生成并分配 id）。
-    PigSpawn = 0x0EU,         ///< 服务端 → 客户端：一只猪出现（带权威 id）。
-    PigDespawn = 0x0FU,       ///< 服务端 → 客户端：一只猪消失（被击杀）。
-    PigState = 0x10U,         ///< 服务端 → 客户端：猪的位置/朝向（10Hz）。
+    ClientHello = 0x01U,        ///< 客户端 → 服务端：版本 + 名字。
+    ServerWelcome = 0x02U,      ///< 服务端 → 客户端：版本 + 种子 + 自己的 id + 出生点。
+    ServerReject = 0x03U,       ///< 服务端 → 客户端：拒绝原因（版本不符/满员）。
+    PlayerJoined = 0x04U,       ///< 服务端 → 客户端：新玩家加入。
+    PlayerLeft = 0x05U,         ///< 服务端 → 客户端：玩家离开。
+    PlayerState = 0x06U,        ///< 双向：玩家位置/朝向。
+    BlockEdit = 0x07U,          ///< 服务端 → 客户端：某格方块被改（权威结果）。
+    BlockEditRequest = 0x08U,   ///< 客户端 → 服务端：请求改一格。
+    ItemSpawn = 0x09U,          ///< 服务端 → 客户端：某件掉落物出现（带权威 id）。
+    ItemDespawn = 0x0AU,        ///< 服务端 → 客户端：某件掉落物消失（超时）。
+    ItemPickupRequest = 0x0BU,  ///< 客户端 → 服务端：请求拾取某件掉落物。
+    ItemTaken = 0x0CU,          ///< 服务端 → 客户端：某件掉落物已被拾取（发起点入包）。
+    ItemDropRequest = 0x0DU,    ///< 客户端 → 服务端：请求丢出一件物品（host 生成并分配 id）。
+    PigSpawn = 0x0EU,           ///< 服务端 → 客户端：一只猪出现（带权威 id）。
+    PigDespawn = 0x0FU,         ///< 服务端 → 客户端：一只猪消失（被击杀）。
+    PigState = 0x10U,           ///< 服务端 → 客户端：猪的位置/朝向（10Hz）。
 };
 
 /** PlayerState 的位标志。 */
@@ -160,8 +159,9 @@ public:
         if (remaining() < 2U) {
             return false;
         }
-        out = static_cast<std::uint16_t>(static_cast<std::uint8_t>(m_data[m_offset]) |
-                                         (static_cast<std::uint16_t>(static_cast<std::uint8_t>(m_data[m_offset + 1])) << 8U));
+        out = static_cast<std::uint16_t>(
+            static_cast<std::uint8_t>(m_data[m_offset]) |
+            (static_cast<std::uint16_t>(static_cast<std::uint8_t>(m_data[m_offset + 1])) << 8U));
         m_offset += 2U;
         return true;
     }
@@ -241,8 +241,8 @@ inline Expected<ClientHello> decodeClientHello(std::span<const std::byte> payloa
     return hello;
 }
 
-inline std::vector<std::byte> encodeServerWelcome(std::uint32_t seed, std::uint16_t player_id,
-                                                  float spawn_x, float spawn_y, float spawn_z) {
+inline std::vector<std::byte> encodeServerWelcome(std::uint32_t seed, std::uint16_t player_id, float spawn_x,
+                                                  float spawn_y, float spawn_z) {
     std::vector<std::byte> out;
     appendHeader(out, MessageType::ServerWelcome);
     appendU16(out, kProtocolVersion);
@@ -266,9 +266,8 @@ struct ServerWelcome {
 inline Expected<ServerWelcome> decodeServerWelcome(std::span<const std::byte> payload) {
     Reader reader(payload);
     ServerWelcome welcome;
-    if (!reader.readU16(welcome.version) || !reader.readU32(welcome.seed) ||
-        !reader.readU16(welcome.player_id) || !reader.readF32(welcome.spawn_x) ||
-        !reader.readF32(welcome.spawn_y) || !reader.readF32(welcome.spawn_z)) {
+    if (!reader.readU16(welcome.version) || !reader.readU32(welcome.seed) || !reader.readU16(welcome.player_id) ||
+        !reader.readF32(welcome.spawn_x) || !reader.readF32(welcome.spawn_y) || !reader.readF32(welcome.spawn_z)) {
         return failAs<ServerWelcome>("server welcome 截断");
     }
     return welcome;
@@ -344,16 +343,14 @@ inline std::vector<std::byte> encodePlayerState(const RemotePlayerState& state) 
 inline Expected<RemotePlayerState> decodePlayerState(std::span<const std::byte> payload) {
     Reader reader(payload);
     RemotePlayerState state;
-    if (!reader.readU16(state.id) || !reader.readF32(state.x) || !reader.readF32(state.y) ||
-        !reader.readF32(state.z) || !reader.readF32(state.yaw_degrees) ||
-        !reader.readF32(state.pitch_degrees) || !reader.readU8(state.flags)) {
+    if (!reader.readU16(state.id) || !reader.readF32(state.x) || !reader.readF32(state.y) || !reader.readF32(state.z) ||
+        !reader.readF32(state.yaw_degrees) || !reader.readF32(state.pitch_degrees) || !reader.readU8(state.flags)) {
         return failAs<RemotePlayerState>("player state 截断");
     }
     return state;
 }
 
-inline std::vector<std::byte> encodeBlockEdit(std::int32_t x, std::int32_t y, std::int32_t z,
-                                              std::uint16_t block) {
+inline std::vector<std::byte> encodeBlockEdit(std::int32_t x, std::int32_t y, std::int32_t z, std::uint16_t block) {
     std::vector<std::byte> out;
     appendHeader(out, MessageType::BlockEdit);
     appendI32(out, x);
@@ -373,15 +370,14 @@ struct BlockEdit {
 inline Expected<BlockEdit> decodeBlockEdit(std::span<const std::byte> payload) {
     Reader reader(payload);
     BlockEdit edit;
-    if (!reader.readI32(edit.x) || !reader.readI32(edit.y) || !reader.readI32(edit.z) ||
-        !reader.readU16(edit.block)) {
+    if (!reader.readI32(edit.x) || !reader.readI32(edit.y) || !reader.readI32(edit.z) || !reader.readU16(edit.block)) {
         return failAs<BlockEdit>("block edit 截断");
     }
     return edit;
 }
 
-inline std::vector<std::byte> encodeBlockEditRequest(EditAction action, std::int32_t x, std::int32_t y,
-                                                     std::int32_t z, std::uint16_t block) {
+inline std::vector<std::byte> encodeBlockEditRequest(EditAction action, std::int32_t x, std::int32_t y, std::int32_t z,
+                                                     std::uint16_t block) {
     std::vector<std::byte> out;
     appendHeader(out, MessageType::BlockEditRequest);
     appendU8(out, static_cast<std::uint8_t>(action));
@@ -421,8 +417,8 @@ inline Expected<BlockEditRequest> decodeBlockEditRequest(std::span<const std::by
 // 掉落物同步：host 是权威，客户端只镜像。id 由 host 的 EntityWorld 分配。
 // ---------------------------------------------------------------------------
 
-inline std::vector<std::byte> encodeItemSpawn(std::uint16_t id, float x, float y, float z,
-                                              std::uint16_t type, std::uint16_t count) {
+inline std::vector<std::byte> encodeItemSpawn(std::uint16_t id, float x, float y, float z, std::uint16_t type,
+                                              std::uint16_t count) {
     std::vector<std::byte> out;
     appendHeader(out, MessageType::ItemSpawn);
     appendU16(out, id);
@@ -446,8 +442,8 @@ struct ItemSpawn {
 inline Expected<ItemSpawn> decodeItemSpawn(std::span<const std::byte> payload) {
     Reader reader(payload);
     ItemSpawn spawn;
-    if (!reader.readU16(spawn.id) || !reader.readF32(spawn.x) || !reader.readF32(spawn.y) ||
-        !reader.readF32(spawn.z) || !reader.readU16(spawn.type) || !reader.readU16(spawn.count)) {
+    if (!reader.readU16(spawn.id) || !reader.readF32(spawn.x) || !reader.readF32(spawn.y) || !reader.readF32(spawn.z) ||
+        !reader.readU16(spawn.type) || !reader.readU16(spawn.count)) {
         return failAs<ItemSpawn>("item spawn 截断");
     }
     return spawn;
@@ -491,8 +487,7 @@ inline Expected<ItemPickupRequest> decodeItemPickupRequest(std::span<const std::
     return request;
 }
 
-inline std::vector<std::byte> encodeItemTaken(std::uint16_t id, std::uint16_t type,
-                                              std::uint16_t count) {
+inline std::vector<std::byte> encodeItemTaken(std::uint16_t id, std::uint16_t type, std::uint16_t count) {
     std::vector<std::byte> out;
     appendHeader(out, MessageType::ItemTaken);
     appendU16(out, id);
@@ -516,8 +511,8 @@ inline Expected<ItemTaken> decodeItemTaken(std::span<const std::byte> payload) {
     return taken;
 }
 
-inline std::vector<std::byte> encodeItemDropRequest(float x, float y, float z, float vx, float vy,
-                                                    float vz, std::uint16_t type, std::uint16_t count) {
+inline std::vector<std::byte> encodeItemDropRequest(float x, float y, float z, float vx, float vy, float vz,
+                                                    std::uint16_t type, std::uint16_t count) {
     std::vector<std::byte> out;
     appendHeader(out, MessageType::ItemDropRequest);
     appendF32(out, x);
@@ -587,8 +582,8 @@ struct PigSpawn {
 inline Expected<PigSpawn> decodePigSpawn(std::span<const std::byte> payload) {
     Reader reader(payload);
     PigSpawn spawn;
-    if (!reader.readU16(spawn.id) || !reader.readF32(spawn.x) || !reader.readF32(spawn.y) ||
-        !reader.readF32(spawn.z) || !reader.readF32(spawn.yaw_degrees)) {
+    if (!reader.readU16(spawn.id) || !reader.readF32(spawn.x) || !reader.readF32(spawn.y) || !reader.readF32(spawn.z) ||
+        !reader.readF32(spawn.yaw_degrees)) {
         return failAs<PigSpawn>("pig spawn 截断");
     }
     return spawn;
@@ -632,8 +627,8 @@ struct PigState {
 inline Expected<PigState> decodePigState(std::span<const std::byte> payload) {
     Reader reader(payload);
     PigState state;
-    if (!reader.readU16(state.id) || !reader.readF32(state.x) || !reader.readF32(state.y) ||
-        !reader.readF32(state.z) || !reader.readF32(state.yaw_degrees)) {
+    if (!reader.readU16(state.id) || !reader.readF32(state.x) || !reader.readF32(state.y) || !reader.readF32(state.z) ||
+        !reader.readF32(state.yaw_degrees)) {
         return failAs<PigState>("pig state 截断");
     }
     return state;

@@ -85,8 +85,7 @@ struct ResourceLocation {
      * \param n 命名空间。
      * \param p 路径。
      */
-    ResourceLocation(std::string n, std::string p)
-        : ns(std::move(n)), path(std::move(p)) {}
+    ResourceLocation(std::string n, std::string p) : ns(std::move(n)), path(std::move(p)) {}
 
     /**
      * \returns `ns:path`。
@@ -155,8 +154,8 @@ enum class TintMode : uint8_t {
  * 一个面的贴图与着色。
  */
 struct BlockFaceTex {
-    std::string tile;                    /**< 贴图名，对应 `textures/block/<tile>.png`。 */
-    TintMode tint = TintMode::None;      /**< 着色模式。 */
+    std::string tile;               /**< 贴图名，对应 `textures/block/<tile>.png`。 */
+    TintMode tint = TintMode::None; /**< 着色模式。 */
 };
 
 /**
@@ -196,21 +195,21 @@ struct BlockRender {
  * 方块的物理属性。
  */
 struct BlockProperties {
-    bool isSolid = true;          /**< 是否有碰撞体。 */
-    float hardness = 0.0f;        /**< 硬度，0 表示一碰就碎。 */
+    bool isSolid = true;                /**< 是否有碰撞体。 */
+    float hardness = 0.0f;              /**< 硬度，0 表示一碰就碎。 */
     ToolType bestTool = ToolType::None; /**< 挖掘最快的工具。 */
-    int harvestTier = 0;          /**< 需要的工具等级，低于它挖了不掉落。 */
+    int harvestTier = 0;                /**< 需要的工具等级，低于它挖了不掉落。 */
 };
 
 /**
  * 一个方块的完整定义。
  */
 struct BlockDefinition {
-    BlockId id = AIR_ID;                                /**< 数字 id，加载时分配。 */
-    ResourceLocation location{"mycraft", "air"};       /**< 资源位置，存档里存这个。 */
-    std::string displayName = "Air";                    /**< 语言表缺失时的兜底名。 */
-    BlockRender render;                                 /**< 渲染描述。 */
-    BlockProperties props;                              /**< 物理属性。 */
+    BlockId id = AIR_ID;                         /**< 数字 id，加载时分配。 */
+    ResourceLocation location{"mycraft", "air"}; /**< 资源位置，存档里存这个。 */
+    std::string displayName = "Air";             /**< 语言表缺失时的兜底名。 */
+    BlockRender render;                          /**< 渲染描述。 */
+    BlockProperties props;                       /**< 物理属性。 */
 
     /**
      * false 表示这个方块不进物品表（水、空气这类）。JSON 里写 `"item": false` 关闭。
@@ -228,11 +227,11 @@ constexpr ItemId NO_ITEM = 0;
  * 一个物品的完整定义。
  */
 struct ItemDefinition {
-    ItemId id = NO_ITEM;                                 /**< 数字 id，加载时分配。 */
-    ResourceLocation location{"mycraft", "unknown"};    /**< 资源位置。 */
-    std::string displayName;                             /**< 空表示走 i18n 键派生。 */
-    BlockId placeBlock = UNKNOWN_ID;                     /**< `UNKNOWN_ID` 表示纯物品，不能放置。 */
-    int maxStackSize = 64;                               /**< 最大堆叠数。 */
+    ItemId id = NO_ITEM;                             /**< 数字 id，加载时分配。 */
+    ResourceLocation location{"mycraft", "unknown"}; /**< 资源位置。 */
+    std::string displayName;                         /**< 空表示走 i18n 键派生。 */
+    BlockId placeBlock = UNKNOWN_ID;                 /**< `UNKNOWN_ID` 表示纯物品，不能放置。 */
+    int maxStackSize = 64;                           /**< 最大堆叠数。 */
 
     /**
      * \returns 这个物品放下时是否变成方块。
@@ -489,22 +488,22 @@ private:
 
     void Reset();
 
-    std::vector<BlockDefinition> m_blocks;  /**< 稠密：下标 == BlockId。 */
+    std::vector<BlockDefinition> m_blocks; /**< 稠密：下标 == BlockId。 */
     std::unordered_map<ResourceLocation, BlockId> m_byLocation;
     std::vector<BlockId> m_sortedIds;
     BlockDefinition m_fallback;
 
-    std::vector<ItemDefinition> m_items;  /**< 稠密：下标 == ItemId，[0] 是 NO_ITEM 占位。 */
+    std::vector<ItemDefinition> m_items; /**< 稠密：下标 == ItemId，[0] 是 NO_ITEM 占位。 */
     std::unordered_map<std::string, ItemId> m_itemByLocation;
     std::vector<ItemId> m_sortedItemIds;
-    std::vector<ItemId> m_blockToItem;  /**< 下标 == BlockId，无物品为 NO_ITEM。 */
+    std::vector<ItemId> m_blockToItem; /**< 下标 == BlockId，无物品为 NO_ITEM。 */
     ItemDefinition m_itemFallback;
 
     std::unordered_map<std::string, LangTable> m_languages; /**< key = 语言文件名去扩展名。 */
     std::vector<std::string> m_languageCodes;               /**< 已排序，供 UI 下拉。 */
     std::string m_languageCode;                             /**< 当前语言。 */
 
-    std::uint64_t m_hash = 0;                               /**< 数据摘要。 */
+    std::uint64_t m_hash = 0; /**< 数据摘要。 */
 };
 
 inline GameData::GameData() {
@@ -582,8 +581,8 @@ inline std::unordered_map<std::string, std::string> GameData::CollectTileTints()
             out[ft.tile] = tintStr;
         } else if (it->second != tintStr) {
             static Logger log{"data"};
-            log.warn("[GameData] tile '{}' has conflicting tints '{}' vs '{}', keeping first", ft.tile,
-                     it->second, tintStr);
+            log.warn("[GameData] tile '{}' has conflicting tints '{}' vs '{}', keeping first", ft.tile, it->second,
+                     tintStr);
         }
     };
     for (const auto& d : m_blocks) {
@@ -724,9 +723,9 @@ private:
  * `ItemDefinition::placeBlock`。
  */
 struct ItemStack {
-    ItemId type = NO_ITEM;      /**< 物品 id。 */
-    int count = 0;              /**< 数量。 */
-    DataComponentMap components;/**< 组件。 */
+    ItemId type = NO_ITEM;       /**< 物品 id。 */
+    int count = 0;               /**< 数量。 */
+    DataComponentMap components; /**< 组件。 */
 
     /**
      * \returns 最大堆叠数；组件表里没有时按 64。
@@ -786,10 +785,10 @@ inline void RefreshItemStackComponents(const GameData& gameData, ItemStack& stac
  * 客户端 → 服务端：点击格子请求。
  */
 struct ClickContainerPacket {
-    int32_t stateId;  /**< 同步状态号。 */
-    int16_t slot;     /**< 0-8 快捷栏，9-35 主背包，-1 表示丢弃鼠标物品。 */
-    uint8_t button;   /**< 0 = 左键，1 = 右键。 */
-    uint8_t mode;     /**< 0 = 普通点击，4 = 丢弃（Q）。 */
+    int32_t stateId; /**< 同步状态号。 */
+    int16_t slot;    /**< 0-8 快捷栏，9-35 主背包，-1 表示丢弃鼠标物品。 */
+    uint8_t button;  /**< 0 = 左键，1 = 右键。 */
+    uint8_t mode;    /**< 0 = 普通点击，4 = 丢弃（Q）。 */
 };
 
 /**

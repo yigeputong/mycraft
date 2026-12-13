@@ -32,7 +32,6 @@
 #pragma once
 
 #include <MyCraft/config.hpp>
-
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -44,20 +43,92 @@ namespace mc {
 enum class Key : std::uint16_t {
     Unknown = 0,
 
-    A, B, C, D, E, F, G, H, I, J, K, L, M,
-    N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+    A,
+    B,
+    C,
+    D,
+    E,
+    F,
+    G,
+    H,
+    I,
+    J,
+    K,
+    L,
+    M,
+    N,
+    O,
+    P,
+    Q,
+    R,
+    S,
+    T,
+    U,
+    V,
+    W,
+    X,
+    Y,
+    Z,
 
-    Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9,
+    Num0,
+    Num1,
+    Num2,
+    Num3,
+    Num4,
+    Num5,
+    Num6,
+    Num7,
+    Num8,
+    Num9,
 
-    F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
 
-    Escape, Enter, Tab, Backspace, Space, Insert, Delete, Home, End,
-    PageUp, PageDown, Left, Right, Up, Down,
+    Escape,
+    Enter,
+    Tab,
+    Backspace,
+    Space,
+    Insert,
+    Delete,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Left,
+    Right,
+    Up,
+    Down,
 
-    Minus, Equal, LeftBracket, RightBracket, Backslash,
-    Semicolon, Apostrophe, Grave, Comma, Period, Slash, CapsLock,
+    Minus,
+    Equal,
+    LeftBracket,
+    RightBracket,
+    Backslash,
+    Semicolon,
+    Apostrophe,
+    Grave,
+    Comma,
+    Period,
+    Slash,
+    CapsLock,
 
-    LeftShift, RightShift, LeftCtrl, RightCtrl, LeftAlt, RightAlt,
+    LeftShift,
+    RightShift,
+    LeftCtrl,
+    RightCtrl,
+    LeftAlt,
+    RightAlt,
 };
 
 /** 鼠标键。数值与 SDL 的 button 编号一致。 */
@@ -101,7 +172,7 @@ struct Event {
         TouchCancelled,
     };
 
-    Type type = Type::Quit;  /**< 事件类型。 */
+    Type type = Type::Quit; /**< 事件类型。 */
 
     std::uint32_t window_id = 0; /**< 事件所属窗口（SDL_WindowID）。 */
 
@@ -123,7 +194,7 @@ struct Event {
 
     std::string_view text; /**< 文本输入（UTF-8），只在回调期间有效。 */
 
-    int width = 0;  /**< WindowResized 有效，物理像素。 */
+    int width = 0; /**< WindowResized 有效，物理像素。 */
     int height = 0;
 
     std::uint64_t touch_id = 0; /**< 触屏事件里的手指 id。 */
@@ -141,7 +212,8 @@ using EventHandler = std::function<bool(const Event&)>;
 
 }  // namespace mc
 
-static_assert(mc::kEnableWindow, "MyCraft: 窗口模块未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_WINDOW ON)，并链接 mc。");
+static_assert(mc::kEnableWindow,
+              "MyCraft: 窗口模块未启用。请在 add_subdirectory(mycraft) 之前设置 set(MC_ENABLE_WINDOW ON)，并链接 mc。");
 
 struct SDL_Window;
 union SDL_Event;
@@ -155,12 +227,12 @@ namespace mc {
  * 决定，因为它决定 SDL 创建窗口时带哪个图形后端 flag。
  */
 struct WindowDesc {
-    std::string title = "Mycraft"; /**< 窗口标题。 */
-    int width = 1280;              /**< 物理像素宽。 */
-    int height = 720;              /**< 物理像素高。 */
-    bool resizable = true;         /**< 是否可调整大小。 */
+    std::string title = "Mycraft";   /**< 窗口标题。 */
+    int width = 1280;                /**< 物理像素宽。 */
+    int height = 720;                /**< 物理像素高。 */
+    bool resizable = true;           /**< 是否可调整大小。 */
     bool high_pixel_density = false; /**< true = 用物理像素渲染，高 DPI 更清晰。 */
-    bool hidden = false;           /**< true = 建窗后不显示。 */
+    bool hidden = false;             /**< true = 建窗后不显示。 */
 
     /** 建窗时就得决定的图形后端。 */
     enum class GraphicsApi : std::uint8_t {

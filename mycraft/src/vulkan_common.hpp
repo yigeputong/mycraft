@@ -23,8 +23,8 @@
 
 #pragma once
 
-#include <vulkan/vulkan.h>
 #include <vk_mem_alloc.h>
+#include <vulkan/vulkan.h>
 
 // C 入口由 Vulkan loader（vulkan-1.lib / libvulkan.so）提供；Hpp 用动态 dispatcher。
 // 异常关闭（项目规范），失败走 VULKAN_HPP_ASSERT_ON_RESULT + 显式结果检查。

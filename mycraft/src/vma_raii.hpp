@@ -21,10 +21,10 @@
 
 #pragma once
 
-#include "vulkan_common.hpp"
-
 #include <expected>
 #include <utility>
+
+#include "vulkan_common.hpp"
 
 namespace mc::detail {
 
@@ -65,8 +65,7 @@ public:
         const VmaAllocationCreateInfo& allocation_info) noexcept {
         VkBuffer buffer = VK_NULL_HANDLE;
         VmaAllocation allocation = nullptr;
-        const VkResult result =
-            vmaCreateBuffer(allocator, &info, &allocation_info, &buffer, &allocation, nullptr);
+        const VkResult result = vmaCreateBuffer(allocator, &info, &allocation_info, &buffer, &allocation, nullptr);
         if (result != VK_SUCCESS) {
             return std::unexpected(vk::Result(result));
         }
@@ -119,8 +118,7 @@ public:
         const VmaAllocationCreateInfo& allocation_info) noexcept {
         VkImage image = VK_NULL_HANDLE;
         VmaAllocation allocation = nullptr;
-        const VkResult result =
-            vmaCreateImage(allocator, &info, &allocation_info, &image, &allocation, nullptr);
+        const VkResult result = vmaCreateImage(allocator, &info, &allocation_info, &image, &allocation, nullptr);
         if (result != VK_SUCCESS) {
             return std::unexpected(vk::Result(result));
         }

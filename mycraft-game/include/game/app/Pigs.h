@@ -4,10 +4,9 @@
 #include <MyCraft/data.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <glm/glm.hpp>
 #include <unordered_set>
 #include <vector>
-
-#include <glm/glm.hpp>
 
 #include "game/entity/EntityWorld.h"
 #include "game/entity/PigWorld.h"

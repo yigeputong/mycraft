@@ -299,8 +299,7 @@ public:
      */
     template <typename T, typename... Args>
     T& Add(Args&&... args) {
-        static_assert(std::is_base_of_v<SystemT, T>,
-                      "System must derive from mc::ECSISystemT<WorldT, TickContextT>");
+        static_assert(std::is_base_of_v<SystemT, T>, "System must derive from mc::ECSISystemT<WorldT, TickContextT>");
 
         auto owned = std::make_unique<T>(std::forward<Args>(args)...);
         T& ref = *owned;

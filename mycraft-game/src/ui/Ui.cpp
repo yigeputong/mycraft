@@ -8,13 +8,13 @@
 
 #include "game/ui/Ui.h"
 
+#include <MyCraft/imgui_util.hpp>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
-#include <MyCraft/imgui_util.hpp>
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
 #include <string>
@@ -40,8 +40,8 @@ namespace {
 
 // 物品图标：按方块 id 从 app 预先注册的图标图集里取格子。
 // 图集缺失或物品不是方块时退回旧版纯灰块，避免出现空白槽。
-void DrawItemIcon(ImDrawList* dl, const Frame& frame, const mc::GameData& data,
-                  const mc::ItemStack& stack, const ImVec2& min, const ImVec2& size) {
+void DrawItemIcon(ImDrawList* dl, const Frame& frame, const mc::GameData& data, const mc::ItemStack& stack,
+                  const ImVec2& min, const ImVec2& size) {
     const ImVec2 max(min.x + size.x, min.y + size.y);
     if (frame.icon_sheet == nullptr || frame.icon_columns <= 0 || frame.icon_rows <= 0) {
         dl->AddRectFilled(min, max, mcCol32(150, 150, 150, 255));
@@ -325,8 +325,7 @@ void drawMainMenu(State& state, Actions& actions, const Frame& frame, const mc::
     // 正是 PushFont 想要的"缩放前字号"。style.FontSizeBase 可能是 0（表示跟随默认），
     // GetFontSize() 则已经乘过 FontScaleMain，两者都不能直接用。
     const float fontSizeBase = ImGui::GetFont()->LegacySize;
-    const float titleFontSize =
-        std::max(fontSizeBase, std::floor(fontSizeBase * desiredScale));
+    const float titleFontSize = std::max(fontSizeBase, std::floor(fontSizeBase * desiredScale));
 
     ImGui::PushFont(ImGui::GetFont(), titleFontSize);
     ImVec2 titleSize = ImGui::CalcTextSize("MYCRAFT");
@@ -351,8 +350,7 @@ void drawMainMenu(State& state, Actions& actions, const Frame& frame, const mc::
 
     const char* splash = tr(data, "menu.splash");
     float splashAngle = -0.3f;
-    ImVec2 splashCenter(titlePos.x + titleSize.x - fontSize * 2.0f,
-                        titlePos.y + titleSize.y - fontSize * 0.15f);
+    ImVec2 splashCenter(titlePos.x + titleSize.x - fontSize * 2.0f, titlePos.y + titleSize.y - fontSize * 0.15f);
     drawRotatedText(ImGui::GetWindowDrawList(), splashCenter, splash, splashAngle, mcCol32(255, 255, 0, 255));
 
     float buttonsStartY = blockStartY + titleSize.y + titleToButtonsSpace;
@@ -615,8 +613,7 @@ void drawWorldSelectMenu(State& state, Actions& actions, const Frame& frame, con
                 }
 
                 float textX = cardPos.x + spacing;
-                dl->AddText(ImVec2(textX, cardPos.y + fontSize * 0.8f), mcCol32(255, 255, 255, 255),
-                            meta.name.c_str());
+                dl->AddText(ImVec2(textX, cardPos.y + fontSize * 0.8f), mcCol32(255, 255, 255, 255), meta.name.c_str());
 
                 std::string details = data.LangF("world.summary", meta.seed, formatTimeAgo(meta.last_played, data));
                 dl->AddText(ImVec2(textX, cardPos.y + fontSize * 2.5f), mcCol32(200, 200, 200, 255), details.c_str());
@@ -1287,8 +1284,7 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
             char cnt[8];
             std::snprintf(cnt, sizeof(cnt), "%d", slot.count);
             const ImVec2 cntSize = ImGui::CalcTextSize(cnt);
-            dl->AddText(ImVec2(x + SLOT - cntSize.x - 2.0f, y + fontSize * 0.15f),
-                        mcCol32(255, 255, 255, 255), cnt);
+            dl->AddText(ImVec2(x + SLOT - cntSize.x - 2.0f, y + fontSize * 0.15f), mcCol32(255, 255, 255, 255), cnt);
         }
     }
 
@@ -1411,8 +1407,7 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
         dl->AddText(ImVec2(panelMin.x + fontSize * 0.6f, nameY), mcCol32(255, 255, 80, 255), header);
         nameY += lineHeight;
         for (const std::string& name : state.online_players) {
-            dl->AddText(ImVec2(panelMin.x + fontSize * 0.6f, nameY), mcCol32(255, 255, 255, 255),
-                        name.c_str());
+            dl->AddText(ImVec2(panelMin.x + fontSize * 0.6f, nameY), mcCol32(255, 255, 255, 255), name.c_str());
             nameY += lineHeight;
         }
     }
@@ -1456,7 +1451,8 @@ void drawInventory(State& state, Actions& actions, const Frame& frame, const mc:
             bool hovered = ImGui::IsItemHovered();
 
             if (hovered) {
-                dl->AddRect(pos, ImVec2(pos.x + SLOT_SIZE, pos.y + SLOT_SIZE), mcCol32(255, 255, 255, 255), 0.0f, 0, 2.0f);
+                dl->AddRect(pos, ImVec2(pos.x + SLOT_SIZE, pos.y + SLOT_SIZE), mcCol32(255, 255, 255, 255), 0.0f, 0,
+                            2.0f);
             }
 
             auto& inv = state.inventory[slotIndex];
@@ -1580,8 +1576,7 @@ void drawInventory(State& state, Actions& actions, const Frame& frame, const mc:
         if (!state.held_item_stack.isEmpty()) {
             ImVec2 mousePos = io.MousePos;
             float inset = SLOT_SIZE * 0.3f;
-            DrawItemIcon(dl, frame, data, state.held_item_stack,
-                         ImVec2(mousePos.x - inset, mousePos.y - inset),
+            DrawItemIcon(dl, frame, data, state.held_item_stack, ImVec2(mousePos.x - inset, mousePos.y - inset),
                          ImVec2(inset * 2.0f, inset * 2.0f));
 
             if (state.held_item_stack.count > 1) {

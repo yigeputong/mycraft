@@ -35,8 +35,7 @@ constexpr float kAtlasSize = 64.0F;
  *
  * \param rect 六面 UV 矩形，每个是 (u, v, w, h)，单位是像素。
  */
-void appendBox(PlayerMeshData& mesh, const glm::vec3& center, const glm::vec3& size,
-               const glm::vec4 rect[6]) {
+void appendBox(PlayerMeshData& mesh, const glm::vec3& center, const glm::vec3& size, const glm::vec4 rect[6]) {
     const glm::vec3 half = size * 0.5F;
     const float xs[2] = {center.x - half.x, center.x + half.x};
     const float ys[2] = {center.y - half.y, center.y + half.y};
@@ -87,8 +86,8 @@ PlayerMeshData buildPlayerMesh() {
     // 头。rect 顺序 = 面顺序：右(+X)/左(-X)/上(+Y)/下(-Y)/前(+Z)/后(-Z)。
     {
         const glm::vec4 rect[6] = {
-            {0.0F, 8.0F, 8.0F, 8.0F},   {16.0F, 8.0F, 8.0F, 8.0F}, {8.0F, 0.0F, 8.0F, 8.0F},
-            {16.0F, 0.0F, 8.0F, 8.0F},  {8.0F, 8.0F, 8.0F, 8.0F},  {24.0F, 8.0F, 8.0F, 8.0F},
+            {0.0F, 8.0F, 8.0F, 8.0F},  {16.0F, 8.0F, 8.0F, 8.0F}, {8.0F, 0.0F, 8.0F, 8.0F},
+            {16.0F, 0.0F, 8.0F, 8.0F}, {8.0F, 8.0F, 8.0F, 8.0F},  {24.0F, 8.0F, 8.0F, 8.0F},
         };
         appendBox(mesh, glm::vec3(0.0F, 1.55F, 0.0F), glm::vec3(0.5F), rect);
     }
@@ -112,8 +111,8 @@ PlayerMeshData buildPlayerMesh() {
     // 双腿。
     {
         const glm::vec4 rect[6] = {
-            {0.0F, 20.0F, 4.0F, 12.0F},  {8.0F, 20.0F, 4.0F, 12.0F}, {4.0F, 16.0F, 4.0F, 4.0F},
-            {8.0F, 16.0F, 4.0F, 4.0F},   {4.0F, 20.0F, 4.0F, 12.0F}, {12.0F, 20.0F, 4.0F, 12.0F},
+            {0.0F, 20.0F, 4.0F, 12.0F}, {8.0F, 20.0F, 4.0F, 12.0F}, {4.0F, 16.0F, 4.0F, 4.0F},
+            {8.0F, 16.0F, 4.0F, 4.0F},  {4.0F, 20.0F, 4.0F, 12.0F}, {12.0F, 20.0F, 4.0F, 12.0F},
         };
         appendBox(mesh, glm::vec3(0.125F, 0.4F, 0.0F), glm::vec3(0.25F, 0.8F, 0.25F), rect);
         appendBox(mesh, glm::vec3(-0.125F, 0.4F, 0.0F), glm::vec3(0.25F, 0.8F, 0.25F), rect);

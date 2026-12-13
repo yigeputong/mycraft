@@ -18,7 +18,9 @@ constexpr float kHalfPi = 1.57079632679489661923F;
 
 }  // namespace
 
-glm::vec3 sunDirection(float time_of_day) { return rawSunDirection(time_of_day); }
+glm::vec3 sunDirection(float time_of_day) {
+    return rawSunDirection(time_of_day);
+}
 
 float dayFactor(float time_of_day) {
     const float sun_height = rawSunDirection(time_of_day).y;

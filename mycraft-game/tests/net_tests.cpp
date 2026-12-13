@@ -17,12 +17,11 @@
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
-
-#include "game/net/Protocol.h"
-
 #include <span>
 #include <string>
 #include <vector>
+
+#include "game/net/Protocol.h"
 
 using game::net::BlockEditRequest;
 using game::net::EditAction;
@@ -100,8 +99,8 @@ TEST_CASE("block edit 与请求往返") {
     CHECK(edit->y == 60);
     CHECK(edit->block == 1234U);
 
-    auto request = game::net::decodeBlockEditRequest(
-        payload(game::net::encodeBlockEditRequest(EditAction::Place, 1, 2, 3, 4U)));
+    auto request =
+        game::net::decodeBlockEditRequest(payload(game::net::encodeBlockEditRequest(EditAction::Place, 1, 2, 3, 4U)));
     REQUIRE(request.has_value());
     CHECK(request->action == EditAction::Place);
     CHECK(request->y == 2);
@@ -115,8 +114,7 @@ TEST_CASE("block edit request 的非法动作被拒绝") {
 }
 
 TEST_CASE("掉落物消息往返") {
-    auto spawn = game::net::decodeItemSpawn(
-        payload(game::net::encodeItemSpawn(9U, 1.5F, 70.25F, -3.0F, 42U, 3U)));
+    auto spawn = game::net::decodeItemSpawn(payload(game::net::encodeItemSpawn(9U, 1.5F, 70.25F, -3.0F, 42U, 3U)));
     REQUIRE(spawn.has_value());
     CHECK(spawn->id == 9U);
     CHECK(spawn->y == doctest::Approx(70.25F));
@@ -127,8 +125,7 @@ TEST_CASE("掉落物消息往返") {
     REQUIRE(despawn.has_value());
     CHECK(*despawn == 11U);
 
-    auto pickup = game::net::decodeItemPickupRequest(
-        payload(game::net::encodeItemPickupRequest(12U)));
+    auto pickup = game::net::decodeItemPickupRequest(payload(game::net::encodeItemPickupRequest(12U)));
     REQUIRE(pickup.has_value());
     CHECK(pickup->id == 12U);
 
@@ -152,8 +149,7 @@ TEST_CASE("掉落物消息截断/非法时安全失败") {
         CHECK_FALSE(game::net::decodeItemSpawn(body.subspan(1U, length)).has_value());
     }
 
-    std::vector<std::byte> drop =
-        game::net::encodeItemDropRequest(0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1U, 0U);
+    std::vector<std::byte> drop = game::net::encodeItemDropRequest(0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1U, 0U);
     CHECK_FALSE(game::net::decodeItemDropRequest(payload(drop)).has_value());  // 数量 0 非法
 }
 

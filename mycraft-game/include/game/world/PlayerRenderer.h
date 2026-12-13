@@ -21,19 +21,17 @@
 
 #pragma once
 
-#include "game/net/Protocol.h"
-#include "game/world/PlayerMesh.h"
-#include "game/world/TerrainVertex.h"
-
 #include <MyCraft/rhi.hpp>
 #include <MyCraft/scene.hpp>
-
-#include <glm/glm.hpp>
-
 #include <cstdint>
+#include <glm/glm.hpp>
 #include <span>
 #include <string>
 #include <vector>
+
+#include "game/net/Protocol.h"
+#include "game/world/PlayerMesh.h"
+#include "game/world/TerrainVertex.h"
 
 namespace game::world {
 

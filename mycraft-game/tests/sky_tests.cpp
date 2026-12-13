@@ -1,9 +1,7 @@
 // 昼夜循环的纯 CPU 公式测试：着色器里用的是同一套公式，这里锁行为。
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
-
 #include <cmath>
-
+#include <doctest/doctest.h>
 #include <glm/glm.hpp>
 
 #include "game/world/Sky.h"

@@ -15,7 +15,6 @@
 #include <vector>
 
 #include "MyCraft/core.hpp"
-
 #include "platform_internal.hpp"
 
 namespace mc {
@@ -30,17 +29,15 @@ std::vector<std::shared_ptr<LogSink>> g_sinks;
 [[nodiscard]] std::string makeTimestamp() {
     using clock = std::chrono::system_clock;
     const auto now = clock::now();
-    const auto milliseconds =
-        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
+    const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
     const std::time_t seconds = clock::to_time_t(now);
 
     std::tm local{};
     detail::localtimeSafe(&local, seconds);
 
     // std::format 而不是 snprintf：没有可变参数、没有固定缓冲区的截断风险。
-    return std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
-                       local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
-                       local.tm_hour, local.tm_min, local.tm_sec,
+    return std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}", local.tm_year + 1900, local.tm_mon + 1,
+                       local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec,
                        static_cast<int>(milliseconds.count()));
 }
 
@@ -52,11 +49,16 @@ std::vector<std::shared_ptr<LogSink>> g_sinks;
 
 const char* logLevelName(LogLevel level) noexcept {
     switch (level) {
-        case LogLevel::Debug: return "DEBUG";
-        case LogLevel::Info: return "INFO";
-        case LogLevel::Warn: return "WARN";
-        case LogLevel::Error: return "ERROR";
-        case LogLevel::Fatal: return "FATAL";
+        case LogLevel::Debug:
+            return "DEBUG";
+        case LogLevel::Info:
+            return "INFO";
+        case LogLevel::Warn:
+            return "WARN";
+        case LogLevel::Error:
+            return "ERROR";
+        case LogLevel::Fatal:
+            return "FATAL";
     }
     return "?????";
 }
@@ -121,8 +123,8 @@ void Logger::write(LogLevel level, std::string_view message) const {
 
     std::string line;
     line.reserve(message.size() + m_module.size() + 80);
-    std::format_to(std::back_inserter(line), "[{} #{:04x} {:<5}] [{}]: {}\n",
-                   makeTimestamp(), currentThreadToken(), logLevelName(level), m_module, message);
+    std::format_to(std::back_inserter(line), "[{} #{:04x} {:<5}] [{}]: {}\n", makeTimestamp(), currentThreadToken(),
+                   logLevelName(level), m_module, message);
 
     const std::scoped_lock lock(g_sink_mutex);
     for (const auto& sink : g_sinks) {

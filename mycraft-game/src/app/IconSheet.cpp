@@ -1,5 +1,7 @@
-#include <MyCraft/core.hpp>
+#include "game/app/IconSheet.h"
+
 #include <MyCraft/asset.hpp>
+#include <MyCraft/core.hpp>
 #include <MyCraft/data.hpp>
 #include <MyCraft/imgui.hpp>
 #include <MyCraft/imgui_renderer.hpp>
@@ -36,23 +38,17 @@
 #include "game/player/Player.h"
 #include "game/server/WorldGenerator.h"
 #include "game/ui/Ui.h"
+#include "game/world/ItemDropRenderer.h"
+#include "game/world/LodRenderer.h"
 #include "game/world/ModelRenderer.h"
 #include "game/world/PlayerRenderer.h"
 #include "game/world/Raycast.h"
-#include "game/world/TerrainView.h"
 #include "game/world/Sky.h"
 #include "game/world/SkyRenderer.h"
-#include "game/world/LodRenderer.h"
-#include "game/world/ItemDropRenderer.h"
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
 
-
-#include "game/app/IconSheet.h"
-
 namespace game::app {
-
-
 
 ImTextureData* buildBlockIconSheet(const mc::GameData& data, int& columns_out, int& rows_out) {
     constexpr int kCell = 16;
@@ -76,8 +72,8 @@ ImTextureData* buildBlockIconSheet(const mc::GameData& data, int& columns_out, i
             continue;
         }
         const auto tint_it = tints.find(tile);
-        const glm::vec3 tint = tint_it == tints.end() ? glm::vec3(255.0F)
-                                                       : game::world::TerrainView::tintFactor(tint_it->second);
+        const glm::vec3 tint =
+            tint_it == tints.end() ? glm::vec3(255.0F) : game::world::TerrainView::tintFactor(tint_it->second);
         const float tint_r = tint.r / 255.0F;
         const float tint_g = tint.g / 255.0F;
         const float tint_b = tint.b / 255.0F;
@@ -110,6 +106,5 @@ ImTextureData* buildBlockIconSheet(const mc::GameData& data, int& columns_out, i
     rows_out = rows;
     return texture;
 }
-
 
 }  // namespace game::app

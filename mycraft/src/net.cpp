@@ -11,13 +11,11 @@
 
 #include <MyCraft/core.hpp>
 #include <MyCraft/net.hpp>
-
 #include <SDL3/SDL_endian.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3_net/SDL_net.h>
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -109,8 +107,7 @@ struct NetChannelState {
             closed = true;
             return fail(std::string("write failed: ") + SDL_GetError());
         }
-        if (!payload.empty() &&
-            !NET_WriteToStreamSocket(socket, payload.data(), static_cast<int>(payload.size()))) {
+        if (!payload.empty() && !NET_WriteToStreamSocket(socket, payload.data(), static_cast<int>(payload.size()))) {
             closed = true;
             return fail(std::string("write failed: ") + SDL_GetError());
         }
@@ -137,8 +134,8 @@ struct NetChannelState {
             if (!available) {
                 if (!waited && timeout.count() > 0 && bufferedBytes() < kNetFrameHeaderBytes) {
                     waited = true;
-                    if (NET_WaitUntilInputAvailable(sockets, 1,
-                                                    static_cast<Sint32>(clampTimeout(timeout).count())) > 0) {
+                    if (NET_WaitUntilInputAvailable(sockets, 1, static_cast<Sint32>(clampTimeout(timeout).count())) >
+                        0) {
                         continue;
                     }
                 }
@@ -240,7 +237,9 @@ struct NetListenerState {
 
 NetChannel::NetChannel() noexcept = default;
 
-NetChannel::~NetChannel() { close(); }
+NetChannel::~NetChannel() {
+    close();
+}
 
 NetChannel::NetChannel(std::unique_ptr<detail::NetChannelState> state) noexcept : m_state(std::move(state)) {}
 
@@ -254,7 +253,9 @@ NetChannel& NetChannel::operator=(NetChannel&& other) noexcept {
     return *this;
 }
 
-bool NetChannel::valid() const noexcept { return m_state != nullptr && m_state->valid(); }
+bool NetChannel::valid() const noexcept {
+    return m_state != nullptr && m_state->valid();
+}
 
 void NetChannel::close() noexcept {
     if (m_state != nullptr) {
@@ -276,8 +277,7 @@ NetPoll NetChannel::receive(std::vector<std::byte>& payload, std::chrono::millis
     return m_state->receive(payload, timeout);
 }
 
-Expected<NetChannel> NetChannel::connect(std::string_view host, std::uint16_t port,
-                                         std::chrono::milliseconds timeout) {
+Expected<NetChannel> NetChannel::connect(std::string_view host, std::uint16_t port, std::chrono::milliseconds timeout) {
     if (Status net = acquireNet(); !net) {
         return failAs<NetChannel>(net.error().message);
     }
@@ -319,7 +319,9 @@ Expected<NetChannel> NetChannel::connect(std::string_view host, std::uint16_t po
 
 NetListener::NetListener() noexcept = default;
 
-NetListener::~NetListener() { close(); }
+NetListener::~NetListener() {
+    close();
+}
 
 NetListener::NetListener(std::unique_ptr<detail::NetListenerState> state) noexcept : m_state(std::move(state)) {}
 
@@ -333,7 +335,9 @@ NetListener& NetListener::operator=(NetListener&& other) noexcept {
     return *this;
 }
 
-bool NetListener::valid() const noexcept { return m_state != nullptr && m_state->valid(); }
+bool NetListener::valid() const noexcept {
+    return m_state != nullptr && m_state->valid();
+}
 
 void NetListener::close() noexcept {
     if (m_state != nullptr) {
@@ -341,8 +345,7 @@ void NetListener::close() noexcept {
     }
 }
 
-Expected<NetListener> NetListener::open(std::string_view host, std::uint16_t port,
-                                        std::chrono::milliseconds timeout) {
+Expected<NetListener> NetListener::open(std::string_view host, std::uint16_t port, std::chrono::milliseconds timeout) {
     if (Status net = acquireNet(); !net) {
         return failAs<NetListener>(net.error().message);
     }

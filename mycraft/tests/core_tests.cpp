@@ -1,9 +1,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
-
 #include <MyCraft/core.hpp>
 #include <MyCraft/platform.hpp>
-
+#include <doctest/doctest.h>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -51,8 +49,7 @@ TEST_CASE("Expected：成功值与失败值") {
 }
 
 TEST_CASE("Expected：and_then / or_else 传播") {
-    const auto doubled = mc::Expected<int>{21}.and_then(
-        [](int value) { return mc::Expected<int>{value * 2}; });
+    const auto doubled = mc::Expected<int>{21}.and_then([](int value) { return mc::Expected<int>{value * 2}; });
     REQUIRE(doubled.has_value());
     CHECK(*doubled == 42);
 

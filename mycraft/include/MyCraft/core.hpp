@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include <MyCraft/config.hpp>
 #include <cstdint>
 #include <expected>
 #include <format>
@@ -29,8 +30,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-
-#include <MyCraft/config.hpp>
 
 #if !defined(MYCRAFT_ENGINE_VERSION)
 #error "MyCraft: MYCRAFT_ENGINE_VERSION 未定义。版本号由 CMake 提供（mycraft/CMakeLists.txt），不要在代码里硬编码。"

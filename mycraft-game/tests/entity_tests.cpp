@@ -4,13 +4,10 @@
 // 走近会捡进背包。背包满了不能把地上的物品吞掉——这是最容易被忽略的边界。
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest/doctest.h>
-
-#include <vector>
-
-#include <glm/glm.hpp>
-
 #include <MyCraft/data.hpp>
+#include <doctest/doctest.h>
+#include <glm/glm.hpp>
+#include <vector>
 
 #include "game/entity/EntityWorld.h"
 #include "game/server/WorldGenerator.h"
@@ -65,9 +62,9 @@ TEST_CASE("掉落物受重力落在地面上") {
     REQUIRE(surface > 0);
 
     game::entity::EntityWorld entities;
-    entities.spawnItem(glm::vec3(static_cast<float>(kX) + 0.5F, static_cast<float>(surface + 3),
-                                 static_cast<float>(kZ) + 0.5F),
-                       stoneStack(data, 1));
+    entities.spawnItem(
+        glm::vec3(static_cast<float>(kX) + 0.5F, static_cast<float>(surface + 3), static_cast<float>(kZ) + 0.5F),
+        stoneStack(data, 1));
     REQUIRE(entities.items().size() == 1U);
 
     step(entities, world, 2.0F);

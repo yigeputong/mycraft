@@ -1,5 +1,7 @@
-#include <MyCraft/core.hpp>
+#include "game/app/WorldStore.h"
+
 #include <MyCraft/asset.hpp>
+#include <MyCraft/core.hpp>
 #include <MyCraft/data.hpp>
 #include <MyCraft/imgui.hpp>
 #include <MyCraft/imgui_renderer.hpp>
@@ -29,6 +31,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "game/app/AppSettings.h"
 #include "game/entity/EntityWorld.h"
 #include "game/entity/PigWorld.h"
 #include "game/net/NetSession.h"
@@ -36,20 +39,15 @@
 #include "game/player/Player.h"
 #include "game/server/WorldGenerator.h"
 #include "game/ui/Ui.h"
+#include "game/world/ItemDropRenderer.h"
+#include "game/world/LodRenderer.h"
 #include "game/world/ModelRenderer.h"
 #include "game/world/PlayerRenderer.h"
 #include "game/world/Raycast.h"
-#include "game/world/TerrainView.h"
 #include "game/world/Sky.h"
 #include "game/world/SkyRenderer.h"
-#include "game/world/LodRenderer.h"
-#include "game/world/ItemDropRenderer.h"
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
-
-
-#include "game/app/AppSettings.h"
-#include "game/app/WorldStore.h"
 
 namespace game::app {
 
@@ -188,9 +186,7 @@ constexpr const char* kSavesDirectory = "saves";
         g_log.error("net world failed: {}", created.error().message);
         return {};
     }
-    if (mc::Status written =
-            mc::writeFileText(mc::pathJoin(directory, "level.json"), json.dump(2));
-        !written) {
+    if (mc::Status written = mc::writeFileText(mc::pathJoin(directory, "level.json"), json.dump(2)); !written) {
         g_log.error("net world failed: {}", written.error().message);
         (void)removeTree(directory);
         return {};
@@ -217,7 +213,6 @@ constexpr const char* kSavesDirectory = "saves";
 // ---- 世界档案 ----
 // level.json 与旧客户端共用（version 3，只记名字/种子/出生点）；player.json 是
 // 新客户端加的，旧客户端不认识也不会写它。两者都在 saves/<world_id>/ 下。
-
 
 [[nodiscard]] std::string worldDirectory(std::string_view world_id) {
     return mc::pathJoin(resolveWritable(kSavesDirectory), world_id);
@@ -354,7 +349,6 @@ template <typename T>
     return value;
 }
 
-
 // 没有 blocks.bin 是正常情况（这个世界的方块还没被改过），读失败只返回空表。
 // 旧客户端（0.3.3 / 0.4.x）把改动存在 changes.json（{x,y,z,b} 的数组），
 // 第一次用新客户端打开时顺手导入，随后由调用方转存成 blocks.bin。
@@ -453,6 +447,5 @@ void saveBlocks(std::string_view directory, const game::world::TerrainWorld& ter
         (void)SDL_RemovePath(temporary.c_str());
     }
 }
-
 
 }  // namespace game::app

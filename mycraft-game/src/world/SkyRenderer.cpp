@@ -1,10 +1,9 @@
 #include "game/world/SkyRenderer.h"
 
+#include <MyCraft/asset.hpp>
 #include <cstdint>
 #include <cstring>
 #include <span>
-
-#include <MyCraft/asset.hpp>
 
 namespace game::world {
 namespace {
@@ -13,7 +12,9 @@ constexpr mc::Logger log{"sky"};
 
 }  // namespace
 
-SkyRenderer::~SkyRenderer() { shutdown(); }
+SkyRenderer::~SkyRenderer() {
+    shutdown();
+}
 
 bool SkyRenderer::initialize(mc::IDevice& device) {
     m_device = &device;
@@ -50,11 +51,11 @@ bool SkyRenderer::initialize(mc::IDevice& device) {
     const std::span<const glm::vec2> vertex_span{vertices, 3};
     const std::span<const std::uint16_t> index_span{indices, 3};
     device.updateBuffer(m_vertex_buffer.handle(), 0,
-                        std::as_bytes(std::span<const std::byte>{
-                            reinterpret_cast<const std::byte*>(vertex_span.data()), sizeof(vertices)}));
+                        std::as_bytes(std::span<const std::byte>{reinterpret_cast<const std::byte*>(vertex_span.data()),
+                                                                 sizeof(vertices)}));
     device.updateBuffer(m_index_buffer.handle(), 0,
-                        std::as_bytes(std::span<const std::byte>{
-                            reinterpret_cast<const std::byte*>(index_span.data()), sizeof(indices)}));
+                        std::as_bytes(std::span<const std::byte>{reinterpret_cast<const std::byte*>(index_span.data()),
+                                                                 sizeof(indices)}));
 
     mc::VertexLayout layout;
     layout.stride = static_cast<std::uint32_t>(sizeof(glm::vec2));

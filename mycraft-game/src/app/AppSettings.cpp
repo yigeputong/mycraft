@@ -1,5 +1,7 @@
-#include <MyCraft/core.hpp>
+#include "game/app/AppSettings.h"
+
 #include <MyCraft/asset.hpp>
+#include <MyCraft/core.hpp>
 #include <MyCraft/data.hpp>
 #include <MyCraft/imgui.hpp>
 #include <MyCraft/imgui_renderer.hpp>
@@ -36,19 +38,15 @@
 #include "game/player/Player.h"
 #include "game/server/WorldGenerator.h"
 #include "game/ui/Ui.h"
+#include "game/world/ItemDropRenderer.h"
+#include "game/world/LodRenderer.h"
 #include "game/world/ModelRenderer.h"
 #include "game/world/PlayerRenderer.h"
 #include "game/world/Raycast.h"
-#include "game/world/TerrainView.h"
 #include "game/world/Sky.h"
 #include "game/world/SkyRenderer.h"
-#include "game/world/LodRenderer.h"
-#include "game/world/ItemDropRenderer.h"
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
-
-
-#include "game/app/AppSettings.h"
 
 namespace game::app {
 
@@ -56,7 +54,6 @@ const mc::Logger g_log{"app"};
 
 constexpr const char* kSettingsFile = "settings.json";
 constexpr int kSettingsVersion = 1;
-
 
 [[nodiscard]] bool isAbsolutePath(std::string_view path) noexcept {
     // 只在 Windows 上跑，判 "X:" 与 UNC 前缀即可；POSIX 绝对路径顺带支持。
@@ -141,9 +138,8 @@ void saveSettings(const Settings& settings) {
 
 [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& defaultBindingList() {
     static const std::vector<std::pair<std::string, std::string>> kDefaults = {
-        {"MoveForward", "W"},    {"MoveBack", "S"},      {"MoveLeft", "A"},     {"MoveRight", "D"},
-        {"Jump", "Space"},       {"Sneak", "LeftShift"}, {"Sprint", "LeftCtrl"}, {"ToggleFly", "F"},
-        {"OpenBackpack", "E"},   {"Drop", "Q"},
+        {"MoveForward", "W"},   {"MoveBack", "S"},      {"MoveLeft", "A"},  {"MoveRight", "D"},    {"Jump", "Space"},
+        {"Sneak", "LeftShift"}, {"Sprint", "LeftCtrl"}, {"ToggleFly", "F"}, {"OpenBackpack", "E"}, {"Drop", "Q"},
     };
     return kDefaults;
 }
@@ -160,22 +156,38 @@ void saveSettings(const Settings& settings) {
         return "F" + std::to_string(static_cast<int>(key) - static_cast<int>(mc::Key::F1) + 1);
     }
     switch (key) {
-        case mc::Key::Space: return "Space";
-        case mc::Key::LeftShift: return "LeftShift";
-        case mc::Key::RightShift: return "RightShift";
-        case mc::Key::LeftCtrl: return "LeftCtrl";
-        case mc::Key::RightCtrl: return "RightCtrl";
-        case mc::Key::LeftAlt: return "LeftAlt";
-        case mc::Key::RightAlt: return "RightAlt";
-        case mc::Key::Escape: return "Escape";
-        case mc::Key::Enter: return "Enter";
-        case mc::Key::Tab: return "Tab";
-        case mc::Key::Backspace: return "Backspace";
-        case mc::Key::Up: return "Up";
-        case mc::Key::Down: return "Down";
-        case mc::Key::Left: return "Left";
-        case mc::Key::Right: return "Right";
-        default: return {};
+        case mc::Key::Space:
+            return "Space";
+        case mc::Key::LeftShift:
+            return "LeftShift";
+        case mc::Key::RightShift:
+            return "RightShift";
+        case mc::Key::LeftCtrl:
+            return "LeftCtrl";
+        case mc::Key::RightCtrl:
+            return "RightCtrl";
+        case mc::Key::LeftAlt:
+            return "LeftAlt";
+        case mc::Key::RightAlt:
+            return "RightAlt";
+        case mc::Key::Escape:
+            return "Escape";
+        case mc::Key::Enter:
+            return "Enter";
+        case mc::Key::Tab:
+            return "Tab";
+        case mc::Key::Backspace:
+            return "Backspace";
+        case mc::Key::Up:
+            return "Up";
+        case mc::Key::Down:
+            return "Down";
+        case mc::Key::Left:
+            return "Left";
+        case mc::Key::Right:
+            return "Right";
+        default:
+            return {};
     }
 }
 
@@ -195,11 +207,10 @@ void saveSettings(const Settings& settings) {
             return static_cast<mc::Key>(k);
         }
     }
-    static constexpr mc::Key kSpecials[] = {mc::Key::Space,   mc::Key::LeftShift, mc::Key::RightShift,
-                                            mc::Key::LeftCtrl, mc::Key::RightCtrl, mc::Key::LeftAlt,
-                                            mc::Key::RightAlt, mc::Key::Escape,    mc::Key::Enter,
-                                            mc::Key::Tab,      mc::Key::Backspace, mc::Key::Up,
-                                            mc::Key::Down,     mc::Key::Left,      mc::Key::Right};
+    static constexpr mc::Key kSpecials[] = {
+        mc::Key::Space,     mc::Key::LeftShift, mc::Key::RightShift, mc::Key::LeftCtrl, mc::Key::RightCtrl,
+        mc::Key::LeftAlt,   mc::Key::RightAlt,  mc::Key::Escape,     mc::Key::Enter,    mc::Key::Tab,
+        mc::Key::Backspace, mc::Key::Up,        mc::Key::Down,       mc::Key::Left,     mc::Key::Right};
     for (const mc::Key special : kSpecials) {
         if (keyName(special) == name) {
             return special;
@@ -207,6 +218,5 @@ void saveSettings(const Settings& settings) {
     }
     return mc::Key::Unknown;
 }
-
 
 }  // namespace game::app
