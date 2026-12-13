@@ -63,9 +63,9 @@ ImTextureData* buildBlockIconSheet(const mc::GameData& data, int& columns_out, i
     auto* texture = IM_NEW(ImTextureData);
     texture->Create(ImTextureFormat_RGBA32, kColumns * kCell, rows * kCell);
     auto* pixels = static_cast<std::byte*>(texture->GetPixels());
-    std::memset(pixels, 0, static_cast<std::size_t>(kColumns * kCell * rows * kCell * 4));
+    std::memset(pixels, 0, static_cast<std::size_t>(kColumns) * kCell * rows * kCell * 4);
 
-    const std::size_t sheet_width = static_cast<std::size_t>(kColumns * kCell);
+    const std::size_t sheet_width = static_cast<std::size_t>(kColumns) * kCell;
     // 与图集同源：草方块/树叶是灰阶贴图，靠 tint 系数上色，图标也必须乘一遍。
     const std::unordered_map<std::string, std::string> tints = data.CollectTileTints();
     for (int id = 1; id < block_count; ++id) {

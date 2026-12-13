@@ -22,6 +22,11 @@
 - 修复 `.clang-tidy` 的门禁配置：`Checks: >-` 的折叠标量把首项 `-*` 与下一行折成
   `-* bugprone-*` 一个匹配不到东西的模式，导致 `bugprone-*`（108 条检查）从未生效——
   门禁"解析通过"却一直是假活。补上逗号后 `clang-tidy --list-checks` 从 196 条回到 304 条。
+- 收敛 `clang-tidy` 基线到只剩约定排除项：清掉剩余 64 条（`bugprone-unchecked-optional-access` 31、
+  `bugprone-unused-return-value` 10、`implicit/misplaced-widening` 14、`invalid-enum-default-initialization` 5、
+  `performance-move-const-arg` 2），命中 **64 → 2**（只剩 `platform_other.cpp` 在 Windows 上必然缺 POSIX 符号的
+  2 条 `clang-diagnostic-error`，按约定排除），未新增任何 `NOLINT`；tidy 跑法固化成 `scripts/tidy.ps1`
+  （`-File` 单文件复核、`-Full` 全量基线）。
 
 ## [0.5.0] - 2026-12-12
 

@@ -372,7 +372,8 @@ Expected<std::uint64_t> accessorByteStride(const Json& root, const std::vector<s
     if (!view) {
         return failAs<std::uint64_t>(errorText(view.error()));
     }
-    const std::uint64_t element = static_cast<std::uint64_t>(componentSize(meta.component_type) * meta.components);
+    const std::uint64_t element = static_cast<std::uint64_t>(componentSize(meta.component_type))
+                                  * static_cast<std::uint64_t>(meta.components);
     const std::uint64_t stride = view->stride != 0 ? view->stride : element;
     if (meta.count > 0) {
         const std::uint64_t needed = meta.byte_offset + (meta.count - 1) * stride + element;
@@ -445,7 +446,7 @@ glm::mat4 nodeTransform(const Json& node, const std::string& path) {
         glm::mat4 m{1.0F};
         for (int c = 0; c < 4; ++c) {
             for (int r = 0; r < 4; ++r) {
-                m[c][r] = (*it)[static_cast<std::size_t>(c * 4 + r)].get<float>();
+                m[c][r] = (*it)[static_cast<std::size_t>(c) * 4U + static_cast<std::size_t>(r)].get<float>();
             }
         }
         return m;
@@ -889,4 +890,3 @@ Expected<GltfModel> loadGltf(std::string_view path) {
 }
 
 }  // namespace mc
-

@@ -5,7 +5,7 @@
 
 ## 0. 一分钟上手
 
-- 仓库：`C:\Dev\projects\mycraft`（Windows 主仓），分支 **`main`**；HEAD 以 `git rev-parse --short HEAD` 为准（最近一次读到的是 `158952c`，0.5.0 发布后的 stb/PCH 两轮改动尚未提交）。
+- 仓库：`C:\Dev\projects\mycraft`（Windows 主仓），分支 **`main`**；HEAD 以 `git rev-parse --short HEAD` 为准（最近一次读到的是 `ebd3d06`，工作树干净）。
 - **`v0.5.0` 已发布**：tag 指向 `8c52563`，已 push；GitHub Release 正文用 `CHANGELOG.md` 的 `[0.5.0]` 段。
 - 工作树应干净；`git status` 是唯一真相（本仓库历史上多次出现"工具报成功但文件没落盘"，每次写完立刻查）。
 - WSL 副本 `~/dev/mycraft` **不是 git 仓库**，靠 `scripts/wsl-verify.sh` 用 rsync 同步。
@@ -32,7 +32,7 @@ wsl -d Ubuntu -- bash /mnt/c/Dev/projects/mycraft/scripts/wsl-verify.sh
 - 期望基线：构建 **0 warning**；`ctest` **14/14**；smoke GL/VK `ui : ok`、`pixels : ok`；截图 1280x720。
 - **验收配置统一为 RelWithDebInfo**：依据 `AGENTS.md:18` 与 `AGENTS.md:42` 都写的是 `-C RelWithDebInfo`（Release 只用于打包出包，见本节下面那条 `scripts/package.ps1`）。
 - `clang-tidy`：`.clang-tidy` 只开缺陷类（bugprone/performance/concurrency/clang-analyzer/cert）。
-  **基线不是 0**——2026-12-13 实测：`clang-tidy -p build\iwyu <file.cpp>`（`build\iwyu` 是 PCH 关闭的
+  **基线只剩约定排除项**——历史数字如下（2026-12-13 首测）：`clang-tidy -p build\iwyu <file.cpp>`（`build\iwyu` 是 PCH 关闭的
   同源构建目录，源码与 `build\clang` 完全同一份）跑完 45 个非测试 `.cpp`，**257 条命中、19 个文件 exit 1**，
   总耗时 1112 s；大头是 `bugprone-signed-bitwise` 155 条、`bugprone-narrowing-conversions` 36 条、
   `bugprone-unchecked-optional-access` 31 条，逐文件 exit code / 命中数在 `build/tidy-baseline.txt`。
@@ -42,8 +42,14 @@ wsl -d Ubuntu -- bash /mnt/c/Dev/projects/mycraft/scripts/wsl-verify.sh
   1133.9 s），其余检查项计数一条未涨；ImGui 侧走新增的 `mycraft/include/MyCraft/imgui_util.hpp`
   （`mcCol32` 是全文唯一一处 `NOLINT`）。批量核查单文件时注意：`build\clang\compile_commands.json` 是
   多配置库、首条是**从未构建过的 Debug** 条目，直接 `clang-tidy -p build\clang` 会因缺 Debug PCH 报
-  `clang-diagnostic-error`；要么用 `build\iwyu`，要么用只保留 RelWithDebInfo 条目的过滤库（本轮用后者，见
+  `clang-diagnostic-error`；要么用 `build\iwyu`，要么用只保留 RelWithDebInfo 条目的过滤库（第 7/8 轮用后者，见
   `build/tidy-db/compile_commands.json`）。
+  **2026-12-13 第 8 轮**：清掉剩余 64 条，命中 **64 → 2**（46 文件、1 个 exit 1），只剩 `platform_other.cpp` 的 2 条
+  约定排除项，未新增任何 `NOLINT`；跑法固化成 `scripts/tidy.ps1`：`-File <x.cpp>` 单文件复核（自动生成/复用
+  `build/tidy-db`）、`-Full` 全量写 `build/tidy-baseline.txt`（旧版另存 `build/tidy-baseline-r7.txt`）。
+  文件数是 46 而不是历史口径的 45：旧脚本枚举用 `git ls-files "mycraft-game/src/**/*.cpp"`，而 git 的 `**/` 不匹配
+  零层目录，漏掉了 `clientMain.cpp`/`serverMain.cpp`，同时没算 `stb_impl.cpp`；现在四个模式（两目录各加 `*.cpp` +
+  `**/*.cpp`）并上就是 46 个。
   `platform_other.cpp` 的 2 条 `clang-diagnostic-error` 是"只在 Linux/macOS 编译的 TU 在 Windows 上必然缺
   POSIX 符号"造成的，**按约定排除在门禁之外**（该 TU 只在非 Windows 构建里编译：`mycraft/CMakeLists.txt:53-57`
   按 `WIN32` 二选一；跨平台代码用 POSIX 符号前先看 `config.hpp` 的平台开关）。

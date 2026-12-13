@@ -101,7 +101,7 @@ bool ItemDropRenderer::initialize(mc::IDevice& device) {
     std::array<std::uint32_t, 36> indices{};
     for (int face = 0; face < 6; ++face) {
         for (int corner = 0; corner < 4; ++corner) {
-            TerrainVertex& vertex = vertices[static_cast<std::size_t>(face * 4 + corner)];
+            TerrainVertex& vertex = vertices[static_cast<std::size_t>(face) * 4U + static_cast<std::size_t>(corner)];
             vertex.position = kFaces[face].corners[corner];
             vertex.normal = kFaces[face].normal;
             vertex.uv = kFaceUvs[corner];
@@ -110,7 +110,7 @@ bool ItemDropRenderer::initialize(mc::IDevice& device) {
             vertex.light = glm::vec4(1.0F, 0.0F, 0.0F, 0.0F);
         }
         const std::uint32_t base = static_cast<std::uint32_t>(face * 4);
-        const std::size_t index_base = static_cast<std::size_t>(face * 6);
+        const std::size_t index_base = static_cast<std::size_t>(face) * 6U;
         indices[index_base + 0] = base + 0;
         indices[index_base + 1] = base + 1;
         indices[index_base + 2] = base + 2;

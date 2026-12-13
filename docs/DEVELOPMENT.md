@@ -349,6 +349,8 @@ mc::Expected<mc::TextureRef> load(const std::string& path) {
 | 魔法数字 | 具名常量，`inline constexpr` |
 
 `clang-tidy` 的检查集在 `.clang-tidy`，`bugprone-*` 与 `performance-*` 视为错误。
+跑法固定用 `scripts/tidy.ps1`：`-File <x.cpp>` 复核单个文件（自动生成/复用 `build/tidy-db` 过滤库），
+`-Full` 跑全量 46 个非测试 `.cpp` 并写 `build/tidy-baseline.txt`（旧版自动另存 `build/tidy-baseline-r7.txt`）。
 **不要全量跑 `--fix`**：它在"多行语句 + 类型推断"上会生成非法代码（实测把
 `m_buffers.alloc(slot)` 改成 `m_buffers.alloc(slot) = 0`）。按单检查、单文件修。
 

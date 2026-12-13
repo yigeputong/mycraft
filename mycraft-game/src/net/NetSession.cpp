@@ -71,7 +71,9 @@ std::uint16_t NetServer::allocateId() {
 void NetServer::sendWelcome(Peer& peer) {
     // 先把房主自己报给新客户端：否则客户端的在线名单里只有玩家、看不到主机。
     if (!m_host_name.empty()) {
-        static_cast<void>(peer.channel.send(encodePlayerJoined(0U, m_host_name)));
+        if (!peer.channel.send(encodePlayerJoined(0U, m_host_name))) {
+            g_log.debug("net     : 房主信息发送失败");
+        }
     }
     const auto welcome = encodeServerWelcome(m_seed, peer.id, m_spawn_x, m_spawn_y, m_spawn_z);
     if (!peer.channel.send(welcome)) {
@@ -81,7 +83,9 @@ void NetServer::sendWelcome(Peer& peer) {
     // 把已有的名字告诉新来的，方便它显示"谁在线"。
     for (const Peer& other : m_peers) {
         if (other.id != peer.id && other.hello_done) {
-            static_cast<void>(peer.channel.send(encodePlayerJoined(other.id, other.name)));
+            if (!peer.channel.send(encodePlayerJoined(other.id, other.name))) {
+                g_log.debug("net     : 在线名单发送失败");
+            }
         }
     }
 }
@@ -173,12 +177,16 @@ void NetServer::pump(float dt, ServerEvents& events) {
             }
             auto hello = decodeClientHello(payload.subspan(1U));
             if (!hello) {
-                static_cast<void>(peer.channel.send(encodeServerReject("hello 格式错误")));
+                if (!peer.channel.send(encodeServerReject("hello 格式错误"))) {
+                    g_log.debug("net     : 拒绝消息发送失败");
+                }
                 dropPeer(i, events);
                 continue;
             }
             if (hello->version != kProtocolVersion) {
-                static_cast<void>(peer.channel.send(encodeServerReject("协议版本不一致")));
+                if (!peer.channel.send(encodeServerReject("协议版本不一致"))) {
+                    g_log.debug("net     : 拒绝消息发送失败");
+                }
                 dropPeer(i, events);
                 continue;
             }
@@ -434,4 +442,3 @@ void NetClient::pump(ClientEvents& events) {
 }
 
 }  // namespace game::net
-

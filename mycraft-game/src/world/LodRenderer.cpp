@@ -342,8 +342,8 @@ void LodRenderer::buildUnitGeometry(const LodUnitKey& key, std::vector<TerrainVe
     const int base_block_x = key.unit_x * chunk_width * 16;
     const int base_block_z = key.unit_z * chunk_width * 16;
 
-    std::array<int, NP * NP> heights{};
-    std::array<bool, NP * NP> water{};
+    std::array<int, static_cast<std::size_t>(NP) * NP> heights{};
+    std::array<bool, static_cast<std::size_t>(NP) * NP> water{};
 
     for (int j = 0; j < NP; ++j) {
         for (int i = 0; i < NP; ++i) {

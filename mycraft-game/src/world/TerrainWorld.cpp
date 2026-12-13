@@ -170,7 +170,7 @@ void TerrainWorld::workerLoop() {
         Chunk chunk = m_generator->GenerateChunk(request.chunk_x, request.chunk_z);
         {
             std::lock_guard lock(m_worker_mutex);
-            m_gen_ready.push_back(std::move(chunk));
+            m_gen_ready.push_back(chunk);
         }
     }
 }

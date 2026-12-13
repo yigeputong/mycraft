@@ -19,7 +19,7 @@
 namespace mc {
 namespace {
 
-constexpr std::size_t kReadChunkBytes = 64 * 1024;
+constexpr std::size_t kReadChunkBytes = static_cast<std::size_t>(64) * 1024;
 
 [[nodiscard]] std::string normalizeSlashes(std::string text) {
     std::ranges::replace(text, '\\', '/');

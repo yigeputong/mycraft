@@ -674,7 +674,8 @@ PipelineRef GlDevice::createPipeline(const PipelineDesc& desc) {
         const std::uint32_t locations = locationCount(attribute.format);
         for (std::uint32_t row = 0; row < locations; ++row) {
             const std::uint32_t location = attribute.location + row;
-            const std::uint32_t offset = attribute.offset + (row * componentCount(attribute.format) * sizeof(float));
+            const std::uint32_t offset =
+                attribute.offset + (row * componentCount(attribute.format) * static_cast<std::uint32_t>(sizeof(float)));
             glEnableVertexArrayAttrib(slot.vao, location);
             glVertexArrayAttribFormat(slot.vao, location, static_cast<GLint>(componentCount(attribute.format)),
                                       GL_FLOAT, GL_FALSE, offset);
@@ -687,7 +688,8 @@ PipelineRef GlDevice::createPipeline(const PipelineDesc& desc) {
         const std::uint32_t locations = locationCount(attribute.format);
         for (std::uint32_t row = 0; row < locations; ++row) {
             const std::uint32_t location = attribute.location + row;
-            const std::uint32_t offset = attribute.offset + (row * componentCount(attribute.format) * sizeof(float));
+            const std::uint32_t offset =
+                attribute.offset + (row * componentCount(attribute.format) * static_cast<std::uint32_t>(sizeof(float)));
             glEnableVertexArrayAttrib(slot.vao, location);
             glVertexArrayAttribFormat(slot.vao, location, static_cast<GLint>(componentCount(attribute.format)),
                                       GL_FLOAT, GL_FALSE, offset);

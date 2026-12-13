@@ -81,8 +81,8 @@ void appendBox(PlayerMeshData& mesh, const glm::vec3& center, const glm::vec3& s
 
 PlayerMeshData buildPlayerMesh() {
     PlayerMeshData mesh;
-    mesh.vertices.reserve(6U * 24U);
-    mesh.indices.reserve(6U * 36U);
+    mesh.vertices.reserve(static_cast<std::size_t>(6U) * 24U);
+    mesh.indices.reserve(static_cast<std::size_t>(6U) * 36U);
 
     // 头。rect 顺序 = 面顺序：右(+X)/左(-X)/上(+Y)/下(-Y)/前(+Z)/后(-Z)。
     {

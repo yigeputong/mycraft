@@ -1450,7 +1450,9 @@ VkDeviceImpl::VkDeviceImpl(const DeviceDesc& desc)
 VkDeviceImpl::~VkDeviceImpl() {
     if (m_device != VK_NULL_HANDLE) {
         if (m_device_owner) {
-            (void)m_device_owner->waitIdle();
+            if (!m_device_owner->waitIdle()) {
+                vkLog().debug("~VkDeviceImpl: vkDeviceWaitIdle 失败");
+            }
         }
     }
 
@@ -1613,7 +1615,7 @@ void VkDeviceImpl::createInstance() {
 }
 
 void VkDeviceImpl::createSurface() {
-    if (m_instance == VK_NULL_HANDLE || m_window == nullptr) {
+    if (m_instance == VK_NULL_HANDLE || m_window == nullptr || !m_instance_owner) {
         return;
     }
     if (!SDL_Vulkan_CreateSurface(m_window->nativeHandle(), m_instance, nullptr, &m_surface)) {
@@ -1747,7 +1749,7 @@ void VkDeviceImpl::pickPhysicalDevice() {
 }
 
 void VkDeviceImpl::createDevice() {
-    if (m_physical == VK_NULL_HANDLE) {
+    if (m_physical == VK_NULL_HANDLE || !m_instance_owner) {
         return;
     }
 
@@ -1795,8 +1797,12 @@ void VkDeviceImpl::createDevice() {
 
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(m_physical, &properties);
-    VkPhysicalDeviceDriverProperties driver{};
+    // VkDriverId 没有 0 值枚举，查询会整体覆盖，但值初始化得先给个合法枚举。
+    // 值初始化（{}）会被判成非法枚举默认值，改用 memset 清零后显式赋合法值（查询会整体覆盖）。
+    VkPhysicalDeviceDriverProperties driver;
+    std::memset(&driver, 0, sizeof driver);
     driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+    driver.driverID = VK_DRIVER_ID_AMD_PROPRIETARY;
     VkPhysicalDeviceProperties2 properties2{};
     properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
     properties2.pNext = &driver;
@@ -1826,11 +1832,16 @@ void VkDeviceImpl::createAllocator() {
 }
 
 void VkDeviceImpl::createSwapchain() {
-    if (m_device == VK_NULL_HANDLE || m_window == nullptr || m_surface == VK_NULL_HANDLE) {
+    if (m_device == VK_NULL_HANDLE || m_window == nullptr || m_surface == VK_NULL_HANDLE || !m_device_owner) {
         return;
     }
 
-    VkSurfaceCapabilitiesKHR capabilities{};
+    // currentTransform / supportedCompositeAlpha 都没有 0 值枚举，查询会整体覆盖。
+    // 值初始化（{}）会被判成非法枚举默认值，改用 memset 清零后显式赋合法值（查询会整体覆盖）。
+    VkSurfaceCapabilitiesKHR capabilities;
+    std::memset(&capabilities, 0, sizeof capabilities);
+    capabilities.currentTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    capabilities.supportedCompositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_physical, m_surface, &capabilities);
 
     std::uint32_t format_count = 0;
@@ -1916,6 +1927,9 @@ void VkDeviceImpl::createSwapchain() {
 }
 
 void VkDeviceImpl::createSwapchainViews() {
+    if (m_device == VK_NULL_HANDLE || !m_device_owner) {
+        return;
+    }
     m_swap_views.assign(m_swap_images.size(), VK_NULL_HANDLE);
     m_swap_view_owners.clear();
     for (std::size_t i = 0; i < m_swap_images.size(); ++i) {
@@ -1941,11 +1955,14 @@ void VkDeviceImpl::createSwapchainViews() {
 }
 
 void VkDeviceImpl::createDepthResources() {
-    if (m_allocator == nullptr) {
+    if (m_allocator == nullptr || !m_device_owner) {
         return;
     }
 
-    VkImageCreateInfo info{};
+    // VkSampleCountFlagBits 没有 0 值枚举，值初始化就得给合法值。
+    // 值初始化（{}）会被判成非法枚举默认值，改用 memset 清零后显式赋合法值。
+    VkImageCreateInfo info;
+    std::memset(&info, 0, sizeof info);
     info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     info.imageType = VK_IMAGE_TYPE_2D;
     info.format = kDepthFormat;
@@ -2034,8 +2051,8 @@ void VkDeviceImpl::createDescriptorLayouts() {
             vkLog().debug("vkCreateDescriptorSetLayout failed");
             return;
         }
+        m_set_layouts[i] = static_cast<VkDescriptorSetLayout>(**layout);
         m_set_layout_owners[i] = std::move(*layout);
-        m_set_layouts[i] = static_cast<VkDescriptorSetLayout>(*(*m_set_layout_owners[i]));
     }
 }
 void VkDeviceImpl::createDescriptorPools() {
@@ -2057,12 +2074,12 @@ void VkDeviceImpl::createDescriptorPools() {
             vkLog().debug("vkCreateDescriptorPool failed");
             return;
         }
+        m_descriptor_pools[i] = static_cast<VkDescriptorPool>(**pool);
         m_descriptor_pool_owners[i] = std::move(*pool);
-        m_descriptor_pools[i] = static_cast<VkDescriptorPool>(*(*m_descriptor_pool_owners[i]));
     }
 }
 void VkDeviceImpl::createFrameResources() {
-    if (m_device == VK_NULL_HANDLE) {
+    if (m_device == VK_NULL_HANDLE || !m_device_owner) {
         return;
     }
     vk::CommandPoolCreateInfo pool{};
@@ -2086,8 +2103,8 @@ void VkDeviceImpl::createFrameResources() {
             vkLog().debug("vkAllocateCommandBuffers failed");
             return;
         }
+        m_command_buffers[i] = static_cast<VkCommandBuffer>(*(allocated->front()));
         m_command_buffer_owners[i] = std::move(allocated->front());
-        m_command_buffers[i] = static_cast<VkCommandBuffer>(*(*m_command_buffer_owners[i]));
 
         VkSemaphoreCreateInfo semaphore{};
         semaphore.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
@@ -2097,10 +2114,10 @@ void VkDeviceImpl::createFrameResources() {
             vkLog().debug("vkCreateSemaphore failed");
             return;
         }
+        m_image_available[i] = static_cast<VkSemaphore>(**image_available);
+        m_render_finished[i] = static_cast<VkSemaphore>(**render_finished);
         m_image_available_owners[i] = std::move(*image_available);
         m_render_finished_owners[i] = std::move(*render_finished);
-        m_image_available[i] = static_cast<VkSemaphore>(*(*m_image_available_owners[i]));
-        m_render_finished[i] = static_cast<VkSemaphore>(*(*m_render_finished_owners[i]));
 
         VkFenceCreateInfo fence{};
         fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
@@ -2111,15 +2128,15 @@ void VkDeviceImpl::createFrameResources() {
             vkLog().debug("vkCreateFence failed");
             return;
         }
+        m_in_flight[i] = static_cast<VkFence>(**in_flight);
         m_in_flight_owners[i] = std::move(*in_flight);
-        m_in_flight[i] = static_cast<VkFence>(*(*m_in_flight_owners[i]));
 
         m_frame_objects[i] = std::make_unique<VkCommandBufferImpl>(*this, m_command_buffers[i], i);
     }
 }
 
 void VkDeviceImpl::createFallbackResources() {
-    if (m_allocator == nullptr || m_device == VK_NULL_HANDLE) {
+    if (m_allocator == nullptr || m_device == VK_NULL_HANDLE || !m_device_owner) {
         return;
     }
 
@@ -2147,7 +2164,9 @@ void VkDeviceImpl::createFallbackResources() {
     }
 
     // 1x1 白色贴图：没绑定贴图时描述符里放它，避免写入空句柄。
-    VkImageCreateInfo image{};
+    // 值初始化（{}）会被判成非法枚举默认值，改用 memset 清零后显式赋合法值。
+    VkImageCreateInfo image;
+    std::memset(&image, 0, sizeof image);
     image.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     image.imageType = VK_IMAGE_TYPE_2D;
     image.format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -2334,7 +2353,9 @@ void VkDeviceImpl::endSingleTime(VkCommandBuffer cmd) {
         if (!m_queue_owner->submit(submit)) {
             vkLog().error("endSingleTime: vkQueueSubmit 失败");
         }
-        (void)m_queue_owner->waitIdle();
+        if (!m_queue_owner->waitIdle()) {
+            vkLog().debug("endSingleTime: vkQueueWaitIdle 失败");
+        }
     }
     // 析构时 vkFreeCommandBuffers 归还给 command pool。
     m_single_time_stack.pop_back();
@@ -2360,7 +2381,9 @@ void VkDeviceImpl::destroySwapchain() {
 
 void VkDeviceImpl::recreateSwapchain() {
     if (m_device_owner) {
-        (void)m_device_owner->waitIdle();
+        if (!m_device_owner->waitIdle()) {
+            vkLog().debug("recreateSwapchain: vkDeviceWaitIdle 失败");
+        }
     }
     destroySwapchain();
     createSwapchain();
@@ -2438,7 +2461,7 @@ BufferRef VkDeviceImpl::createBuffer(const BufferDesc& desc) {
 }
 
 TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
-    if (m_allocator == nullptr) {
+    if (m_allocator == nullptr || !m_device_owner) {
         return {};
     }
 
@@ -2451,7 +2474,9 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
     slot.sampled = hasFlag(desc.usage, TextureUsage::Sampled);
     slot.usage = desc.usage;
 
-    VkImageCreateInfo info{};
+    // 值初始化（{}）会被判成非法枚举默认值，改用 memset 清零后显式赋合法值。
+    VkImageCreateInfo info;
+    std::memset(&info, 0, sizeof info);
     info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     info.imageType = VK_IMAGE_TYPE_2D;
     info.format = toVkFormat(desc.format);
@@ -2531,6 +2556,9 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
 }
 
 ShaderRef VkDeviceImpl::createShader(const ShaderDesc& desc) {
+    if (!m_device_owner) {
+        return {};
+    }
     if (desc.language != ShaderLanguage::SpirV) {
         vkLog().debug("createShader: Vulkan 后端只接受 SPIR-V，收到 GLSL/HLSL/MSL");
         return {};
@@ -2562,6 +2590,9 @@ ShaderRef VkDeviceImpl::createShader(const ShaderDesc& desc) {
 }
 
 PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
+    if (!m_device_owner) {
+        return {};
+    }
     ShaderSlot const* vertex = m_shaders.get(desc.vertex_shader.index, desc.vertex_shader.generation);
     ShaderSlot const* fragment = m_shaders.get(desc.fragment_shader.index, desc.fragment_shader.generation);
     if (vertex == nullptr || fragment == nullptr) {
@@ -2616,7 +2647,8 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
                         description.format = vk::Format::eR32G32B32A32Sfloat;
                         break;
                 }
-                description.offset = attribute.offset + (row * components * sizeof(float));
+                description.offset =
+                    attribute.offset + (row * components * static_cast<std::uint32_t>(sizeof(float)));
                 attributes.push_back(description);
             }
         }
@@ -2750,6 +2782,9 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
 }
 
 ComputePipelineRef VkDeviceImpl::createComputePipeline(const ComputePipelineDesc& desc) {
+    if (!m_device_owner) {
+        return {};
+    }
     ShaderSlot const* shader = m_shaders.get(desc.shader.index, desc.shader.generation);
     if (shader == nullptr || shader->module == VK_NULL_HANDLE) {
         vkLog().error("createComputePipeline: 着色器句柄无效（已销毁或从未创建）");
@@ -2813,7 +2848,7 @@ ComputePipelineRef VkDeviceImpl::createComputePipeline(const ComputePipelineDesc
 }
 
 CommandBufferRef VkDeviceImpl::createCommandBuffer() {
-    if (!m_command_pool_owner) {
+    if (!m_command_pool_owner || !m_device_owner) {
         return {};
     }
     vk::CommandBufferAllocateInfo alloc{};
@@ -3201,7 +3236,7 @@ void VkDeviceImpl::generateMipmaps(TextureHandle handle) {
 }
 
 bool VkDeviceImpl::beginFrame() {
-    if (m_device == VK_NULL_HANDLE || m_swapchain == VK_NULL_HANDLE) {
+    if (m_device == VK_NULL_HANDLE || m_swapchain == VK_NULL_HANDLE || !m_device_owner) {
         return false;
     }
 
@@ -3219,9 +3254,14 @@ bool VkDeviceImpl::beginFrame() {
         return false;
     }
 
-    (void)m_device_owner->resetFences(vk::Fence(m_in_flight[frame]));
-    if (m_descriptor_pool_owners[frame]) {
-        (void)m_descriptor_pool_owners[frame]->reset({});
+    if (!m_device_owner->resetFences(vk::Fence(m_in_flight[frame]))) {
+        vkLog().debug("beginFrame: vkResetFences 失败");
+    }
+    auto& pool_owner = m_descriptor_pool_owners[frame];
+    if (pool_owner) {
+        if (!pool_owner->reset({})) {
+            vkLog().debug("beginFrame: vkResetDescriptorPool 失败");
+        }
     }
 
     VkCommandBuffer buffer = m_command_buffers[frame];
@@ -3413,6 +3453,9 @@ void VkDeviceImpl::endFrame() {
     if (!m_frame_open) {
         return;
     }
+    if (!m_queue_owner) {
+        return;
+    }
 
     const std::uint32_t frame = m_frame_index;
 
@@ -3486,7 +3529,9 @@ void VkDeviceImpl::submit(ICommandBuffer& commands) {
 void VkDeviceImpl::waitIdle() {
     if (m_device != VK_NULL_HANDLE) {
         if (m_device_owner) {
-            (void)m_device_owner->waitIdle();
+            if (!m_device_owner->waitIdle()) {
+                vkLog().debug("waitIdle: vkDeviceWaitIdle 失败");
+            }
         }
     }
 }

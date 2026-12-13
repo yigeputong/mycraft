@@ -32,7 +32,7 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
             // 覆盖层要在任何 ensureAround() 之前装好：区块生成完就立刻算光照，
             // 晚一步的话挖开的洞穴会按原始地形算光，画面要等下一次重建才正确。
             BlockEditsLoad loaded_blocks = loadBlocks(session.current_world_dir);
-            session.terrain_world.setEdits(std::move(loaded_blocks.edits));
+            session.terrain_world.setEdits(loaded_blocks.edits);
             session.last_saved_revision = session.terrain_world.revision();
             // 旧存档（changes.json）导入成功后立刻落一份 blocks.bin，下次直接读新格式。
             if (loaded_blocks.migrated_from_legacy) {
