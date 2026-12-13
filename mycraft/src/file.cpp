@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "MyCraft/config.hpp"
 #include "MyCraft/core.hpp"
 #include "MyCraft/platform.hpp"
 #include "SDL3/SDL_error.h"

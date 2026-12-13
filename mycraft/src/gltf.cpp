@@ -9,11 +9,8 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include "MyCraft/gltf.hpp"
 
-#include <SDL3/SDL_pixels.h>
-#include <SDL3/SDL_surface.h>
-#include <SDL3_image/SDL_image.h>
-
 #include <nlohmann/json.hpp>
+#include <stb_image.h>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -102,15 +99,15 @@ float readComponent(const std::byte* p, int component_type, bool normalized) {
         }
         case 5122: {  // signed short
             const auto raw = static_cast<std::uint16_t>(
-                std::to_integer<std::uint8_t>(p[0]) |
-                (std::to_integer<std::uint8_t>(p[1]) << 8U));
+                static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[0])) |
+                (static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[1])) << 8U));
             const float f = static_cast<float>(static_cast<std::int16_t>(raw));
             return normalized ? std::max(f / 32767.0F, -1.0F) : f;
         }
         case 5123: {  // unsigned short
             const auto raw = static_cast<std::uint16_t>(
-                std::to_integer<std::uint8_t>(p[0]) |
-                (std::to_integer<std::uint8_t>(p[1]) << 8U));
+                static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[0])) |
+                (static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(p[1])) << 8U));
             const float f = static_cast<float>(raw);
             return normalized ? f / 65535.0F : f;
         }
@@ -151,7 +148,7 @@ std::optional<std::vector<std::byte>> decodeBase64(std::string_view text) {
 
     std::vector<std::byte> out;
     out.reserve(text.size() * 3 / 4 + 3);
-    int accumulator = 0;
+    std::uint32_t accumulator = 0;
     int bits = 0;
     for (const char c : text) {
         if (c == '=' ) {
@@ -164,11 +161,11 @@ std::optional<std::vector<std::byte>> decodeBase64(std::string_view text) {
             }
             return std::nullopt;
         }
-        accumulator = (accumulator << 6) | value;
+        accumulator = (accumulator << 6U) | static_cast<std::uint32_t>(value);
         bits += 6;
         if (bits >= 8) {
             bits -= 8;
-            out.push_back(static_cast<std::byte>((accumulator >> bits) & 0xFF));
+            out.push_back(static_cast<std::byte>((accumulator >> static_cast<std::uint32_t>(bits)) & 0xFFU));
         }
     }
     return out;
@@ -474,33 +471,21 @@ std::optional<GltfImage> decodeImageBytes(const std::vector<std::byte>& bytes) {
     if (bytes.empty()) {
         return std::nullopt;
     }
-    SDL_IOStream* io = SDL_IOFromConstMem(bytes.data(), static_cast<int>(bytes.size()));
-    if (io == nullptr) {
-        return std::nullopt;
-    }
-    SDL_Surface* loaded = IMG_Load_IO(io, true);
-    if (loaded == nullptr) {
-        SDL_CloseIO(io);
-        return std::nullopt;
-    }
-    SDL_Surface* converted = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_ABGR8888);
-    SDL_DestroySurface(loaded);
-    if (converted == nullptr) {
-        SDL_CloseIO(io);
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    // 与 asset.cpp 的 loadImage 同一套解码口径：req_comp = 4（RGBA），不翻转。
+    stbi_uc* pixels = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()),
+                                            static_cast<int>(bytes.size()), &width, &height, &channels, 4);
+    if (pixels == nullptr) {
         return std::nullopt;
     }
     GltfImage image;
-    image.width = static_cast<std::uint32_t>(converted->w);
-    image.height = static_cast<std::uint32_t>(converted->h);
+    image.width = static_cast<std::uint32_t>(width);
+    image.height = static_cast<std::uint32_t>(height);
     image.rgba.resize(static_cast<std::size_t>(image.width) * image.height * 4U);
-    const auto* pixels = static_cast<const std::byte*>(converted->pixels);
-    const std::size_t row_bytes = static_cast<std::size_t>(image.width) * 4U;
-    for (std::uint32_t y = 0; y < image.height; ++y) {
-        std::memcpy(image.rgba.data() + static_cast<std::size_t>(y) * row_bytes,
-                    pixels + static_cast<std::size_t>(converted->pitch) * y, row_bytes);
-    }
-    SDL_DestroySurface(converted);
-    SDL_CloseIO(io);
+    std::memcpy(image.rgba.data(), pixels, image.rgba.size());
+    stbi_image_free(pixels);
     return image;
 }
 

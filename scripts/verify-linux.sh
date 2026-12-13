@@ -28,7 +28,7 @@ fetch_debs() {
     fi
     cd "$DEPS/debs"
     apt-get download \
-        libsdl3-dev libsdl3-0 libsdl3-image-dev libsdl3-image0 \
+        libsdl3-dev libsdl3-0 libstb-dev \
         libglm-dev nlohmann-json3-dev doctest-dev \
         libvulkan-memory-allocator-dev \
         libvulkan-dev libvulkan1

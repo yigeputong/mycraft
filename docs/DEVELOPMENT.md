@@ -86,18 +86,25 @@ ctest --test-dir build\clang -C RelWithDebInfo -R ecs                    # 只�
 
 ## 2. 模块与 target
 
-| CMake 选项 | target | 公开头 |
-|---|---|---|
-| 总是 | `mc-core` | `core.hpp`（错误/日志/生命周期） |
-| 总是 | `mc-data` | `data.hpp`（方块/物品/语言） |
-| `MC_ENABLE_NET` | `mc-net` | `net.hpp`（传输层） |
-| `MC_ENABLE_WINDOW` | `mc-window` | `window.hpp`、`platform.hpp` |
-| `MC_ENABLE_IMGUI` | `mc-imgui` | `imgui.hpp` |
-| `MC_ENABLE_RHI_GL` / `_VK` | `mc-rhi`（入口，装全部已启用后端） | `rhi.hpp` |
-| `MC_ENABLE_RHI_GL` | `mc-rhi-gl`（公开，可单独链） | —（OpenGL 后端实现） |
-| `MC_ENABLE_RHI_VK` | `mc-rhi-vk`（公开，可单独链） | —（Vulkan 后端实现） |
-| `MC_ENABLE_IMGUI` + 任一 RHI | `mc-ui` | `imgui_renderer.hpp` |
-| 任一 RHI | `mc-asset` | `asset.hpp` |
+| CMake 选项 | target | 公开头 | PCH |
+|---|---|---|---|
+| 总是 | `mc-core` | `core.hpp`（错误/日志/生命周期） | ✓ |
+| 总是 | `mc-data` | `data.hpp`（方块/物品/语言） | — |
+| `MC_ENABLE_NET` | `mc-net` | `net.hpp`（传输层） | — |
+| `MC_ENABLE_WINDOW` | `mc-window` | `window.hpp`、`platform.hpp` | — |
+| `MC_ENABLE_IMGUI` | `mc-imgui` | `imgui.hpp` | ✓ |
+| `MC_ENABLE_RHI_GL` / `_VK` | `mc-rhi`（入口，装全部已启用后端） | `rhi.hpp` | — |
+| `MC_ENABLE_RHI_GL` | `mc-rhi-gl`（公开，可单独链） | —（OpenGL 后端实现） | — |
+| `MC_ENABLE_RHI_VK` | `mc-rhi-vk`（公开，可单独链） | —（Vulkan 后端实现） | — |
+| `MC_ENABLE_IMGUI` + 任一 RHI | `mc-ui` | `imgui_renderer.hpp` | — |
+| 任一 RHI | `mc-asset` | `asset.hpp` | ✓ |
+| `MYCRAFT_BUILD_GAME`（默认开） | `mycraft`（游戏客户端） | —（入口在 `mycraft-game/src/clientMain.cpp`） | ✓ |
+| `MYCRAFT_BUILD_GAME`（默认开） | `mycraft-server`（专用服务端） | —（入口在 `mycraft-game/src/serverMain.cpp`） | ✓ |
+| `MYCRAFT_BUILD_TESTS` | `mc-test-world` | —（游戏侧单测） | ✓ |
+| `MYCRAFT_BUILD_TESTS` | `mc-test-entity` | —（游戏侧单测） | ✓ |
+| `MYCRAFT_BUILD_TESTS` | `mc-test-pig` | —（游戏侧单测） | ✓ |
+
+`PCH` 列 ✓ = 调过 `mc_enable_pch`；只有一个 `.cpp` 的 target 一律 —，理由见下面 9.3「预编译头」。
 
 聚合 target：`mc`（全量）、`mc-headless`（core + data）。
 
@@ -364,7 +371,7 @@ mc::Expected<mc::TextureRef> load(const std::string& path) {
 | vcpkg | 所有第三方依赖 | 见 9.2 |
 | Git | 版本管理 | — |
 
-**不用单独装的**：SDL3、SDL3_image、SDL3_net、vulkan-headers、VMA、glm、
+**不用单独装的**：SDL3、stb、SDL3_net、vulkan-headers、VMA、glm、
 nlohmann-json、glad —— 全部由 vcpkg 拉。
 
 两个环境变量：
@@ -401,7 +408,7 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
   | feature | 内容 |
   |---|---|
   | （默认） | `nlohmann-json`、`libiconv`、`sdl3` |
-  | `image` | `sdl3-image[jpeg,png]` |
+  | `image` | `stb`（`stb_image` / `stb_image_write`，只支持 PNG/JPEG） |
   | `graphics-gl` | `glad[extensions]` |
   | `graphics-vk` | `vulkan-headers`、`vulkan-memory-allocator`、`sdl3[vulkan]`（loader 用系统 `vulkan-1.dll`/`libvulkan.so.1`） |
   | `net` | `sdl3-net` |
@@ -411,6 +418,45 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
 
 - **两个构建目录不要共享 `VCPKG_INSTALLED_DIR`**：vcpkg 会按当前特性集清理该目录，
   把另一个构建需要的包装删掉。
+
+### 9.3 预编译头
+
+PCH 头只有一个：`mycraft/include/MyCraft/pch.hpp`，**只放标准库 + glm**。第三方头
+（SDL3 / imgui / nlohmann / vulkan / stb）一律不放：它们会把自己的宏注入每一个 TU，
+让某个文件能不能编过取决于它是不是最后改的，也会把 include 顺序变成隐式契约。
+
+挂载统一走 `cmake/Pch.cmake` 里的 `mc_enable_pch(<target>)`，在 `add_library` /
+`add_executable` 之后写一行就够：
+
+```cmake
+mc_enable_pch(mc-core)
+```
+
+函数内部做两件事：先判断 target 是否存在（子目录里被 `MC_ENABLE_*` 裁掉时只打一条警告，
+不让 `target_precompile_headers` 抛难懂的错误），再
+`target_precompile_headers(<target> PRIVATE <pch.hpp 绝对路径>)`。绝对路径在
+`cmake/Pch.cmake:14` 用 `get_filename_component` 算好，所以 `mycraft/`、`mycraft-game/`、
+测试三个目录里的调用点写法完全一样；根 `CMakeLists.txt:10` 用绝对路径 include，不依赖
+`CMAKE_MODULE_PATH` 的搜索顺序。
+
+**只有一个 `.cpp` 的 target 一律不挂**（`mc-data` / `mc-net` / `mc-window` /
+`mc-rhi-impl` / `mc-rhi-gl` / `mc-rhi-vk` / `mc-ui` / `mc-smoke` / 单文件单测）：编一次 PCH
+的开销和它省下的那一次头文件解析相抵，净亏。
+
+量收益别猜，用 CMake 的全局开关在同一个构建目录上做 A/B（切一次会触发全量重编）：
+
+```powershell
+cmake -S . -B build\clang -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON    # 关掉 PCH
+cmake -S . -B build\clang -DCMAKE_DISABLE_PRECOMPILE_HEADERS=OFF   # 恢复
+```
+
+实测（RelWithDebInfo、`--parallel 1`、取 3 次中位数）：只改 `mycraft/src/gltf.cpp` 后
+重编 `mc-asset` 4.08 s → 3.20 s；只改 `mycraft/src/platform.cpp` 后重编 `mc-core`
+1.09 s → 0.35 s；干净构建 234.18 s → 202.34 s。
+
+PCH 也会掩盖问题：某个 `.cpp` 明明没写 `#include <vector>` 却编过了，是因为 PCH 把
+`<vector>` 先塞进了每个 TU。所以**每个 `.cpp` 仍必须写全自己用到的 include**——验证办法
+就是上面的开关关掉 PCH 再编一次。
 
 ---
 
@@ -428,6 +474,9 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
 | 顶点属性找不到 | GL 侧有反射校验会报错；Vulkan 没有反射，只会画糊 |
 | 整屏消失（Vulkan） | 正面绕序与视口翻转方向不匹配，三角形被当背面剔除 |
 | `mc-core` 编不过 / 找不到窗口符号 | `MC_ENABLE_*` 的宏必须定义在**读它的 TU 所属 target** 上 |
+| `include could not find requested file: Pch.cmake`（配置期就报） | 子目录里写 `include(Pch.cmake)` 依赖 `CMAKE_MODULE_PATH` 的搜索时机，不可靠；根 `CMakeLists.txt:10` 改成绝对路径 `include("…/cmake/Pch.cmake")` 后消失 |
+| 关掉 PCH 就编不过（缺 `#include <vector>` 之类） | PCH 把标准库头"借"给了每个 TU，掩盖了 `.cpp` 自己漏写的 include；用 `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` 编一次就能揪出来 |
+| 打开 PCH 后个别 TU 行为变了 / 宏冲突 | PCH 头里放了第三方头，宏被注入所有 TU；PCH 只放标准库 + glm |
 
 ---
 
@@ -438,6 +487,7 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
 - 打包用 `scripts/package.ps1`（版本从根 `CMakeLists.txt` 解析，只带 `mycraft` + DLL + `assets/`）。
 - 没有 `install()` / `export()`，所以现在还不能被外部项目 `find_package`。
 - 没有应用循环门面（`app.hpp`）——按约定，骨架照第 3 节自己写。
+- **include 卫生（IWYU）还没做**：PCH 只是加速，不会帮你删多余的 `#include`，也不会补漏写的。现状是每个 `.cpp` 手写全，靠 9.3 里"关掉 PCH 再编一次"兜底；要系统清理得用 `clang-tidy` 的 `misc-include-cleaner` 按文件分批跑（Windows 上比 include-what-you-use 现实），改完必须关 PCH 再编一次验证。
 
 `mycraft-server` 是仅桌面端的专用服务端目标：`mc::Feature::Network`（不启 Video），入口在
 `mycraft-game/src/serverMain.cpp`，构建后会把 `assets/` 复制到 exe 旁。

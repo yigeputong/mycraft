@@ -135,7 +135,7 @@ bool TerrainView::rebuildAtlas(mc::IDevice& device, std::uint32_t mipmap_levels,
     // 到这边换算成级数后再按纹理尺寸夹一次，避免向设备申请不存在的级数。
     std::uint32_t max_levels = 1;
     for (std::uint32_t size = std::max(m_atlas_images.front().width, m_atlas_images.front().height);
-         size > 1; size >>= 1) {
+         size > 1; size >>= 1U) {
         ++max_levels;
     }
     mipmap_levels = std::clamp(mipmap_levels, 1U, max_levels);

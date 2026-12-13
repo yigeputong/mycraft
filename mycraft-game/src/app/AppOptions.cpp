@@ -7,9 +7,7 @@
 #include <MyCraft/rhi.hpp>
 #include <MyCraft/scene.hpp>
 #include <MyCraft/window.hpp>
-#include <SDL3/SDL_filesystem.h>
-#include <SDL3/SDL_video.h>
-#include <SDL3_image/SDL_image.h>
+#include <stb_image_write.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -244,31 +242,21 @@ void printUsage() {
  * \returns 是否写成功。
  */
 bool savePng(const std::string& path, const std::vector<std::byte>& rgba, std::uint32_t width, std::uint32_t height) {
-    SDL_Surface* surface =
-        SDL_CreateSurface(static_cast<int>(width), static_cast<int>(height), SDL_PIXELFORMAT_ABGR8888);
-    if (surface == nullptr) {
-        g_log.error("SDL_CreateSurface failed: {}", SDL_GetError());
-        return false;
-    }
-    if (!SDL_LockSurface(surface)) {
-        g_log.error("SDL_LockSurface failed: {}", SDL_GetError());
-        SDL_DestroySurface(surface);
-        return false;
-    }
-    const auto* source = rgba.data();
-    auto* destination = static_cast<std::byte*>(surface->pixels);
-    const std::size_t source_row = static_cast<std::size_t>(width) * 4U;
+    const std::size_t row_bytes = static_cast<std::size_t>(width) * 4U;
+    // stb 按传入的行序原样写文件：先把上下翻转的结果落到临时缓冲，再整块编码，
+    // 输出与旧的 SDL_Surface 路径逐字节一致（截图上下颠倒时先查这里）。
+    std::vector<std::byte> flipped(static_cast<std::size_t>(width) * height * 4U);
     for (std::uint32_t row = 0; row < height; ++row) {
-        std::memcpy(destination + static_cast<std::size_t>(surface->pitch) * (height - 1U - row),
-                    source + source_row * row, source_row);
+        std::memcpy(flipped.data() + static_cast<std::size_t>(height - 1U - row) * row_bytes,
+                    rgba.data() + static_cast<std::size_t>(row_bytes) * row, row_bytes);
     }
-    SDL_UnlockSurface(surface);
-    const bool saved = IMG_SavePNG(surface, path.c_str());
-    SDL_DestroySurface(surface);
-    if (!saved) {
-        g_log.error("IMG_SavePNG failed: {}", SDL_GetError());
+    const int written = stbi_write_png(path.c_str(), static_cast<int>(width), static_cast<int>(height), 4,
+                                       flipped.data(), static_cast<int>(row_bytes));
+    if (written == 0) {
+        g_log.error("stbi_write_png failed: {}", path);
+        return false;
     }
-    return saved;
+    return true;
 }
 
 }  // namespace game::app

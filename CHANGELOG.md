@@ -4,6 +4,25 @@
 并且本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 完整更新日志: [v0.4.0...v0.5.0](https://github.com/yigeputong/mycraft/compare/v0.4.0...v0.5.0)
 
+## [未发布]
+
+### 变更
+
+- 贴图编解码从 `sdl3-image` 换成 `stb`（`stb_image` + `stb_image_write`）：`image` feature 依赖改为
+  `stb`，贴图加载与截图落盘的画质、方向、通道序都不变；实现集中在 `mycraft/src/stb_impl.cpp` 这一个
+  TU。副作用是不再支持 WebP/AVIF（此前 sdl3-image 也只开了 JPEG/PNG，实际能力无损）。
+- 收敛 `clang-tidy` 基线：清掉 36 条 `bugprone-narrowing-conversions`（只用 `static_cast`，不改函数签名与
+  `std::uint32_t` 字段类型）和 2 条 `bugprone-branch-clone`，命中 **257 → 219**、exit!=0 文件 **19 → 18**；
+  `bugprone-signed-bitwise`（155）与 `bugprone-unchecked-optional-access`（31）本轮不动。
+- 清掉 `clang-tidy` 基线里全部 `bugprone-signed-bitwise`（**155 → 0**）：ImGui 的颜色宏与标志位集中到新增的
+  `mycraft/include/MyCraft/imgui_util.hpp`（`mcCol32` 内是全文唯一一处 `NOLINT`，宏体在 vendored 头里不能改；
+  `mcOrFlags` 显式转 `unsigned` 再折叠）；Vulkan 的 `VK_*` 与 VMA 标志位逐处 `static_cast<VkFlags>`；
+  纯位模式的局部量与移位量改无符号，其余按需显式 `static_cast`。命中 **219 → 64**、exit!=0 文件 **18 → 12**，
+  其余检查项一条未涨。
+- 修复 `.clang-tidy` 的门禁配置：`Checks: >-` 的折叠标量把首项 `-*` 与下一行折成
+  `-* bugprone-*` 一个匹配不到东西的模式，导致 `bugprone-*`（108 条检查）从未生效——
+  门禁"解析通过"却一直是假活。补上逗号后 `clang-tidy --list-checks` 从 196 条回到 304 条。
+
 ## [0.5.0] - 2026-12-12
 
 本版本主题为 **引擎重写 + 客户端/服务端拆分**：游戏整体迁移到 `mycraft/` 的新引擎（`mc-*` 模块），

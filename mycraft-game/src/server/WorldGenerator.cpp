@@ -118,7 +118,7 @@ float PerlinNoise::Lerp(float a, float b, float t) {
 
 float PerlinNoise::Grad(int hash, float x, float y) {
     static constexpr float lut[8][2] = {{1, 1}, {-1, 1}, {1, -1}, {-1, -1}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-    const int h = hash & 7;
+    const int h = static_cast<int>(static_cast<std::uint32_t>(hash) & 7U);
     return lut[h][0] * x + lut[h][1] * y;
 }
 
@@ -126,15 +126,15 @@ float PerlinNoise::Grad(int hash, float x, float y, float z) {
     static constexpr float lut[16][3] = {{1, 1, 0},  {-1, 1, 0},  {1, -1, 0}, {-1, -1, 0}, {1, 0, 1},  {-1, 0, 1},
                                          {1, 0, -1}, {-1, 0, -1}, {0, 1, 1},  {0, -1, 1},  {0, 1, -1}, {0, -1, -1},
                                          {1, 1, 0},  {-1, 1, 0},  {1, -1, 0}, {-1, -1, 0}};
-    const int h = hash & 15;
+    const int h = static_cast<int>(static_cast<std::uint32_t>(hash) & 15U);
     return lut[h][0] * x + lut[h][1] * y + lut[h][2] * z;
 }
 
 float PerlinNoise::Noise2D(float x, float y) const {
     const int xf = FastFloor(x);
     const int yf = FastFloor(y);
-    const int X = xf & 255;
-    const int Y = yf & 255;
+    const int X = static_cast<int>(static_cast<std::uint32_t>(xf) & 255U);
+    const int Y = static_cast<int>(static_cast<std::uint32_t>(yf) & 255U);
     x -= static_cast<float>(xf);
     y -= static_cast<float>(yf);
 
@@ -148,9 +148,9 @@ float PerlinNoise::Noise3D(float x, float y, float z) const {
     const int xf = FastFloor(x);
     const int yf = FastFloor(y);
     const int zf = FastFloor(z);
-    const int X = xf & 255;
-    const int Y = yf & 255;
-    const int Z = zf & 255;
+    const int X = static_cast<int>(static_cast<std::uint32_t>(xf) & 255U);
+    const int Y = static_cast<int>(static_cast<std::uint32_t>(yf) & 255U);
+    const int Z = static_cast<int>(static_cast<std::uint32_t>(zf) & 255U);
     x -= static_cast<float>(xf);
     y -= static_cast<float>(yf);
     z -= static_cast<float>(zf);
@@ -217,20 +217,20 @@ static constexpr SplinePoint kFactorSpline[] = {{-1.0f, 5.0f}, {-0.5f, 2.0f}, {0
 uint32_t HashCoords(int cx, int cz, int idx) {
     uint32_t h = static_cast<uint32_t>(cx) * 374761393u ^ static_cast<uint32_t>(cz) * 668265263u ^
                  static_cast<uint32_t>(idx) * 2246822519u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    return h ^ (h >> 16);
+    h = (h ^ (h >> 13U)) * 1274126177U;
+    return h ^ (h >> 16U);
 }
 
 float SampleGrid3D(const auto& grid, int lx, int ly, int lz) {
-    float fx = (lx + 2) / static_cast<float>(ChunkGenContext::STEP_XZ);
-    float fy = ly / static_cast<float>(ChunkGenContext::STEP_Y);
-    float fz = (lz + 2) / static_cast<float>(ChunkGenContext::STEP_XZ);
+    float fx = static_cast<float>(lx + 2) / static_cast<float>(ChunkGenContext::STEP_XZ);
+    float fy = static_cast<float>(ly) / static_cast<float>(ChunkGenContext::STEP_Y);
+    float fz = static_cast<float>(lz + 2) / static_cast<float>(ChunkGenContext::STEP_XZ);
 
     int x0 = static_cast<int>(fx), x1 = std::min(x0 + 1, ChunkGenContext::GX - 1);
     int y0 = static_cast<int>(fy), y1 = std::min(y0 + 1, ChunkGenContext::GY - 1);
     int z0 = static_cast<int>(fz), z1 = std::min(z0 + 1, ChunkGenContext::GZ - 1);
 
-    float tx = fx - x0, ty = fy - y0, tz = fz - z0;
+    float tx = fx - static_cast<float>(x0), ty = fy - static_cast<float>(y0), tz = fz - static_cast<float>(z0);
     auto lerp = [](float a, float b, float t) { return a + (b - a) * t; };
 
     float c00 = lerp(grid[x0][y0][z0], grid[x1][y0][z0], tx);
@@ -539,8 +539,10 @@ void TerrainGenerator::GeneratePhase_BiomeAndDensity(ChunkGenContext& ctx) const
             int wz = baseZ - 2 + gz * ChunkGenContext::STEP_XZ;
             for (int gy = 0; gy < ChunkGenContext::GY; ++gy) {
                 int wy = gy * ChunkGenContext::STEP_Y;
-                ctx.grid[gx][gy][gz] = m_finalDensity->Compute(wx, wy, wz);
-                ctx.caveGrid[gx][gy][gz] = m_caveDensity->Compute(wx, wy, wz);
+                ctx.grid[gx][gy][gz] =
+                    m_finalDensity->Compute(static_cast<float>(wx), static_cast<float>(wy), static_cast<float>(wz));
+                ctx.caveGrid[gx][gy][gz] =
+                    m_caveDensity->Compute(static_cast<float>(wx), static_cast<float>(wy), static_cast<float>(wz));
             }
         }
     }
@@ -645,7 +647,10 @@ void TerrainGenerator::GeneratePhase_TerrainBlocks(ChunkGenContext& ctx) const {
                     } else if (ly == surfaceY + 1) {
                         BlockId below = ChunkGet(chunk, lx, surfaceY, lz);
                         if (below == ID_GRASS) {
-                            uint32_t r = static_cast<uint32_t>(wx * 73856093 ^ wz * 19349663) % 100;
+                            // 整段按无符号算：原来的 int 乘溢出后同样落到这 32 位，取模是无符号的。
+                            const std::uint32_t mix = static_cast<std::uint32_t>(wx) * 73856093U ^
+                                                      static_cast<std::uint32_t>(wz) * 19349663U;
+                            uint32_t r = mix % 100U;
                             if (r < 10)
                                 type = ID_TALLGRASS;
                             else if (r < 13)
@@ -686,8 +691,12 @@ ChunkGenContext::DensityParams TerrainGenerator::ComputeParams(int wx, int wz) c
     constexpr float WARP_FREQ = 0.0055f;
     constexpr float WARP_AMP = 70.0f;
 
-    float warpX = m_noise.Fractal2D(wx * WARP_FREQ + 11000.0f, wz * WARP_FREQ + 11000.0f, 2) * WARP_AMP;
-    float warpZ = m_noise.Fractal2D(wx * WARP_FREQ + 12000.0f, wz * WARP_FREQ + 12000.0f, 2) * WARP_AMP;
+    float warpX = m_noise.Fractal2D(static_cast<float>(wx) * WARP_FREQ + 11000.0f,
+                                    static_cast<float>(wz) * WARP_FREQ + 11000.0f, 2) *
+                  WARP_AMP;
+    float warpZ = m_noise.Fractal2D(static_cast<float>(wx) * WARP_FREQ + 12000.0f,
+                                    static_cast<float>(wz) * WARP_FREQ + 12000.0f, 2) *
+                  WARP_AMP;
 
     float sx = static_cast<float>(wx) + warpX;
     float sz = static_cast<float>(wz) + warpZ;
@@ -719,10 +728,13 @@ float TerrainGenerator::ComputeDensity(int wx, int wy, int wz, const ChunkGenCon
     float d = (targetY - static_cast<float>(wy)) / 96.0f * factor;
 
     float mountainMask = Smoothstep(0.5f, -0.2f, p.erosion) * Smoothstep(-0.2f, 0.4f, p.cont);
-    float ridge = m_noise.Fractal3D(wx * 0.008f, wy * 0.016f, wz * 0.008f, 4);
+    float ridge = m_noise.Fractal3D(static_cast<float>(wx) * 0.008f, static_cast<float>(wy) * 0.016f,
+                                    static_cast<float>(wz) * 0.008f, 4);
     ridge = 1.0f - FastAbs(ridge);
     ridge = ridge * ridge;
-    float plains = m_noise.Fractal3D(wx * 0.02f, wy * 0.04f, wz * 0.02f, 2) * m_config.plainsNoise;
+    float plains = m_noise.Fractal3D(static_cast<float>(wx) * 0.02f, static_cast<float>(wy) * 0.04f,
+                                     static_cast<float>(wz) * 0.02f, 2) *
+                   m_config.plainsNoise;
 
     d += ridge * m_config.ridgeWeight * mountainMask;
     d += plains * (1.0f - mountainMask);
@@ -1001,10 +1013,12 @@ bool TerrainGenerator::IsCarvedByCave(int wx, int wy, int wz, int surfaceY) cons
 }
 
 float TerrainGenerator::SampleCaveDiff(int wx, int wy, int wz) const {
-    float n1 = m_noise.Fractal3D(wx * m_config.caveFreq + 20000.0f, wy * m_config.caveFreq * 2.0f + 20000.0f,
-                                 wz * m_config.caveFreq + 20000.0f, 2);
-    float n2 = m_noise.Fractal3D(wx * m_config.caveFreq + 30000.0f, wy * m_config.caveFreq * 2.0f + 30000.0f,
-                                 wz * m_config.caveFreq + 30000.0f, 2);
+    float n1 = m_noise.Fractal3D(static_cast<float>(wx) * m_config.caveFreq + 20000.0f,
+                                 static_cast<float>(wy) * m_config.caveFreq * 2.0f + 20000.0f,
+                                 static_cast<float>(wz) * m_config.caveFreq + 20000.0f, 2);
+    float n2 = m_noise.Fractal3D(static_cast<float>(wx) * m_config.caveFreq + 30000.0f,
+                                 static_cast<float>(wy) * m_config.caveFreq * 2.0f + 30000.0f,
+                                 static_cast<float>(wz) * m_config.caveFreq + 30000.0f, 2);
     return FastAbs(n1 - n2);
 }
 
@@ -1104,13 +1118,13 @@ void TerrainGenerator::GenerateTreesForChunk(Chunk& chunk, const std::array<std:
     const int baseZ = cz * CHUNK_SIZE_Z;
 
     uint32_t nSeed = TreeHash(cx, cz, -1);
-    int count = nSeed % 4;
+    const int count = static_cast<int>(nSeed % 4);
 
     for (int i = 0; i < count; ++i) {
         uint32_t h = TreeHash(cx, cz, i);
-        int lx = 2 + (h & 0xF) % 12;
-        int lz = 2 + ((h >> 8) & 0xF) % 12;
-        int height = 4 + ((h >> 16) & 0x3);
+        int lx = 2 + static_cast<int>((static_cast<std::uint32_t>(h) & 0xFU) % 12);
+        int lz = 2 + static_cast<int>(((static_cast<std::uint32_t>(h) >> 8U) & 0xFU) % 12);
+        int height = 4 + static_cast<int>((static_cast<std::uint32_t>(h) >> 16U) & 0x3U);
         int wx = baseX + lx;
         int wz = baseZ + lz;
 

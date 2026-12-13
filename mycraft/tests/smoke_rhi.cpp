@@ -49,10 +49,7 @@
 #include <MyCraft/scene.hpp>
 #include <MyCraft/window.hpp>
 
-#include <SDL3/SDL_error.h>
-#include <SDL3/SDL_pixels.h>
-#include <SDL3/SDL_surface.h>
-#include <SDL3_image/SDL_image.h>
+#include <stb_image_write.h>
 
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
@@ -774,31 +771,20 @@ bool parseOptions(int argc, char* argv[], SmokeOptions& out) {
 // -----------------------------------------------------------------------------
 bool savePng(const std::string& path, const std::vector<std::byte>& rgba, std::uint32_t width,
              std::uint32_t height) {
-    SDL_Surface* surface =
-        SDL_CreateSurface(static_cast<int>(width), static_cast<int>(height), SDL_PIXELFORMAT_ABGR8888);
-    if (surface == nullptr) {
-        std::println(stderr, "SDL_CreateSurface failed: {}", SDL_GetError());
-        return false;
-    }
-    if (!SDL_LockSurface(surface)) {
-        std::println(stderr, "SDL_LockSurface failed: {}", SDL_GetError());
-        SDL_DestroySurface(surface);
-        return false;
-    }
-    const auto* source = rgba.data();
-    auto* destination = static_cast<std::byte*>(surface->pixels);
-    const std::size_t source_row = static_cast<std::size_t>(width) * 4U;
+    const std::size_t row_bytes = static_cast<std::size_t>(width) * 4U;
+    // 先翻成 PNG 需要的"从上往下"再编码；stb 不会替我们翻（颠倒时先查这里）。
+    std::vector<std::byte> flipped(static_cast<std::size_t>(width) * height * 4U);
     for (std::uint32_t row = 0; row < height; ++row) {
-        std::memcpy(destination + static_cast<std::size_t>(surface->pitch) * (height - 1U - row),
-                    source + source_row * row, source_row);
+        std::memcpy(flipped.data() + static_cast<std::size_t>(height - 1U - row) * row_bytes,
+                    rgba.data() + static_cast<std::size_t>(row_bytes) * row, row_bytes);
     }
-    SDL_UnlockSurface(surface);
-    const bool saved = IMG_SavePNG(surface, path.c_str());
-    SDL_DestroySurface(surface);
-    if (!saved) {
-        std::println(stderr, "IMG_SavePNG failed: {}", SDL_GetError());
+    const int written = stbi_write_png(path.c_str(), static_cast<int>(width), static_cast<int>(height), 4,
+                                       flipped.data(), static_cast<int>(row_bytes));
+    if (written == 0) {
+        std::println(stderr, "stbi_write_png failed: {}", path);
+        return false;
     }
-    return saved;
+    return true;
 }
 
 }  // namespace

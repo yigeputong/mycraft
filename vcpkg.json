@@ -19,15 +19,9 @@
   ],
   "features": {
     "image": {
-      "description": "贴图解码（PNG/JPEG -> RGBA 数组）",
+      "description": "贴图编解码（PNG/JPEG -> RGBA 数组，RGBA -> PNG）",
       "dependencies": [
-        {
-          "name": "sdl3-image",
-          "features": [
-            "jpeg",
-            "png"
-          ]
-        }
+        "stb"
       ]
     },
     "graphics-gl": {

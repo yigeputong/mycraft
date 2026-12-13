@@ -51,7 +51,7 @@ struct Image {
 /**
  * 读一张图片。
  *
- * 走 SDL_image，与引擎的平台层同底座。
+ * 走 stb_image 的内存解码路径（不依赖 SDL 的图像子系统）。
  *
  * \param path 路径，相对路径按可执行文件目录解析。
  * \returns 解码后的图；失败时带错误描述。

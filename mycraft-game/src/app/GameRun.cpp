@@ -299,8 +299,8 @@ bool GameApp::initializeRenderersAndUi() {
     }
 
     // Frame 必须跨帧存活：设置面板直接改 frame.render / frame.window。
-    m_frame.width = m_device->frameWidth();
-    m_frame.height = m_device->frameHeight();
+    m_frame.width = static_cast<int>(m_device->frameWidth());
+    m_frame.height = static_cast<int>(m_device->frameHeight());
     m_frame.render.fov = m_settings.fov;
     m_frame.render.m_aoStrength = m_settings.ao_strength;
     m_frame.render.mipmapLevels = m_settings.mipmap_levels;
@@ -1499,7 +1499,9 @@ void GameApp::buildScene() {
     const glm::mat4 view = glm::lookAt(eye, eye + forward, glm::vec3(0.0F, 1.0F, 0.0F));
 
     const mc::TextureHandle depth_target =
-        m_options.no_depth ? mc::TextureHandle{} : m_terrain.depthTarget(*m_device, width, height);
+        m_options.no_depth
+            ? mc::TextureHandle{}
+            : m_terrain.depthTarget(*m_device, static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
     m_sky.addPass(m_scene, view, projection, m_state.time_of_day, eye, depth_target);
 
     mc::RenderPass& world = m_scene.addPass("world", {}, depth_target);

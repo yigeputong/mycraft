@@ -155,7 +155,7 @@ struct CommandBufferSlot {
 
 [[nodiscard]] GLenum toGlFormat(TextureFormat format) noexcept {
     switch (format) {
-        case TextureFormat::RGBA8_UNorm: return GL_RGBA;
+        case TextureFormat::RGBA8_UNorm:
         case TextureFormat::RGBA16_SFloat: return GL_RGBA;
         case TextureFormat::R8_UNorm: return GL_RED;
         case TextureFormat::D32_SFloat: return GL_DEPTH_COMPONENT;
@@ -1124,9 +1124,9 @@ GLuint GlDevice::framebufferFor(TextureHandle color, TextureHandle depth) {
 
     // 句柄的下标与代号一起进 key：句柄会被回收，只用下标会串到别的贴图上。
     std::uint64_t key = color.index;
-    key = (key << 16) ^ color.generation;
+    key = (key << 16U) ^ color.generation;
     if (depth_slot != nullptr) {
-        key = (key << 32) ^ (static_cast<std::uint64_t>(depth.index) << 16) ^ depth.generation;
+        key = (key << 32U) ^ (static_cast<std::uint64_t>(depth.index) << 16U) ^ depth.generation;
     }
 
     if (auto const it = m_framebuffers.find(key); it != m_framebuffers.end()) {
@@ -1233,10 +1233,11 @@ void GlDevice::applyPipelineState(const PipelineSlot& pipeline) {
     } else {
         glDisable(GL_BLEND);
     }
-    glColorMask(static_cast<GLboolean>((state.blend.write_mask & 0x1) != 0),
-                static_cast<GLboolean>((state.blend.write_mask & 0x2) != 0),
-                static_cast<GLboolean>((state.blend.write_mask & 0x4) != 0),
-                static_cast<GLboolean>((state.blend.write_mask & 0x8) != 0));
+    const std::uint32_t write_mask = state.blend.write_mask;
+    glColorMask(static_cast<GLboolean>((write_mask & 0x1U) != 0),
+                static_cast<GLboolean>((write_mask & 0x2U) != 0),
+                static_cast<GLboolean>((write_mask & 0x4U) != 0),
+                static_cast<GLboolean>((write_mask & 0x8U) != 0));
 
     if (state.rasterizer.cull_mode == CullMode::None) {
         glDisable(GL_CULL_FACE);

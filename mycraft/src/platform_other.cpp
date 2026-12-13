@@ -20,7 +20,7 @@ void enableUtf8ConsolePlatform() noexcept {}
 void enableDpiAwarenessPlatform() noexcept {}
 
 void localtimeSafe(std::tm* out, std::time_t seconds) noexcept {
-    (void)localtime_r(&seconds, out);  // NOLINT(clang-diagnostic-error): 该文件只在 Linux/macOS 构建里用
+    (void)localtime_r(&seconds, out);
 }
 
 }  // namespace mc::detail

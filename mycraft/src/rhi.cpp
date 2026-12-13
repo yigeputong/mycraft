@@ -14,7 +14,7 @@ bool VertexLayout::valid() const noexcept {
     if (attributes.empty()) {
         return stride == 0;
     }
-    if (stride == 0 || stride > (1U << 20)) {
+    if (stride == 0 || stride > (1U << 20U)) {
         return false;
     }
 

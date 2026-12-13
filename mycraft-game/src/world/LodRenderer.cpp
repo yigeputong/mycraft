@@ -15,8 +15,8 @@ constexpr int kBuildBudgetPerFrame = 8;   // 每帧最多建几个单元，避�
 constexpr std::size_t kCompactionThreshold = 2000;
 constexpr int kSkirtDepth = 20;
 constexpr int kSkirtFloor = -10;
-constexpr std::size_t kInitialVertexBytes = 1U << 20;  // 1 MiB
-constexpr std::size_t kInitialIndexBytes = 1U << 20;
+constexpr std::size_t kInitialVertexBytes = 1U << 20U;  // 1 MiB
+constexpr std::size_t kInitialIndexBytes = 1U << 20U;
 
 const mc::Logger log{"lod"};
 

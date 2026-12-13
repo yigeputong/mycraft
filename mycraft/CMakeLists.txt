@@ -72,6 +72,8 @@ target_compile_definitions(mc-core
            MYCRAFT_ENGINE_VERSION_PATCH=${MYCRAFT_ENGINE_VERSION_PATCH}
     PRIVATE ${MC_DETAIL_LOG_DEFS}
 )
+# 6 个 TU（Windows 上 7 个）：PCH 摊销得过来。
+mc_enable_pch(mc-core)
 
 # ---- mc-data：方块 / 物品 / 语言表 ----# 只依赖 core 与 nlohmann/json。解析、校验、诊断全在这里，不碰窗口与图形，
 # 所以服务端和 --validate-data 这类纯命令行工具都能直接用。
@@ -125,6 +127,8 @@ if(MC_ENABLE_IMGUI)
         PRIVATE project_options project_sanitizer
     )
     target_compile_definitions(mc-imgui PUBLIC MC_ENABLE_IMGUI=1)
+    # 8 个 TU，其中 6 个是 imgui 自己的 .cpp；标准库头在这里同样会被重复解析。
+    mc_enable_pch(mc-imgui)
 endif()
 
 # ---- mc-rhi-impl：接口 / 句柄池 / 设备分发（不含具体后端）----
@@ -202,13 +206,27 @@ if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
     add_library(mc-asset STATIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/asset.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/gltf.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/stb_impl.cpp
     )
     target_link_libraries(mc-asset
-        PUBLIC mc-rhi SDL3_image::SDL3_image
+        PUBLIC mc-rhi
         # glTF 的 JSON 解析用 nlohmann；它是 PRIVATE——消费方不需要看见这条依赖。
         PRIVATE nlohmann_json::nlohmann_json project_options project_sanitizer
     )
+    # stb 只有头文件，port 也只给这段 include 路径（没有 imported target）。
+    # PUBLIC：游戏侧（AppOptions.cpp）和 mc-smoke 也在自己的 TU 里 include stb_image_write.h。
+    target_include_directories(mc-asset PUBLIC ${Stb_INCLUDE_DIR})
+    # 实现集中在这一个 TU，属于第三方代码：只对它关警告，保证 /W4 口径 0 warning。
+    if(MSVC OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/stb_impl.cpp
+            PROPERTIES COMPILE_OPTIONS "/w")
+    else()
+        set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/stb_impl.cpp
+            PROPERTIES COMPILE_OPTIONS "-w")
+    endif()
     target_compile_definitions(mc-asset PUBLIC MC_ENABLE_ASSET=1)
+    # asset.cpp / gltf.cpp 都要拉 nlohmann + glm，是单 TU 最重的两个之一。
+    mc_enable_pch(mc-asset)
 endif()
 
 # ---- 聚合目标 ----

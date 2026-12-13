@@ -9,7 +9,6 @@
 #include <MyCraft/window.hpp>
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_video.h>
-#include <SDL3_image/SDL_image.h>
 #include <algorithm>
 #include <array>
 #include <cmath>

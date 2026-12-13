@@ -11,13 +11,11 @@
 # 关掉的少量缺陷类检查与理由：
 #   -bugprone-easily-swappable-parameters
 #       两个相邻同类型参数容易传反。RHI 里大量 (width, height)、(x, y) 属正常形态。
-#   -cert-err58-cpp,
-  -cert-err33-c,
-  -cert-dcl50-cpp
+#   -cert-err58-cpp / -cert-err33-c / -cert-dcl50-cpp
 #       本仓库的模块级 Logger/常量都是平凡初始化，不会抛异常。
 #
 Checks: >-
-  -*
+  -*,
   bugprone-*,
   performance-*,
   concurrency-*,

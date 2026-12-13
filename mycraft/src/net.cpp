@@ -9,8 +9,10 @@
   it and redistribute it freely, provided this notice is not removed.
 */
 
+#include <MyCraft/core.hpp>
 #include <MyCraft/net.hpp>
 
+#include <SDL3/SDL_endian.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
@@ -19,8 +21,15 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <memory>
+#include <span>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace mc {
 namespace {

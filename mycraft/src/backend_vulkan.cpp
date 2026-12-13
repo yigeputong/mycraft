@@ -25,13 +25,14 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
-#include <optional>
 #include <utility>
 #include <vector>
 // VMA 的RAII 包装（包含 vulkan_common.hpp 的头文件顺序约定）
 #include "vma_raii.hpp"
+#include "vulkan/vulkan.hpp"
 
 // 动态 dispatcher 的唯一实例：初始化时用 loader 的 vkGetInstanceProcAddr 填充。
 namespace vk::detail {
@@ -214,16 +215,16 @@ VkSamplerAddressMode toVkWrap(WrapMode wrap) {
 VkImageUsageFlags toVkUsage(TextureUsage usage) {
     VkImageUsageFlags flags = 0;
     if (hasFlag(usage, TextureUsage::Sampled)) {
-        flags |= VK_IMAGE_USAGE_SAMPLED_BIT;
+        flags |= static_cast<VkFlags>(VK_IMAGE_USAGE_SAMPLED_BIT);
     }
     if (hasFlag(usage, TextureUsage::RenderTarget)) {
-        flags |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        flags |= static_cast<VkFlags>(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
     }
     if (hasFlag(usage, TextureUsage::DepthTarget)) {
-        flags |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        flags |= static_cast<VkFlags>(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
     }
     if (hasFlag(usage, TextureUsage::TransferDst)) {
-        flags |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        flags |= static_cast<VkFlags>(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     }
     return flags;
 }
@@ -231,25 +232,25 @@ VkImageUsageFlags toVkUsage(TextureUsage usage) {
 VkBufferUsageFlags toVkBufferUsage(BufferUsage usage) {
     VkBufferUsageFlags flags = 0;
     if (hasFlag(usage, BufferUsage::Vertex)) {
-        flags |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        flags |= static_cast<VkFlags>(VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
     }
     if (hasFlag(usage, BufferUsage::Index)) {
-        flags |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+        flags |= static_cast<VkFlags>(VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
     }
     if (hasFlag(usage, BufferUsage::Uniform)) {
-        flags |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+        flags |= static_cast<VkFlags>(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     }
     if (hasFlag(usage, BufferUsage::Indirect)) {
-        flags |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+        flags |= static_cast<VkFlags>(VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
     }
     if (hasFlag(usage, BufferUsage::Storage)) {
-        flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        flags |= static_cast<VkFlags>(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         // SSBO 是 GPU 生成的结果：updateBuffer 要能拷进去，readBuffer 要能拷出来。
         // 两个传输位不能少，否则 beginSingleTime 里的 vkCmdCopyBuffer 描述符不合法。
-        flags |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        flags |= static_cast<VkFlags>(VK_BUFFER_USAGE_TRANSFER_SRC_BIT) | static_cast<VkFlags>(VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     }
     if (hasFlag(usage, BufferUsage::Readback)) {
-        flags |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        flags |= static_cast<VkFlags>(VK_BUFFER_USAGE_TRANSFER_SRC_BIT) | static_cast<VkFlags>(VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     }
     return flags;
 }
@@ -575,9 +576,8 @@ public:
     void updateBuffer(BufferHandle handle, std::uint64_t offset, std::span<const std::byte> data) override;
     void updateTexture(TextureHandle handle, std::uint32_t layer, std::uint32_t mip_level,
                        std::span<const std::byte> data) override;
-    void updateTextureRegion(TextureHandle handle, std::uint32_t layer, std::uint32_t x,
-                             std::uint32_t y, std::uint32_t width, std::uint32_t height,
-                             std::span<const std::byte> pixels,
+    void updateTextureRegion(TextureHandle handle, std::uint32_t layer, std::uint32_t x, std::uint32_t y,
+                             std::uint32_t width, std::uint32_t height, std::span<const std::byte> pixels,
                              std::uint32_t row_pitch) override;
     void generateMipmaps(TextureHandle handle) override;
     void readBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> out) override;
@@ -586,8 +586,7 @@ public:
     void endFrame() override;
     [[nodiscard]] ICommandBuffer& frameCommandBuffer() override;
     void submit(ICommandBuffer& commands) override;
-    bool captureFrame(std::vector<std::byte>& out, std::uint32_t& width,
-                    std::uint32_t& height) override;
+    bool captureFrame(std::vector<std::byte>& out, std::uint32_t& width, std::uint32_t& height) override;
 
     void waitIdle() override;
 
@@ -854,7 +853,7 @@ void VkCommandBufferImpl::ensureRendering() {
     }
 
     vkCmdPipelineBarrier(m_buffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT, 0,
+                         static_cast<VkFlags>(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT) | static_cast<VkFlags>(VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT), 0,
                          0, nullptr, 0, nullptr, barrier_count, barriers);
 
     VkRenderingAttachmentInfo color{};
@@ -1249,19 +1248,19 @@ void VkCommandBufferImpl::memoryBarrier(MemoryBarrierKind kind) {
         case MemoryBarrierKind::ComputeToGraphics:
             // dispatch 的写要对"顶点读取 / 间接绘制参数 / 传输读取 / 片元采样"可见。
             source_stage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-            destination_stage = VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT |
-                                VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+            destination_stage = static_cast<VkFlags>(VK_PIPELINE_STAGE_VERTEX_INPUT_BIT) | static_cast<VkFlags>(VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT) |
+                                static_cast<VkFlags>(VK_PIPELINE_STAGE_TRANSFER_BIT) | static_cast<VkFlags>(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             source_access = VK_ACCESS_SHADER_WRITE_BIT;
-            destination_access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT |
-                                 VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+            destination_access = static_cast<VkFlags>(VK_ACCESS_SHADER_READ_BIT) | static_cast<VkFlags>(VK_ACCESS_INDIRECT_COMMAND_READ_BIT) |
+                                 static_cast<VkFlags>(VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT) | static_cast<VkFlags>(VK_ACCESS_TRANSFER_READ_BIT);
             break;
         case MemoryBarrierKind::GraphicsToCompute:
             // 反过来：图形/传输写完之后再 dispatch，不能读到半截数据。
-            source_stage = VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT |
-                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+            source_stage = static_cast<VkFlags>(VK_PIPELINE_STAGE_VERTEX_INPUT_BIT) | static_cast<VkFlags>(VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT) |
+                           static_cast<VkFlags>(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT) | static_cast<VkFlags>(VK_PIPELINE_STAGE_TRANSFER_BIT);
             destination_stage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-            source_access = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT;
-            destination_access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+            source_access = static_cast<VkFlags>(VK_ACCESS_SHADER_WRITE_BIT) | static_cast<VkFlags>(VK_ACCESS_TRANSFER_WRITE_BIT) | static_cast<VkFlags>(VK_ACCESS_HOST_WRITE_BIT);
+            destination_access = static_cast<VkFlags>(VK_ACCESS_SHADER_READ_BIT) | static_cast<VkFlags>(VK_ACCESS_SHADER_WRITE_BIT);
             break;
     }
 
@@ -1296,7 +1295,7 @@ void VkCommandBufferImpl::pushConstants(std::span<const std::byte> data) {
     // 图形与计算各有一套 layout：计算 layout 的 push range 只声明了 COMPUTE 阶段，
     // 用图形 layout 的 stageFlags 去下发（或反过来）都是非法调用，所以按最近绑定的管线选。
     VkPipelineLayout layout = m_pipeline_layout;
-    VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkShaderStageFlags stages = static_cast<VkFlags>(VK_SHADER_STAGE_VERTEX_BIT) | static_cast<VkFlags>(VK_SHADER_STAGE_FRAGMENT_BIT);
     std::uint32_t limit = m_push_size;
     if (m_bound == BoundPipeline::Compute) {
         layout = m_compute_layout;
@@ -1450,7 +1449,9 @@ VkDeviceImpl::VkDeviceImpl(const DeviceDesc& desc)
 
 VkDeviceImpl::~VkDeviceImpl() {
     if (m_device != VK_NULL_HANDLE) {
-    if ( m_device_owner ) { (void)m_device_owner->waitIdle(); }
+        if (m_device_owner) {
+            (void)m_device_owner->waitIdle();
+        }
     }
 
     m_white_sampler_owner.reset();
@@ -1499,7 +1500,7 @@ VkDeviceImpl::~VkDeviceImpl() {
     if (m_allocator != nullptr) {
         vmaDestroyAllocator(m_allocator);
     }
-m_device_owner.reset();
+    m_device_owner.reset();
     m_device = VK_NULL_HANDLE;
     // surface 的所有权也在 raii；必须在 instance 释放前销毁。
     m_surface_owner.reset();
@@ -1595,14 +1596,14 @@ void VkDeviceImpl::createInstance() {
     VkDebugUtilsMessengerCreateInfoEXT messenger{};
     messenger.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
     messenger.messageSeverity =
-        VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
-    messenger.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
-                            VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
-                            VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+        static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) | static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT);
+    messenger.messageType = static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT) |
+                            static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) |
+                            static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT);
     messenger.pfnUserCallback = [](VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT,
                                    const VkDebugUtilsMessengerCallbackDataEXT* data, void*) -> VkBool32 {
         if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
-            vkLog().debug("[validation] {}", data->pMessage);
+            vkLog().error("[validation] {}", data->pMessage);
         } else {
             vkLog().debug("[validation] {}", data->pMessage);
         }
@@ -1619,7 +1620,7 @@ void VkDeviceImpl::createSurface() {
         vkLog().debug("SDL_Vulkan_CreateSurface failed: {}", SDL_GetError());
         return;
     }
-    m_surface_owner = vk::raii::SurfaceKHR( *m_instance_owner, vk::SurfaceKHR( m_surface ) );
+    m_surface_owner = vk::raii::SurfaceKHR(*m_instance_owner, vk::SurfaceKHR(m_surface));
 }
 
 void VkDeviceImpl::pickPhysicalDevice() {
@@ -1671,7 +1672,7 @@ void VkDeviceImpl::pickPhysicalDevice() {
 
         std::uint32_t chosen = std::numeric_limits<std::uint32_t>::max();
         for (std::uint32_t i = 0; i < family_count; ++i) {
-            if ((families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0) {
+            if ((families[i].queueFlags & static_cast<VkFlags>(VK_QUEUE_GRAPHICS_BIT)) == 0) {
                 continue;
             }
             VkBool32 present = VK_FALSE;
@@ -1697,11 +1698,21 @@ void VkDeviceImpl::pickPhysicalDevice() {
 
         int score = 1;
         switch (properties.deviceType) {
-        case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: score = 40; break;
-        case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: score = 20; break;
-        case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: score = 10; break;
-        case VK_PHYSICAL_DEVICE_TYPE_CPU: score = 1; break;
-        default: score = 5; break;
+            case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
+                score = 40;
+                break;
+            case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
+                score = 20;
+                break;
+            case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
+                score = 10;
+                break;
+            case VK_PHYSICAL_DEVICE_TYPE_CPU:
+                score = 1;
+                break;
+            default:
+                score = 5;
+                break;
         }
 
         if (!wanted.empty()) {
@@ -1780,7 +1791,7 @@ void VkDeviceImpl::createDevice() {
     m_device = static_cast<VkDevice>(*(*m_device_owner));
     VULKAN_HPP_DEFAULT_DISPATCHER.init(m_instance, vkGetInstanceProcAddr, m_device, vkGetDeviceProcAddr);
     vkGetDeviceQueue(m_device, m_queue_family, 0, &m_queue);
-    m_queue_owner = m_device_owner->getQueue( m_queue_family, 0 );
+    m_queue_owner = m_device_owner->getQueue(m_queue_family, 0);
 
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(m_physical, &properties);
@@ -1869,8 +1880,7 @@ void VkDeviceImpl::createSwapchain() {
     vkGetPhysicalDeviceSurfacePresentModesKHR(m_physical, m_surface, &present_mode_count, nullptr);
     std::vector<VkPresentModeKHR> present_modes(present_mode_count);
     if (present_mode_count > 0) {
-        vkGetPhysicalDeviceSurfacePresentModesKHR(m_physical, m_surface, &present_mode_count,
-                                                  present_modes.data());
+        vkGetPhysicalDeviceSurfacePresentModesKHR(m_physical, m_surface, &present_mode_count, present_modes.data());
     }
     auto has_present_mode = [&](VkPresentModeKHR mode) {
         return std::find(present_modes.begin(), present_modes.end(), mode) != present_modes.end();
@@ -1961,22 +1971,22 @@ void VkDeviceImpl::createDepthResources() {
     m_depth_allocation = m_depth_owner->allocation();
 
     vk::ImageViewCreateInfo view{};
-    view.image = vk::Image( m_depth_image );
+    view.image = vk::Image(m_depth_image);
     view.viewType = vk::ImageViewType::e2D;
-    view.format = static_cast<vk::Format>( kDepthFormat );
+    view.format = static_cast<vk::Format>(kDepthFormat);
     view.subresourceRange = vk::ImageSubresourceRange{}
-                                .setAspectMask( vk::ImageAspectFlagBits::eDepth )
-                                .setBaseMipLevel( 0 )
-                                .setLevelCount( 1 )
-                                .setBaseArrayLayer( 0 )
-                                .setLayerCount( 1 );
-    auto depth_view_owner = m_device_owner->createImageView( view );
-    if ( !depth_view_owner ) {
-        vkLog().debug( "vkCreateImageView(depth) 失败" );
+                                .setAspectMask(vk::ImageAspectFlagBits::eDepth)
+                                .setBaseMipLevel(0)
+                                .setLevelCount(1)
+                                .setBaseArrayLayer(0)
+                                .setLayerCount(1);
+    auto depth_view_owner = m_device_owner->createImageView(view);
+    if (!depth_view_owner) {
+        vkLog().debug("vkCreateImageView(depth) 失败");
         return;
     }
-    m_depth_view_owner = std::move( *depth_view_owner );
-    m_depth_view = static_cast<VkImageView>( **m_depth_view_owner );
+    m_depth_view_owner = std::move(*depth_view_owner);
+    m_depth_view = static_cast<VkImageView>(**m_depth_view_owner);
 }
 
 void VkDeviceImpl::createDescriptorLayouts() {
@@ -2011,8 +2021,7 @@ void VkDeviceImpl::createDescriptorLayouts() {
                                   .setBinding(i)
                                   .setDescriptorCount(1)
                                   .setDescriptorType(vk::DescriptorType::eStorageBuffer)
-                                  .setStageFlags(vk::ShaderStageFlagBits::eVertex |
-                                                 vk::ShaderStageFlagBits::eFragment |
+                                  .setStageFlags(vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment |
                                                  vk::ShaderStageFlagBits::eCompute);
     }
     vk::DescriptorSetLayoutCreateInfo set2{};
@@ -2096,7 +2105,8 @@ void VkDeviceImpl::createFrameResources() {
         VkFenceCreateInfo fence{};
         fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
         fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-        auto in_flight = m_device_owner->createFence(vk::FenceCreateInfo{}.setFlags(vk::FenceCreateFlagBits::eSignaled));
+        auto in_flight =
+            m_device_owner->createFence(vk::FenceCreateInfo{}.setFlags(vk::FenceCreateFlagBits::eSignaled));
         if (!in_flight) {
             vkLog().debug("vkCreateFence failed");
             return;
@@ -2119,7 +2129,7 @@ void VkDeviceImpl::createFallbackResources() {
     // 这块 256 字节的零缓冲同时当 set0 的空 UBO 和 set2 的空 SSBO 用：
     // STORAGE 描述符要求 buffer 带 STORAGE_BUFFER 用途，少了这一位，
     // writeBindings 里给未绑定槽写 fallback 就是非法描述符。
-    buffer.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    buffer.usage = static_cast<VkFlags>(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) | static_cast<VkFlags>(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 
     VmaAllocationCreateInfo allocation{};
     allocation.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
@@ -2146,7 +2156,7 @@ void VkDeviceImpl::createFallbackResources() {
     image.arrayLayers = 1;
     image.samples = VK_SAMPLE_COUNT_1_BIT;
     image.tiling = VK_IMAGE_TILING_OPTIMAL;
-    image.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    image.usage = static_cast<VkFlags>(VK_IMAGE_USAGE_SAMPLED_BIT) | static_cast<VkFlags>(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     VmaAllocationCreateInfo image_allocation{};
     image_allocation.usage = VMA_MEMORY_USAGE_GPU_ONLY;
     auto white = detail::VmaImage::create(m_allocator, image, image_allocation);
@@ -2159,22 +2169,22 @@ void VkDeviceImpl::createFallbackResources() {
     m_white_allocation = m_white_owner->allocation();
 
     vk::ImageViewCreateInfo view{};
-    view.image = vk::Image( m_white_image );
+    view.image = vk::Image(m_white_image);
     view.viewType = vk::ImageViewType::e2D;
     view.format = vk::Format::eR8G8B8A8Unorm;
     view.subresourceRange = vk::ImageSubresourceRange{}
-                                .setAspectMask( vk::ImageAspectFlagBits::eColor )
-                                .setBaseMipLevel( 0 )
-                                .setLevelCount( 1 )
-                                .setBaseArrayLayer( 0 )
-                                .setLayerCount( 1 );
-    auto white_view_owner = m_device_owner->createImageView( view );
-    if ( !white_view_owner ) {
-        vkLog().error( "vkCreateImageView(white) 失败" );
+                                .setAspectMask(vk::ImageAspectFlagBits::eColor)
+                                .setBaseMipLevel(0)
+                                .setLevelCount(1)
+                                .setBaseArrayLayer(0)
+                                .setLayerCount(1);
+    auto white_view_owner = m_device_owner->createImageView(view);
+    if (!white_view_owner) {
+        vkLog().error("vkCreateImageView(white) 失败");
         return;
     }
-    m_white_view_owner = std::move( *white_view_owner );
-    m_white_view = static_cast<VkImageView>( **m_white_view_owner );
+    m_white_view_owner = std::move(*white_view_owner);
+    m_white_view = static_cast<VkImageView>(**m_white_view_owner);
 
     vk::SamplerCreateInfo white_sampler_info{};
     white_sampler_info.magFilter = vk::Filter::eLinear;
@@ -2183,13 +2193,13 @@ void VkDeviceImpl::createFallbackResources() {
     white_sampler_info.addressModeU = vk::SamplerAddressMode::eRepeat;
     white_sampler_info.addressModeV = vk::SamplerAddressMode::eRepeat;
     white_sampler_info.addressModeW = vk::SamplerAddressMode::eRepeat;
-    auto white_sampler_owner = m_device_owner->createSampler( white_sampler_info );
-    if ( !white_sampler_owner ) {
-        vkLog().error( "vkCreateSampler(white) 失败" );
+    auto white_sampler_owner = m_device_owner->createSampler(white_sampler_info);
+    if (!white_sampler_owner) {
+        vkLog().error("vkCreateSampler(white) 失败");
         return;
     }
-    m_white_sampler_owner = std::move( *white_sampler_owner );
-    m_white_sampler = static_cast<VkSampler>( **m_white_sampler_owner );
+    m_white_sampler_owner = std::move(*white_sampler_owner);
+    m_white_sampler = static_cast<VkSampler>(**m_white_sampler_owner);
 
     // 把白色贴图写成 1x1 白像素（这里不能走 updateTexture：它是给已注册句柄用的）。
     {
@@ -2221,9 +2231,9 @@ void VkDeviceImpl::createFallbackResources() {
                 .imageOffset = vk::Offset3D{0, 0, 0},
                 .imageExtent = vk::Extent3D{1, 1, 1},
             };
-            const vk::CommandBuffer white_cb{ cmd };
-            white_cb.copyBufferToImage( vk::Buffer(staging), vk::Image(m_white_image),
-                                        vk::ImageLayout::eTransferDstOptimal, region );
+            const vk::CommandBuffer white_cb{cmd};
+            white_cb.copyBufferToImage(vk::Buffer(staging), vk::Image(m_white_image),
+                                       vk::ImageLayout::eTransferDstOptimal, region);
             transitionImage(cmd, m_white_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1);
             endSingleTime(cmd);
@@ -2281,33 +2291,33 @@ void VkDeviceImpl::transitionImage(VkCommandBuffer cmd, VkImage image, VkImageLa
         destination_stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
     } else {
         barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
-        barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        barrier.dstAccessMask = static_cast<VkFlags>(VK_ACCESS_MEMORY_READ_BIT) | static_cast<VkFlags>(VK_ACCESS_MEMORY_WRITE_BIT);
     }
 
     vkCmdPipelineBarrier(cmd, source_stage, destination_stage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 }
 
 VkCommandBuffer VkDeviceImpl::beginSingleTime() {
-    if ( !m_device_owner || !m_command_pool_owner ) {
+    if (!m_device_owner || !m_command_pool_owner) {
         return VK_NULL_HANDLE;
     }
     vk::CommandBufferAllocateInfo alloc{};
     alloc.commandPool = *m_command_pool_owner;
     alloc.level = vk::CommandBufferLevel::ePrimary;
     alloc.commandBufferCount = 1;
-    auto buffers = m_device_owner->allocateCommandBuffers( alloc );
-    if ( !buffers ) {
+    auto buffers = m_device_owner->allocateCommandBuffers(alloc);
+    if (!buffers) {
         return VK_NULL_HANDLE;
     }
-    m_single_time_stack.emplace_back( std::move( *buffers ) );
+    m_single_time_stack.emplace_back(std::move(*buffers));
     const vk::CommandBuffer cmd_handle = m_single_time_stack.back().front();
     vk::CommandBufferBeginInfo begin{};
     begin.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
-    if ( !cmd_handle.begin( begin ) ) {
+    if (!cmd_handle.begin(begin)) {
         m_single_time_stack.pop_back();
         return VK_NULL_HANDLE;
     }
-    return static_cast<VkCommandBuffer>( cmd_handle );
+    return static_cast<VkCommandBuffer>(cmd_handle);
 }
 
 void VkDeviceImpl::endSingleTime(VkCommandBuffer cmd) {
@@ -2315,14 +2325,14 @@ void VkDeviceImpl::endSingleTime(VkCommandBuffer cmd) {
         return;
     }
     const vk::CommandBuffer cmd_handle = m_single_time_stack.back().front();
-    if ( !cmd_handle.end() ) {
-        vkLog().error( "endSingleTime: vkEndCommandBuffer 失败" );
+    if (!cmd_handle.end()) {
+        vkLog().error("endSingleTime: vkEndCommandBuffer 失败");
     }
-    if ( m_queue_owner ) {
+    if (m_queue_owner) {
         vk::SubmitInfo submit{};
-        submit.setCommandBuffers( cmd_handle );
-        if ( !m_queue_owner->submit( submit ) ) {
-            vkLog().error( "endSingleTime: vkQueueSubmit 失败" );
+        submit.setCommandBuffers(cmd_handle);
+        if (!m_queue_owner->submit(submit)) {
+            vkLog().error("endSingleTime: vkQueueSubmit 失败");
         }
         (void)m_queue_owner->waitIdle();
     }
@@ -2349,7 +2359,9 @@ void VkDeviceImpl::destroySwapchain() {
 }
 
 void VkDeviceImpl::recreateSwapchain() {
-    if ( m_device_owner ) { (void)m_device_owner->waitIdle(); }
+    if (m_device_owner) {
+        (void)m_device_owner->waitIdle();
+    }
     destroySwapchain();
     createSwapchain();
     createSwapchainViews();
@@ -2394,9 +2406,12 @@ BufferRef VkDeviceImpl::createBuffer(const BufferDesc& desc) {
         allocation.usage = VMA_MEMORY_USAGE_GPU_ONLY;
     } else {
         allocation.usage = desc.dynamic ? VMA_MEMORY_USAGE_CPU_TO_GPU : VMA_MEMORY_USAGE_AUTO;
+        // VMA 的这组 flag 是无固定底层类型的 enum（底层为 int），直接 | 会被判为有符号位运算；
+        // 先转成 VkFlags（uint32）再组合，结果赋给 VmaAllocationCreateFlags 不损失任何位。
         allocation.flags =
-            desc.dynamic ? (VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT)
-                         : VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+            desc.dynamic ? (static_cast<VkFlags>(VMA_ALLOCATION_CREATE_MAPPED_BIT) |
+                            static_cast<VkFlags>(VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT))
+                         : static_cast<VkFlags>(VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT);
     }
 
     BufferSlot slot{};
@@ -2446,9 +2461,9 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
     info.samples = VK_SAMPLE_COUNT_1_BIT;
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
     // TRANSFER_DST 是上传用的；mip 链要靠 blit 从上一级读，所以多级时还要 TRANSFER_SRC。
-    info.usage = toVkUsage(desc.usage) | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    info.usage = toVkUsage(desc.usage) | static_cast<VkFlags>(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     if (slot.mips > 1) {
-        info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        info.usage |= static_cast<VkFlags>(VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     }
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -2466,42 +2481,42 @@ TextureRef VkDeviceImpl::createTexture(const TextureDesc& desc) {
     slot.allocation = slot.owner->allocation();
 
     vk::ImageViewCreateInfo view{};
-    view.image = vk::Image( slot.image );
+    view.image = vk::Image(slot.image);
     // 视图类型跟着引擎的约定走：贴图一律按 2D 数组暴露（层数 1 也是数组），
     // 这样 sampler2DArray 在两边的语义完全一致。
     view.viewType = vk::ImageViewType::e2DArray;
-    view.format = static_cast<vk::Format>( toVkFormat( desc.format ) );
+    view.format = static_cast<vk::Format>(toVkFormat(desc.format));
     view.subresourceRange = vk::ImageSubresourceRange{}
-                                .setAspectMask( vk::ImageAspectFlagBits::eColor )
-                                .setBaseMipLevel( 0 )
-                                .setLevelCount( slot.mips )
-                                .setBaseArrayLayer( 0 )
-                                .setLayerCount( slot.layers );
-    auto view_owner = m_device_owner->createImageView( view );
-    if ( !view_owner ) {
-        vkLog().error( "vkCreateImageView(texture) 失败" );
+                                .setAspectMask(vk::ImageAspectFlagBits::eColor)
+                                .setBaseMipLevel(0)
+                                .setLevelCount(slot.mips)
+                                .setBaseArrayLayer(0)
+                                .setLayerCount(slot.layers);
+    auto view_owner = m_device_owner->createImageView(view);
+    if (!view_owner) {
+        vkLog().error("vkCreateImageView(texture) 失败");
         return TextureRef{};
     }
-    slot.view_owner = std::move( *view_owner );
-    slot.view = static_cast<VkImageView>( **slot.view_owner );
+    slot.view_owner = std::move(*view_owner);
+    slot.view = static_cast<VkImageView>(**slot.view_owner);
 
     vk::SamplerCreateInfo sampler_info{};
-    sampler_info.magFilter = static_cast<vk::Filter>( toVkFilter( desc.sampler.mag_filter ) );
-    sampler_info.minFilter = static_cast<vk::Filter>( toVkFilter( desc.sampler.min_filter ) );
-    sampler_info.mipmapMode = static_cast<vk::SamplerMipmapMode>( toVkMipmapMode( desc.sampler.mipmap_filter ) );
-    sampler_info.addressModeU = static_cast<vk::SamplerAddressMode>( toVkWrap( desc.sampler.wrap_u ) );
-    sampler_info.addressModeV = static_cast<vk::SamplerAddressMode>( toVkWrap( desc.sampler.wrap_v ) );
-    sampler_info.addressModeW = static_cast<vk::SamplerAddressMode>( toVkWrap( desc.sampler.wrap_u ) );
-    sampler_info.maxLod = static_cast<float>( slot.mips );
-    auto sampler_owner = m_device_owner->createSampler( sampler_info );
-    if ( !sampler_owner ) {
-        vkLog().error( "vkCreateSampler 失败（{}）", desc.debug_name );
+    sampler_info.magFilter = static_cast<vk::Filter>(toVkFilter(desc.sampler.mag_filter));
+    sampler_info.minFilter = static_cast<vk::Filter>(toVkFilter(desc.sampler.min_filter));
+    sampler_info.mipmapMode = static_cast<vk::SamplerMipmapMode>(toVkMipmapMode(desc.sampler.mipmap_filter));
+    sampler_info.addressModeU = static_cast<vk::SamplerAddressMode>(toVkWrap(desc.sampler.wrap_u));
+    sampler_info.addressModeV = static_cast<vk::SamplerAddressMode>(toVkWrap(desc.sampler.wrap_v));
+    sampler_info.addressModeW = static_cast<vk::SamplerAddressMode>(toVkWrap(desc.sampler.wrap_u));
+    sampler_info.maxLod = static_cast<float>(slot.mips);
+    auto sampler_owner = m_device_owner->createSampler(sampler_info);
+    if (!sampler_owner) {
+        vkLog().error("vkCreateSampler 失败（{}）", desc.debug_name);
         slot.view_owner.reset();
         slot.view = VK_NULL_HANDLE;
         return {};
     }
-    slot.sampler_owner = std::move( *sampler_owner );
-    slot.sampler = static_cast<VkSampler>( **slot.sampler_owner );
+    slot.sampler_owner = std::move(*sampler_owner);
+    slot.sampler = static_cast<VkSampler>(**slot.sampler_owner);
 
     if (slot.sampled) {
         VkCommandBuffer cmd = beginSingleTime();
@@ -2526,20 +2541,20 @@ ShaderRef VkDeviceImpl::createShader(const ShaderDesc& desc) {
 
     vk::ShaderModuleCreateInfo info{};
     info.codeSize = desc.bytecode.size();
-    info.pCode = reinterpret_cast<const std::uint32_t*>( desc.bytecode.data() );
+    info.pCode = reinterpret_cast<const std::uint32_t*>(desc.bytecode.data());
 
     ShaderSlot slot{};
     // 入口名必须在建 module 时就记下来：图形/计算管线创建时 pName 只能用它，
     // 写死 "main" 会让带自定义入口的着色器在驱动侧直接失败。
-    slot.entry_point = desc.entry_point.empty() ? std::string( "main" ) : desc.entry_point;
+    slot.entry_point = desc.entry_point.empty() ? std::string("main") : desc.entry_point;
     slot.stage = desc.stage;
-    auto module_owner = m_device_owner->createShaderModule( info );
-    if ( !module_owner ) {
-        vkLog().debug( "vkCreateShaderModule failed ({})", desc.debug_name );
+    auto module_owner = m_device_owner->createShaderModule(info);
+    if (!module_owner) {
+        vkLog().debug("vkCreateShaderModule failed ({})", desc.debug_name);
         return {};
     }
-    slot.module_owner = std::move( *module_owner );
-    slot.module = static_cast<VkShaderModule>( **slot.module_owner );
+    slot.module_owner = std::move(*module_owner);
+    slot.module = static_cast<VkShaderModule>(**slot.module_owner);
 
     const std::uint32_t index = m_shaders.alloc(std::move(slot));
     ShaderHandle const result{.index = index, .generation = m_shaders.generationOf(index)};
@@ -2556,13 +2571,13 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
 
     const std::array<vk::PipelineShaderStageCreateInfo, 2> stages{
         vk::PipelineShaderStageCreateInfo{}
-            .setStage( vk::ShaderStageFlagBits::eVertex )
-            .setModule( vk::ShaderModule( vertex->module ) )
-            .setPName( vertex->entry_point.c_str() ),
+            .setStage(vk::ShaderStageFlagBits::eVertex)
+            .setModule(vk::ShaderModule(vertex->module))
+            .setPName(vertex->entry_point.c_str()),
         vk::PipelineShaderStageCreateInfo{}
-            .setStage( vk::ShaderStageFlagBits::eFragment )
-            .setModule( vk::ShaderModule( fragment->module ) )
-            .setPName( fragment->entry_point.c_str() ),
+            .setStage(vk::ShaderStageFlagBits::eFragment)
+            .setModule(vk::ShaderModule(fragment->module))
+            .setPName(fragment->entry_point.c_str()),
     };
 
     std::vector<vk::VertexInputBindingDescription> bindings;
@@ -2576,10 +2591,8 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
         if (!layout.valid() || layout.attributes.empty()) {
             return;
         }
-        bindings.push_back( vk::VertexInputBindingDescription{}
-                                .setBinding( binding_index )
-                                .setStride( layout.stride )
-                                .setInputRate( rate ) );
+        bindings.push_back(
+            vk::VertexInputBindingDescription{}.setBinding(binding_index).setStride(layout.stride).setInputRate(rate));
 
         for (const VertexAttribute& attribute : layout.attributes) {
             const std::uint32_t locations = locationCount(attribute.format);
@@ -2613,11 +2626,11 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
     append_stream(desc.instance_layout, 1, vk::VertexInputRate::eInstance);
 
     vk::PipelineVertexInputStateCreateInfo vertex_input{};
-    vertex_input.setVertexBindingDescriptions( bindings );
-    vertex_input.setVertexAttributeDescriptions( attributes );
+    vertex_input.setVertexBindingDescriptions(bindings);
+    vertex_input.setVertexAttributeDescriptions(attributes);
 
     vk::PipelineInputAssemblyStateCreateInfo input_assembly{};
-    input_assembly.topology = static_cast<vk::PrimitiveTopology>( toVkTopology( desc.state.rasterizer.topology ) );
+    input_assembly.topology = static_cast<vk::PrimitiveTopology>(toVkTopology(desc.state.rasterizer.topology));
 
     vk::PipelineViewportStateCreateInfo viewport{};
     viewport.viewportCount = 1;
@@ -2625,8 +2638,8 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
 
     vk::PipelineRasterizationStateCreateInfo rasterizer{};
     rasterizer.polygonMode = desc.state.rasterizer.wireframe ? vk::PolygonMode::eLine : vk::PolygonMode::eFill;
-    rasterizer.cullMode = static_cast<vk::CullModeFlags>( toVkCullMode( desc.state.rasterizer.cull_mode ) );
-    rasterizer.frontFace = static_cast<vk::FrontFace>( toVkFrontFace( desc.state.rasterizer.front_face ) );
+    rasterizer.cullMode = static_cast<vk::CullModeFlags>(toVkCullMode(desc.state.rasterizer.cull_mode));
+    rasterizer.frontFace = static_cast<vk::FrontFace>(toVkFrontFace(desc.state.rasterizer.front_face));
     // frontFace 是动态状态（下面的 dynamic_states 里声明了），这里填的值只是初始值，
     // 真正生效的是 ensureRendering()/bindPipeline() 里按目标方向调 vkCmdSetFrontFace。
     rasterizer.lineWidth = desc.state.rasterizer.line_width;
@@ -2637,33 +2650,33 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
     vk::PipelineDepthStencilStateCreateInfo depth{};
     depth.depthTestEnable = desc.state.depth_stencil.depth_test;
     depth.depthWriteEnable = desc.state.depth_stencil.depth_write;
-    depth.depthCompareOp = static_cast<vk::CompareOp>( toVkCompare( desc.state.depth_stencil.depth_compare ) );
+    depth.depthCompareOp = static_cast<vk::CompareOp>(toVkCompare(desc.state.depth_stencil.depth_compare));
 
     vk::PipelineColorBlendAttachmentState blend_attachment{};
     blend_attachment.blendEnable = desc.state.blend.enabled;
-    blend_attachment.srcColorBlendFactor = static_cast<vk::BlendFactor>( toVkBlendFactor( desc.state.blend.src_color ) );
-    blend_attachment.dstColorBlendFactor = static_cast<vk::BlendFactor>( toVkBlendFactor( desc.state.blend.dst_color ) );
-    blend_attachment.colorBlendOp = static_cast<vk::BlendOp>( toVkBlendOp( desc.state.blend.color_op ) );
-    blend_attachment.srcAlphaBlendFactor = static_cast<vk::BlendFactor>( toVkBlendFactor( desc.state.blend.src_alpha ) );
-    blend_attachment.dstAlphaBlendFactor = static_cast<vk::BlendFactor>( toVkBlendFactor( desc.state.blend.dst_alpha ) );
-    blend_attachment.alphaBlendOp = static_cast<vk::BlendOp>( toVkBlendOp( desc.state.blend.alpha_op ) );
+    blend_attachment.srcColorBlendFactor = static_cast<vk::BlendFactor>(toVkBlendFactor(desc.state.blend.src_color));
+    blend_attachment.dstColorBlendFactor = static_cast<vk::BlendFactor>(toVkBlendFactor(desc.state.blend.dst_color));
+    blend_attachment.colorBlendOp = static_cast<vk::BlendOp>(toVkBlendOp(desc.state.blend.color_op));
+    blend_attachment.srcAlphaBlendFactor = static_cast<vk::BlendFactor>(toVkBlendFactor(desc.state.blend.src_alpha));
+    blend_attachment.dstAlphaBlendFactor = static_cast<vk::BlendFactor>(toVkBlendFactor(desc.state.blend.dst_alpha));
+    blend_attachment.alphaBlendOp = static_cast<vk::BlendOp>(toVkBlendOp(desc.state.blend.alpha_op));
     vk::ColorComponentFlags write_mask{};
-    if ( ( desc.state.blend.write_mask & 0x01 ) != 0 ) {
+    if ((static_cast<std::uint32_t>(desc.state.blend.write_mask) & 0x01U) != 0) {
         write_mask |= vk::ColorComponentFlagBits::eR;
     }
-    if ( ( desc.state.blend.write_mask & 0x02 ) != 0 ) {
+    if ((static_cast<std::uint32_t>(desc.state.blend.write_mask) & 0x02U) != 0) {
         write_mask |= vk::ColorComponentFlagBits::eG;
     }
-    if ( ( desc.state.blend.write_mask & 0x04 ) != 0 ) {
+    if ((static_cast<std::uint32_t>(desc.state.blend.write_mask) & 0x04U) != 0) {
         write_mask |= vk::ColorComponentFlagBits::eB;
     }
-    if ( ( desc.state.blend.write_mask & 0x08 ) != 0 ) {
+    if ((static_cast<std::uint32_t>(desc.state.blend.write_mask) & 0x08U) != 0) {
         write_mask |= vk::ColorComponentFlagBits::eA;
     }
     blend_attachment.colorWriteMask = write_mask;
 
     vk::PipelineColorBlendStateCreateInfo blend{};
-    blend.setAttachments( blend_attachment );
+    blend.setAttachments(blend_attachment);
 
     const std::array<vk::DynamicState, 3> dynamic_states{
         vk::DynamicState::eViewport,
@@ -2671,65 +2684,65 @@ PipelineRef VkDeviceImpl::createPipeline(const PipelineDesc& desc) {
         vk::DynamicState::eFrontFace,
     };
     vk::PipelineDynamicStateCreateInfo dynamic{};
-    dynamic.setDynamicStates( dynamic_states );
+    dynamic.setDynamicStates(dynamic_states);
 
     // 图形管线也声明 set2：rhi.hpp 约定图形阶段可以读 SSBO，layout 里少一张 set
     // 会让这类着色器在管线创建时被判为不兼容。
     const std::array<vk::DescriptorSetLayout, 3> set_layouts{
-        vk::DescriptorSetLayout( m_set_layouts[0] ),
-        vk::DescriptorSetLayout( m_set_layouts[1] ),
-        vk::DescriptorSetLayout( m_set_layouts[2] ),
+        vk::DescriptorSetLayout(m_set_layouts[0]),
+        vk::DescriptorSetLayout(m_set_layouts[1]),
+        vk::DescriptorSetLayout(m_set_layouts[2]),
     };
     vk::PipelineLayoutCreateInfo layout_info{};
-    layout_info.setSetLayouts( set_layouts );
+    layout_info.setSetLayouts(set_layouts);
 
     vk::PushConstantRange push_range{};
-    if ( desc.push_constant_size > 0 ) {
-        push_range.stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment |
-                                vk::ShaderStageFlagBits::eCompute;
+    if (desc.push_constant_size > 0) {
+        push_range.stageFlags =
+            vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute;
         push_range.offset = 0;
         push_range.size = desc.push_constant_size;
-        layout_info.setPushConstantRanges( push_range );
+        layout_info.setPushConstantRanges(push_range);
     }
 
     PipelineSlot slot{};
     slot.vertex_layout = desc.vertex_layout;
     slot.push_constant_size = desc.push_constant_size;
-    slot.front_face = toVkFrontFace( desc.state.rasterizer.front_face );
+    slot.front_face = toVkFrontFace(desc.state.rasterizer.front_face);
 
-    auto layout_owner = m_device_owner->createPipelineLayout( layout_info );
-    if ( !layout_owner ) {
-        vkLog().debug( "vkCreatePipelineLayout 失败（{}）", desc.debug_name );
+    auto layout_owner = m_device_owner->createPipelineLayout(layout_info);
+    if (!layout_owner) {
+        vkLog().debug("vkCreatePipelineLayout 失败（{}）", desc.debug_name);
         return {};
     }
-    slot.layout_owner = std::move( *layout_owner );
-    slot.layout = static_cast<VkPipelineLayout>( **slot.layout_owner );
+    slot.layout_owner = std::move(*layout_owner);
+    slot.layout = static_cast<VkPipelineLayout>(**slot.layout_owner);
 
     vk::PipelineRenderingCreateInfo rendering{};
-    const std::array<vk::Format, 1> color_formats{ static_cast<vk::Format>( m_color_format ) };
-    rendering.setColorAttachmentFormats( color_formats );
-    rendering.depthAttachmentFormat = static_cast<vk::Format>( kDepthFormat );
+    const std::array<vk::Format, 1> color_formats{static_cast<vk::Format>(m_color_format)};
+    rendering.setColorAttachmentFormats(color_formats);
+    rendering.depthAttachmentFormat = static_cast<vk::Format>(kDepthFormat);
 
     vk::GraphicsPipelineCreateInfo info{};
-    info.setPNext( &rendering );
-    info.setStages( stages );
-    info.setPVertexInputState( &vertex_input );
-    info.setPInputAssemblyState( &input_assembly );
-    info.setPViewportState( &viewport );
-    info.setPRasterizationState( &rasterizer );
-    info.setPColorBlendState( &blend );
-    info.setPMultisampleState( &multisample );
-    info.setPDepthStencilState( &depth );
-    info.setPDynamicState( &dynamic );
-    info.layout = vk::PipelineLayout( slot.layout );
+    info.setPNext(&rendering);
+    info.setStages(stages);
+    info.setPVertexInputState(&vertex_input);
+    info.setPInputAssemblyState(&input_assembly);
+    info.setPViewportState(&viewport);
+    info.setPRasterizationState(&rasterizer);
+    info.setPColorBlendState(&blend);
+    info.setPMultisampleState(&multisample);
+    info.setPDepthStencilState(&depth);
+    info.setPDynamicState(&dynamic);
+    info.layout = vk::PipelineLayout(slot.layout);
 
-    auto pipeline_owner = m_device_owner->createGraphicsPipelines( nullptr, info );
-    if ( !pipeline_owner || pipeline_owner->empty() ) {
-        vkLog().debug( "vkCreateGraphicsPipelines 失败（{}）", desc.debug_name );
+    auto pipeline_owner = m_device_owner->createGraphicsPipelines(nullptr, info);
+    if (!pipeline_owner || pipeline_owner->empty()) {
+        vkLog().debug("vkCreateGraphicsPipelines 失败（{}）", desc.debug_name);
         return {};
     }
-    slot.pipeline_owner = std::move( ( *pipeline_owner )[0] );
-    slot.pipeline = static_cast<VkPipeline>( **slot.pipeline_owner );
+    slot.pipeline_owner = std::move((*pipeline_owner)[0]);
+    slot.pipeline = static_cast<VkPipeline>(**slot.pipeline_owner);
 
     const std::uint32_t index = m_pipelines.alloc(std::move(slot));
     PipelineHandle const result{.index = index, .generation = m_pipelines.generationOf(index)};
@@ -2751,48 +2764,48 @@ ComputePipelineRef VkDeviceImpl::createComputePipeline(const ComputePipelineDesc
     // 计算管线单独建 layout：图形 layout 是每个图形管线各自持有的，不存在可复用的设备级 layout。
     // set 布局用同一组 m_set_layouts，所以 set0/set1/set2 的绑定在两条路径上完全兼容。
     const std::array<vk::DescriptorSetLayout, 3> set_layouts{
-        vk::DescriptorSetLayout( m_set_layouts[0] ),
-        vk::DescriptorSetLayout( m_set_layouts[1] ),
-        vk::DescriptorSetLayout( m_set_layouts[2] ),
+        vk::DescriptorSetLayout(m_set_layouts[0]),
+        vk::DescriptorSetLayout(m_set_layouts[1]),
+        vk::DescriptorSetLayout(m_set_layouts[2]),
     };
     vk::PipelineLayoutCreateInfo layout_info{};
-    layout_info.setSetLayouts( set_layouts );
+    layout_info.setSetLayouts(set_layouts);
 
     vk::PushConstantRange push_range{};
-    if ( desc.push_constant_size > 0 ) {
+    if (desc.push_constant_size > 0) {
         push_range.stageFlags = vk::ShaderStageFlagBits::eCompute;
         push_range.offset = 0;
         push_range.size = desc.push_constant_size;
-        layout_info.setPushConstantRanges( push_range );
+        layout_info.setPushConstantRanges(push_range);
     }
 
     ComputePipelineSlot slot{};
     slot.push_constant_size = desc.push_constant_size;
-    auto layout_owner = m_device_owner->createPipelineLayout( layout_info );
-    if ( !layout_owner ) {
-        vkLog().debug( "vkCreatePipelineLayout(compute) 失败（{}）", desc.debug_name );
+    auto layout_owner = m_device_owner->createPipelineLayout(layout_info);
+    if (!layout_owner) {
+        vkLog().debug("vkCreatePipelineLayout(compute) 失败（{}）", desc.debug_name);
         return {};
     }
-    slot.layout_owner = std::move( *layout_owner );
-    slot.layout = static_cast<VkPipelineLayout>( **slot.layout_owner );
+    slot.layout_owner = std::move(*layout_owner);
+    slot.layout = static_cast<VkPipelineLayout>(**slot.layout_owner);
 
     vk::ComputePipelineCreateInfo info{};
     info.stage = vk::PipelineShaderStageCreateInfo{}
-                     .setStage( vk::ShaderStageFlagBits::eCompute )
-                     .setModule( vk::ShaderModule( shader->module ) )
-                     .setPName( shader->entry_point.c_str() );
-    info.layout = vk::PipelineLayout( slot.layout );
+                     .setStage(vk::ShaderStageFlagBits::eCompute)
+                     .setModule(vk::ShaderModule(shader->module))
+                     .setPName(shader->entry_point.c_str());
+    info.layout = vk::PipelineLayout(slot.layout);
     info.basePipelineHandle = nullptr;
     info.basePipelineIndex = -1;
 
-    auto pipeline_owner = m_device_owner->createComputePipelines( nullptr, info );
-    if ( !pipeline_owner || pipeline_owner->empty() ) {
+    auto pipeline_owner = m_device_owner->createComputePipelines(nullptr, info);
+    if (!pipeline_owner || pipeline_owner->empty()) {
         // check() 只打 debug；这里必须 error，否则上层拿到空句柄后静默没有计算效果。
-        vkLog().error( "vkCreateComputePipelines 失败（{}）", desc.debug_name );
+        vkLog().error("vkCreateComputePipelines 失败（{}）", desc.debug_name);
         return {};
     }
-    slot.pipeline_owner = std::move( ( *pipeline_owner )[0] );
-    slot.pipeline = static_cast<VkPipeline>( **slot.pipeline_owner );
+    slot.pipeline_owner = std::move((*pipeline_owner)[0]);
+    slot.pipeline = static_cast<VkPipeline>(**slot.pipeline_owner);
 
     const std::uint32_t index = m_compute_pipelines.alloc(std::move(slot));
     ComputePipelineHandle const handle{.index = index, .generation = m_compute_pipelines.generationOf(index)};
@@ -2968,7 +2981,7 @@ void VkDeviceImpl::readBuffer(BufferHandle handle, std::uint64_t offset, std::sp
     allocation.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
     // 明确要求 HOST_COHERENT：满足的话 memcpy 前不需要 vmaInvalidateAllocation，
     // 读回路径也就没有"忘了 invalidate 拿到旧数据"这种坑。
-    allocation.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    allocation.requiredFlags = static_cast<VkFlags>(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) | static_cast<VkFlags>(VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
     VkBuffer staging = VK_NULL_HANDLE;
     VmaAllocation staging_allocation = nullptr;
@@ -3045,9 +3058,9 @@ void VkDeviceImpl::updateTexture(TextureHandle handle, std::uint32_t layer, std:
         // 结果就是"上传成功但贴图全黑"，排查起来比崩溃还难受。
         .imageExtent = vk::Extent3D{slot->width, slot->height, 1},
     };
-    const vk::CommandBuffer upload_cb{ cmd };
-    upload_cb.copyBufferToImage( vk::Buffer(staging), vk::Image(slot->image),
-                                 vk::ImageLayout::eTransferDstOptimal, region );
+    const vk::CommandBuffer upload_cb{cmd};
+    upload_cb.copyBufferToImage(vk::Buffer(staging), vk::Image(slot->image), vk::ImageLayout::eTransferDstOptimal,
+                                region);
 
     transitionImage(cmd, slot->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                     VK_IMAGE_ASPECT_COLOR_BIT, slot->layers, slot->mips);
@@ -3055,9 +3068,8 @@ void VkDeviceImpl::updateTexture(TextureHandle handle, std::uint32_t layer, std:
     vmaDestroyBuffer(m_allocator, staging, staging_allocation);
 }
 
-void VkDeviceImpl::updateTextureRegion(TextureHandle handle, std::uint32_t layer, std::uint32_t x,
-                                       std::uint32_t y, std::uint32_t width, std::uint32_t height,
-                                       std::span<const std::byte> pixels,
+void VkDeviceImpl::updateTextureRegion(TextureHandle handle, std::uint32_t layer, std::uint32_t x, std::uint32_t y,
+                                       std::uint32_t width, std::uint32_t height, std::span<const std::byte> pixels,
                                        std::uint32_t row_pitch) {
     TextureSlot const* slot = textureSlot(handle);
     if (slot == nullptr || pixels.empty() || width == 0 || height == 0) {
@@ -3066,8 +3078,7 @@ void VkDeviceImpl::updateTextureRegion(TextureHandle handle, std::uint32_t layer
     // 调用方可能给 packed 子矩形（w*h*4），也可能给整行跨度（pitch*h）。
     // 按 row_pitch 读却拿到 packed 数据会越界读取，llvmpipe 上直接段错误。
     if (pixels.size() >= static_cast<std::size_t>(width) * height * 4U &&
-        pixels.size() <
-            static_cast<std::size_t>(row_pitch) * (height - 1U) + static_cast<std::size_t>(width) * 4U) {
+        pixels.size() < static_cast<std::size_t>(row_pitch) * (height - 1U) + static_cast<std::size_t>(width) * 4U) {
         row_pitch = width * 4U;
     }
 
@@ -3081,8 +3092,8 @@ void VkDeviceImpl::updateTextureRegion(TextureHandle handle, std::uint32_t layer
     VkBuffer staging = VK_NULL_HANDLE;
     VmaAllocation staging_allocation = nullptr;
     VmaAllocationInfo allocation_info{};
-    if (vmaCreateBuffer(m_allocator, &buffer_info, &allocation, &staging, &staging_allocation,
-                        &allocation_info) != VK_SUCCESS ||
+    if (vmaCreateBuffer(m_allocator, &buffer_info, &allocation, &staging, &staging_allocation, &allocation_info) !=
+            VK_SUCCESS ||
         allocation_info.pMappedData == nullptr) {
         if (staging != VK_NULL_HANDLE) {
             vmaDestroyBuffer(m_allocator, staging, staging_allocation);
@@ -3094,9 +3105,8 @@ void VkDeviceImpl::updateTextureRegion(TextureHandle handle, std::uint32_t layer
 
     VkCommandBuffer cmd = beginSingleTime();
     // 与整张上传不同，这里贴图已经处于"可采样"布局：离开它、拷完再回来。
-    transitionImage(cmd, slot->image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, slot->layers,
-                    slot->mips);
+    transitionImage(cmd, slot->image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_IMAGE_ASPECT_COLOR_BIT, slot->layers, slot->mips);
 
     const vk::BufferImageCopy region{
         .bufferOffset = 0,
@@ -3108,13 +3118,12 @@ void VkDeviceImpl::updateTextureRegion(TextureHandle handle, std::uint32_t layer
         .imageOffset = vk::Offset3D{static_cast<std::int32_t>(x), static_cast<std::int32_t>(y), 0},
         .imageExtent = vk::Extent3D{width, height, 1},
     };
-    const vk::CommandBuffer upload_cb{ cmd };
-    upload_cb.copyBufferToImage( vk::Buffer(staging), vk::Image(slot->image),
-                                 vk::ImageLayout::eTransferDstOptimal, region );
+    const vk::CommandBuffer upload_cb{cmd};
+    upload_cb.copyBufferToImage(vk::Buffer(staging), vk::Image(slot->image), vk::ImageLayout::eTransferDstOptimal,
+                                region);
 
-    transitionImage(cmd, slot->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
-                    slot->layers, slot->mips);
+    transitionImage(cmd, slot->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_IMAGE_ASPECT_COLOR_BIT, slot->layers, slot->mips);
     endSingleTime(cmd);
     vmaDestroyBuffer(m_allocator, staging, staging_allocation);
 }
@@ -3164,17 +3173,15 @@ void VkDeviceImpl::generateMipmaps(TextureHandle handle) {
     auto height = static_cast<std::int32_t>(slot->height);
     for (std::uint32_t level = 1; level < slot->mips; ++level) {
         vk::ImageBlit blit{};
-        blit.srcSubresource =
-            vk::ImageSubresourceLayers{vk::ImageAspectFlagBits::eColor, level - 1, 0, slot->layers};
+        blit.srcSubresource = vk::ImageSubresourceLayers{vk::ImageAspectFlagBits::eColor, level - 1, 0, slot->layers};
         blit.srcOffsets[1] = vk::Offset3D{width, height, 1};
         const std::int32_t next_width = width > 1 ? width / 2 : 1;
         const std::int32_t next_height = height > 1 ? height / 2 : 1;
         blit.dstSubresource = vk::ImageSubresourceLayers{vk::ImageAspectFlagBits::eColor, level, 0, slot->layers};
         blit.dstOffsets[1] = vk::Offset3D{next_width, next_height, 1};
-        const vk::CommandBuffer blit_cb{ cmd };
-        blit_cb.blitImage( vk::Image(slot->image), vk::ImageLayout::eTransferSrcOptimal,
-                           vk::Image(slot->image), vk::ImageLayout::eTransferDstOptimal, blit,
-                           vk::Filter::eLinear );
+        const vk::CommandBuffer blit_cb{cmd};
+        blit_cb.blitImage(vk::Image(slot->image), vk::ImageLayout::eTransferSrcOptimal, vk::Image(slot->image),
+                          vk::ImageLayout::eTransferDstOptimal, blit, vk::Filter::eLinear);
 
         width = next_width;
         height = next_height;
@@ -3199,7 +3206,7 @@ bool VkDeviceImpl::beginFrame() {
     }
 
     const std::uint32_t frame = m_frame_index;
-    (void)m_device_owner->waitForFences( vk::Fence( m_in_flight[frame] ), true, UINT64_MAX );
+    (void)m_device_owner->waitForFences(vk::Fence(m_in_flight[frame]), true, UINT64_MAX);
 
     VkResult const result = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX, m_image_available[frame],
                                                   VK_NULL_HANDLE, &m_image_index);
@@ -3212,7 +3219,7 @@ bool VkDeviceImpl::beginFrame() {
         return false;
     }
 
-    (void)m_device_owner->resetFences( vk::Fence( m_in_flight[frame] ) );
+    (void)m_device_owner->resetFences(vk::Fence(m_in_flight[frame]));
     if (m_descriptor_pool_owners[frame]) {
         (void)m_descriptor_pool_owners[frame]->reset({});
     }
@@ -3236,8 +3243,7 @@ bool VkDeviceImpl::beginFrame() {
     return true;
 }
 
-bool VkDeviceImpl::captureFrame(std::vector<std::byte>& out, std::uint32_t& width,
-                                std::uint32_t& height) {
+bool VkDeviceImpl::captureFrame(std::vector<std::byte>& out, std::uint32_t& width, std::uint32_t& height) {
     width = 0;
     height = 0;
     if (!m_frame_open || m_swapchain == VK_NULL_HANDLE || m_image_index >= m_swap_images.size()) {
@@ -3265,13 +3271,13 @@ bool VkDeviceImpl::captureFrame(std::vector<std::byte>& out, std::uint32_t& widt
     allocation.usage = VMA_MEMORY_USAGE_CPU_ONLY;
     allocation.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
     // 和 readBuffer 一样明确要求 HOST_COHERENT：读回前不需要再 invalidate。
-    allocation.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    allocation.requiredFlags = static_cast<VkFlags>(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) | static_cast<VkFlags>(VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
     VkBuffer staging = VK_NULL_HANDLE;
     VmaAllocation staging_allocation = nullptr;
     VmaAllocationInfo allocation_info{};
-    if (vmaCreateBuffer(m_allocator, &buffer_info, &allocation, &staging, &staging_allocation,
-                        &allocation_info) != VK_SUCCESS ||
+    if (vmaCreateBuffer(m_allocator, &buffer_info, &allocation, &staging, &staging_allocation, &allocation_info) !=
+            VK_SUCCESS ||
         allocation_info.pMappedData == nullptr) {
         vkLog().error("captureFrame: 创建 staging 缓冲失败（{} 字节）", size);
         if (staging != VK_NULL_HANDLE) {
@@ -3305,8 +3311,8 @@ bool VkDeviceImpl::captureFrame(std::vector<std::byte>& out, std::uint32_t& widt
     };
     to_transfer.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
     to_transfer.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    vkCmdPipelineBarrier(copy_commands, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &to_transfer);
+    vkCmdPipelineBarrier(copy_commands, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &to_transfer);
 
     const vk::BufferImageCopy region{
         .bufferOffset = 0,
@@ -3316,8 +3322,8 @@ bool VkDeviceImpl::captureFrame(std::vector<std::byte>& out, std::uint32_t& widt
         .imageOffset = vk::Offset3D{0, 0, 0},
         .imageExtent = vk::Extent3D{m_extent.width, m_extent.height, 1},
     };
-    const vk::CommandBuffer copy_cb{ copy_commands };
-    copy_cb.copyImageToBuffer( vk::Image(image), vk::ImageLayout::eTransferSrcOptimal, vk::Buffer(staging), region );
+    const vk::CommandBuffer copy_cb{copy_commands};
+    copy_cb.copyImageToBuffer(vk::Image(image), vk::ImageLayout::eTransferSrcOptimal, vk::Buffer(staging), region);
 
     // 拷贝完把图像交还呈现引擎；不加这一步，present 会拿到 TRANSFER_SRC 的布局。
     VkImageMemoryBarrier to_present = to_transfer;
@@ -3338,25 +3344,25 @@ bool VkDeviceImpl::captureFrame(std::vector<std::byte>& out, std::uint32_t& widt
     m_frame_objects[frame]->end();  // 幂等：调用方已经 end() 过时这里是空操作
     std::vector<vk::CommandBuffer> buffers;
     buffers.reserve(2U + m_secondary_commands.size());
-    buffers.push_back( vk::CommandBuffer( m_command_buffers[frame] ) );
-    for ( const VkCommandBuffer secondary : m_secondary_commands ) {
-        buffers.push_back( vk::CommandBuffer( secondary ) );
+    buffers.push_back(vk::CommandBuffer(m_command_buffers[frame]));
+    for (const VkCommandBuffer secondary : m_secondary_commands) {
+        buffers.push_back(vk::CommandBuffer(secondary));
     }
-    buffers.push_back( vk::CommandBuffer( copy_commands ) );
+    buffers.push_back(vk::CommandBuffer(copy_commands));
 
     vk::SubmitInfo submit{};
-    const vk::Semaphore wait_semaphore{ m_image_available[frame] };
-    const vk::PipelineStageFlags wait_stage{ vk::PipelineStageFlagBits::eColorAttachmentOutput };
-    const vk::Semaphore signal_semaphore{ m_render_finished[frame] };
-    submit.setWaitSemaphores( wait_semaphore );
-    submit.setWaitDstStageMask( wait_stage );
-    submit.setCommandBuffers( buffers );
-    submit.setSignalSemaphores( signal_semaphore );
+    const vk::Semaphore wait_semaphore{m_image_available[frame]};
+    const vk::PipelineStageFlags wait_stage{vk::PipelineStageFlagBits::eColorAttachmentOutput};
+    const vk::Semaphore signal_semaphore{m_render_finished[frame]};
+    submit.setWaitSemaphores(wait_semaphore);
+    submit.setWaitDstStageMask(wait_stage);
+    submit.setCommandBuffers(buffers);
+    submit.setSignalSemaphores(signal_semaphore);
 
-    const vk::Fence submit_fence{ m_in_flight[frame] };
-    const auto submit_result = m_queue_owner->submit( submit, submit_fence );
-    if ( !submit_result ) {
-        vkLog().error( "vkQueueSubmit(captureFrame) 失败：{}", static_cast<int>( submit_result.error() ) );
+    const vk::Fence submit_fence{m_in_flight[frame]};
+    const auto submit_result = m_queue_owner->submit(submit, submit_fence);
+    if (!submit_result) {
+        vkLog().error("vkQueueSubmit(captureFrame) 失败：{}", static_cast<int>(submit_result.error()));
         vkFreeCommandBuffers(m_device, m_command_pool, 1, &copy_commands);
         vmaDestroyBuffer(m_allocator, staging, staging_allocation);
         return false;
@@ -3378,8 +3384,7 @@ bool VkDeviceImpl::captureFrame(std::vector<std::byte>& out, std::uint32_t& widt
     height = m_extent.height;
     out.resize(static_cast<std::size_t>(size));
 
-    const bool swap_red_blue =
-        m_color_format == VK_FORMAT_B8G8R8A8_UNORM || m_color_format == VK_FORMAT_B8G8R8A8_SRGB;
+    const bool swap_red_blue = m_color_format == VK_FORMAT_B8G8R8A8_UNORM || m_color_format == VK_FORMAT_B8G8R8A8_SRGB;
     const auto* source = static_cast<const std::uint8_t*>(allocation_info.pMappedData);
     auto* target = reinterpret_cast<std::uint8_t*>(out.data());
     const std::size_t row_bytes = static_cast<std::size_t>(width) * 4U;
@@ -3421,24 +3426,24 @@ void VkDeviceImpl::endFrame() {
         // 主缓冲在前，submit() 追加的次级缓冲按提交顺序跟在后面，一次性进队。
         std::vector<vk::CommandBuffer> buffers;
         buffers.reserve(1 + m_secondary_commands.size());
-        buffers.push_back( vk::CommandBuffer( m_command_buffers[frame] ) );
-        for ( const VkCommandBuffer secondary : m_secondary_commands ) {
-            buffers.push_back( vk::CommandBuffer( secondary ) );
+        buffers.push_back(vk::CommandBuffer(m_command_buffers[frame]));
+        for (const VkCommandBuffer secondary : m_secondary_commands) {
+            buffers.push_back(vk::CommandBuffer(secondary));
         }
 
         vk::SubmitInfo submit{};
-        const vk::Semaphore wait_semaphore{ m_image_available[frame] };
-        const vk::PipelineStageFlags wait_stage{ vk::PipelineStageFlagBits::eColorAttachmentOutput };
-        const vk::Semaphore signal_semaphore{ present_semaphore };
-        submit.setWaitSemaphores( wait_semaphore );
-        submit.setWaitDstStageMask( wait_stage );
-        submit.setCommandBuffers( buffers );
-        submit.setSignalSemaphores( signal_semaphore );
+        const vk::Semaphore wait_semaphore{m_image_available[frame]};
+        const vk::PipelineStageFlags wait_stage{vk::PipelineStageFlagBits::eColorAttachmentOutput};
+        const vk::Semaphore signal_semaphore{present_semaphore};
+        submit.setWaitSemaphores(wait_semaphore);
+        submit.setWaitDstStageMask(wait_stage);
+        submit.setCommandBuffers(buffers);
+        submit.setSignalSemaphores(signal_semaphore);
 
-        const vk::Fence submit_fence{ m_in_flight[frame] };
-        const auto submit_result = m_queue_owner->submit( submit, submit_fence );
-        if ( !submit_result ) {
-            vkLog().error( "vkQueueSubmit 失败：{}", static_cast<int>( submit_result.error() ) );
+        const vk::Fence submit_fence{m_in_flight[frame]};
+        const auto submit_result = m_queue_owner->submit(submit, submit_fence);
+        if (!submit_result) {
+            vkLog().error("vkQueueSubmit 失败：{}", static_cast<int>(submit_result.error()));
             m_secondary_commands.clear();
             m_frame_open = false;
             m_frame_submitted = false;
@@ -3448,13 +3453,13 @@ void VkDeviceImpl::endFrame() {
     }
 
     vk::PresentInfoKHR present{};
-    const vk::Semaphore present_wait{ present_semaphore };
-    const vk::SwapchainKHR present_swapchain{ m_swapchain };
-    present.setWaitSemaphores( present_wait );
-    present.setSwapchains( present_swapchain );
-    present.setImageIndices( m_image_index );
+    const vk::Semaphore present_wait{present_semaphore};
+    const vk::SwapchainKHR present_swapchain{m_swapchain};
+    present.setWaitSemaphores(present_wait);
+    present.setSwapchains(present_swapchain);
+    present.setImageIndices(m_image_index);
 
-    const vk::Result result = m_queue_owner->presentKHR( present );
+    const vk::Result result = m_queue_owner->presentKHR(present);
     if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR) {
         recreateSwapchain();
     }
@@ -3480,7 +3485,9 @@ void VkDeviceImpl::submit(ICommandBuffer& commands) {
 
 void VkDeviceImpl::waitIdle() {
     if (m_device != VK_NULL_HANDLE) {
-    if ( m_device_owner ) { (void)m_device_owner->waitIdle(); }
+        if (m_device_owner) {
+            (void)m_device_owner->waitIdle();
+        }
     }
 }
 

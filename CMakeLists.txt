@@ -1,5 +1,14 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(mycraft VERSION 0.5.0 LANGUAGES C CXX)
+
+# ---- 仓库自带的 CMake 模块 ----
+# 必须在任何 find_package 之前挂上：scripts/verify-linux.sh 用 dpkg 解包装 stb，
+# 那种前缀里没有 CMake 包配置，find_package(Stb) 只能靠 cmake/FindStb.cmake 找到头。
+# Pch.cmake 只定义函数，提前 include 是为了子目录（mycraft/、mycraft-game/）也能用。
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+# 用绝对路径 include：这里只加载一次，不依赖 CMAKE_MODULE_PATH 的搜索语义。
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pch.cmake")
+
 # =============================================================================
 # 1. 全局配置
 # =============================================================================
@@ -71,8 +80,10 @@ find_package(glm                 CONFIG REQUIRED)  # 数学是引擎内核依赖
 find_package(Threads             REQUIRED)         # 区块生成线程/日志线程：Linux 上要显式 -pthread
 # ---- 图形：只有开了 RHI 才找 ------------------------------------------
 if(MYCRAFT_GRAPHICS)
-    # 贴图解码（PNG -> 2D 数组）
-    find_package(SDL3_image CONFIG REQUIRED)
+    # 贴图编解码（PNG/JPEG -> 2D 数组、RGBA -> PNG）。stb 只有头文件、没有
+    # imported target，只能拿 ${Stb_INCLUDE_DIR} 加 include 目录。查找逻辑在
+    # cmake/FindStb.cmake（vcpkg 与 dpkg 两种前缀布局共用一份）。
+    find_package(Stb REQUIRED)
 endif()
 if(MC_ENABLE_RHI_GL)
     find_package(glad CONFIG REQUIRED)

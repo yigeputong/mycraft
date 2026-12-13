@@ -1,15 +1,12 @@
 #include "MyCraft/asset.hpp"
 
-#include <SDL3/SDL_error.h>
-#include <SDL3/SDL_iostream.h>
-#include <SDL3/SDL_pixels.h>
-#include <SDL3/SDL_surface.h>
-#include <SDL3_image/SDL_image.h>
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <string>
+
+#include <stb_image.h>
 
 #include "MyCraft/core.hpp"
 #include "MyCraft/platform.hpp"
@@ -37,44 +34,31 @@ const char* stageSuffix(ShaderStage stage) {
 }  // namespace
 
 Expected<Image> loadImage(std::string_view path) {
-    const std::string path_string{path};
     const std::string resolved = resolvePath(path);
     const auto bytes = readFileBytes(resolved);
     if (!bytes.has_value()) {
         return failAs<Image>(bytes.error().message);
     }
 
-    SDL_IOStream* stream = SDL_IOFromConstMem(bytes->data(), bytes->size());
-    if (stream == nullptr) {
-        return failAs<Image>("SDL_IOFromConstMem failed: " + std::string(SDL_GetError()));
-    }
-
-    SDL_Surface* loaded = IMG_Load_IO(stream, true);
-    if (loaded == nullptr) {
-        return failAs<Image>("decode failed: " + std::string(SDL_GetError()) + " (" + resolved + ")");
-    }
-
-    SDL_Surface* converted = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_ABGR8888);
-    SDL_DestroySurface(loaded);
-    if (converted == nullptr) {
-        return failAs<Image>("pixel format conversion failed: " + std::string(SDL_GetError()));
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    // req_comp = 4：stb 直接给 R,G,B,A，内存序与旧路径的 SDL_PIXELFORMAT_ABGR8888 一致，
+    // 所以这里只做一次拷贝、不加 swizzle。
+    // 不翻转：stb 的首行就是"视觉上的顶行"，而引擎约定"贴图第 0 行 = 画面上边"
+    // （裁剪空间 Y 向下，与 D3D/Vulkan 一致）。两者顺序本来就相同。
+    stbi_uc* pixels = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes->data()),
+                                            static_cast<int>(bytes->size()), &width, &height, &channels, 4);
+    if (pixels == nullptr) {
+        return failAs<Image>("decode failed: " + std::string(stbi_failure_reason()) + " (" + resolved + ")");
     }
 
     Image image{};
-    image.width = static_cast<std::uint32_t>(converted->w);
-    image.height = static_cast<std::uint32_t>(converted->h);
+    image.width = static_cast<std::uint32_t>(width);
+    image.height = static_cast<std::uint32_t>(height);
     image.rgba.resize(static_cast<std::size_t>(image.width) * image.height * 4);
-
-    const auto* source = static_cast<const std::byte*>(converted->pixels);
-    const std::size_t row_bytes = static_cast<std::size_t>(image.width) * 4;
-    for (std::uint32_t row = 0; row < image.height; ++row) {
-        const std::byte* src_row = source + (static_cast<std::ptrdiff_t>(row) * converted->pitch);
-        // 不翻转：图像格式的首行就是"视觉上的顶行"，而引擎约定"贴图第 0 行 = 画面上边"
-        // （裁剪空间 Y 向下，与 D3D/Vulkan 一致）。两者顺序本来就相同。
-        std::byte* dst_row = image.rgba.data() + (static_cast<std::ptrdiff_t>(row) * row_bytes);
-        std::copy(src_row, src_row + row_bytes, dst_row);
-    }
-    SDL_DestroySurface(converted);
+    std::memcpy(image.rgba.data(), pixels, image.rgba.size());
+    stbi_image_free(pixels);
 
     if (!image.valid()) {
         return failAs<Image>("decoded image is empty: " + resolved);

@@ -48,6 +48,8 @@
         target_link_libraries(mycraft PRIVATE mc nlohmann_json::nlohmann_json
                                                  project_options project_sanitizer)
         target_compile_definitions(mycraft PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
+        # 25 个 TU，本轮 PCH 收益的主要来源。
+        mc_enable_pch(mycraft)
 
         # 地形着色器：HLSL 源 → DXC → 后端产物，再接进 assets/shaders。
         set(MYCRAFT_NEXT_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/next_shaders)
@@ -111,6 +113,7 @@ endif()
     target_compile_definitions(mc-test-world PRIVATE
         MC_GAME_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
     )
+    mc_enable_pch(mc-test-world)
     add_test(NAME world COMMAND mc-test-world)
 
     # 实体层：掉落物的物理与拾取。只依赖 TerrainWorld 的方块查询，不碰 GPU。
@@ -128,6 +131,7 @@ endif()
     target_compile_definitions(mc-test-entity PRIVATE
         MC_GAME_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
     )
+    mc_enable_pch(mc-test-entity)
     add_test(NAME entity COMMAND mc-test-entity)
 
     # 天空：昼夜循环的纯 CPU 公式（与着色器同源，不碰 GPU）。
@@ -156,6 +160,7 @@ endif()
     target_compile_definitions(mc-test-pig PRIVATE
         MC_GAME_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
     )
+    mc_enable_pch(mc-test-pig)
     add_test(NAME pig COMMAND mc-test-pig)
 
     # 玩家盒体：皮肤 UV 与模型尺寸（纯 CPU）。
@@ -211,6 +216,8 @@ target_link_libraries(mycraft-server
         project_options
         project_sanitizer
 )
+# 9 个 TU（含 TerrainWorld / 生成器），纯 CPU 但每个都带 nlohmann。
+mc_enable_pch(mycraft-server)
 endif()
 add_custom_command(TARGET mycraft-server POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory

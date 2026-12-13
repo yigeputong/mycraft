@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <MyCraft/imgui_util.hpp>
 #include <imgui.h>
 #include <span>
 #include <string>
@@ -80,7 +81,7 @@ bool ImGuiRenderer::initialize(IDevice& device, Backend backend) {
 
     // 声明支持动态纹理：字体按需光栅化（新字号出现时重新烘焙一小块图集）
     // 完全靠这条标志，不声明的话 ImGui 只能拉伸已烘焙的那一档位图。
-    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    ImGui::GetIO().BackendFlags = mcOrFlags(ImGui::GetIO().BackendFlags, ImGuiBackendFlags_RendererHasTextures);
 
     // Vulkan 吃 SPIR-V；OpenGL 吃 SPIRV-Cross 转出来的 GLSL 文本（GL 的 SPIR-V 路径对
     // 独立纹理/采样器支持不好）。这里不依赖 asset 模块，所以自己拼两条路径。
@@ -340,9 +341,9 @@ bool ImGuiRenderer::addPass(SceneFrame& frame, std::uint32_t width, std::uint32_
             target.v = source.uv.y;
             const ImU32 color = source.col;
             target.r = static_cast<float>(color & 0xFFU) / 255.0F;
-            target.g = static_cast<float>((color >> 8) & 0xFFU) / 255.0F;
-            target.b = static_cast<float>((color >> 16) & 0xFFU) / 255.0F;
-            target.a = static_cast<float>((color >> 24) & 0xFFU) / 255.0F;
+            target.g = static_cast<float>((color >> 8U) & 0xFFU) / 255.0F;
+            target.b = static_cast<float>((color >> 16U) & 0xFFU) / 255.0F;
+            target.a = static_cast<float>((color >> 24U) & 0xFFU) / 255.0F;
         }
         vertices += list->VtxBuffer.Size;
         std::memcpy(indices, list->IdxBuffer.Data, sizeof(ImDrawIdx) * static_cast<std::size_t>(list->IdxBuffer.Size));

@@ -14,11 +14,15 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <MyCraft/imgui_util.hpp>
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
 #include <string>
 #include <unordered_set>
 #include <utility>
+
+using mc::mcCol32;
+using mc::mcOrFlags;
 
 // 旧目标用 MYCRAFT_VERSION，新目标用 MYCRAFT_ENGINE_VERSION。
 // 两个宏谁在就用谁，都没有时给个占位，保证单独编译 Ui.cpp 不会断。
@@ -40,13 +44,13 @@ void DrawItemIcon(ImDrawList* dl, const Frame& frame, const mc::GameData& data,
                   const mc::ItemStack& stack, const ImVec2& min, const ImVec2& size) {
     const ImVec2 max(min.x + size.x, min.y + size.y);
     if (frame.icon_sheet == nullptr || frame.icon_columns <= 0 || frame.icon_rows <= 0) {
-        dl->AddRectFilled(min, max, IM_COL32(150, 150, 150, 255));
+        dl->AddRectFilled(min, max, mcCol32(150, 150, 150, 255));
         return;
     }
 
     const mc::BlockId block = data.GetItem(stack.type).placeBlock;
     if (block == mc::AIR_ID || block == mc::UNKNOWN_ID) {
-        dl->AddRectFilled(min, max, IM_COL32(150, 150, 150, 255));
+        dl->AddRectFilled(min, max, mcCol32(150, 150, 150, 255));
         return;
     }
 
@@ -55,7 +59,7 @@ void DrawItemIcon(ImDrawList* dl, const Frame& frame, const mc::GameData& data,
     const int column = static_cast<int>(block) % columns;
     const int row = static_cast<int>(block) / columns;
     if (row >= rows) {
-        dl->AddRectFilled(min, max, IM_COL32(150, 150, 150, 255));
+        dl->AddRectFilled(min, max, mcCol32(150, 150, 150, 255));
         return;
     }
 
@@ -131,7 +135,7 @@ std::string ellipsizeToWidth(const std::string& text, float maxWidth) {
     while (!out.empty() && ImGui::CalcTextSize(out.c_str()).x + ellipsisWidth > maxWidth) {
         // 按 UTF-8 码点回退，避免把中文切成半个字符
         std::size_t cut = out.size() - 1;
-        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) {
+        while (cut > 0 && (static_cast<std::uint32_t>(static_cast<unsigned char>(out[cut])) & 0xC0U) == 0x80U) {
             --cut;
         }
         out.erase(cut);
@@ -205,7 +209,7 @@ bool drawButton(const char* label, ImVec2 size) {
     ImVec2 textPos = ImVec2(pos.x + (size.x - textSize.x) * 0.5f, pos.y + (size.y - textSize.y) * 0.5f);
 
     // 内部调用 drawTextWithShadow 已经自动处理了 Alpha
-    drawTextWithShadow(dl, textPos, IM_COL32(255, 255, 255, 255), label);
+    drawTextWithShadow(dl, textPos, mcCol32(255, 255, 255, 255), label);
 
     return clicked;
 }
@@ -216,7 +220,7 @@ void drawRotatedText(ImDrawList* dl, ImVec2 center, const char* text, float angl
 
     int vtxStart = dl->VtxBuffer.Size;
     float offset = ImGui::GetFontSize() * 0.1f;
-    dl->AddText(ImVec2(pos.x + offset, pos.y + offset), IM_COL32(30, 30, 30, 255), text);
+    dl->AddText(ImVec2(pos.x + offset, pos.y + offset), mcCol32(30, 30, 30, 255), text);
     dl->AddText(pos, color, text);
     int vtxEnd = dl->VtxBuffer.Size;
 
@@ -241,27 +245,27 @@ void drawRotatedText(ImDrawList* dl, ImVec2 center, const char* text, float angl
     std::string name = def.displayName;
 
     // 兼容处理：由于 ImGui 不支持直接采样 Texture Array，暂时用大色块代替
-    ImU32 topColor = IM_COL32(150, 150, 150, 255);
-    ImU32 sideColor = IM_COL32(100, 100, 100, 255);
+    ImU32 topColor = mcCol32(150, 150, 150, 255);
+    ImU32 sideColor = mcCol32(100, 100, 100, 255);
 
     if (name.find("grass") != std::string::npos) {
-        topColor = IM_COL32(88, 160, 70, 255);   // 草绿
-        sideColor = IM_COL32(110, 75, 50, 255);  // 泥土棕
+        topColor = mcCol32(88, 160, 70, 255);   // 草绿
+        sideColor = mcCol32(110, 75, 50, 255);  // 泥土棕
     } else if (name.find("dirt") != std::string::npos) {
-        topColor = IM_COL32(110, 75, 50, 255);
-        sideColor = IM_COL32(90, 60, 40, 255);
+        topColor = mcCol32(110, 75, 50, 255);
+        sideColor = mcCol32(90, 60, 40, 255);
     } else if (name.find("sand") != std::string::npos) {
-        topColor = IM_COL32(220, 210, 160, 255);
-        sideColor = IM_COL32(190, 180, 130, 255);
+        topColor = mcCol32(220, 210, 160, 255);
+        sideColor = mcCol32(190, 180, 130, 255);
     } else if (name.find("stone") != std::string::npos) {
-        topColor = IM_COL32(128, 128, 128, 255);
-        sideColor = IM_COL32(100, 100, 100, 255);
+        topColor = mcCol32(128, 128, 128, 255);
+        sideColor = mcCol32(100, 100, 100, 255);
     } else if (name.find("torch") != std::string::npos) {
-        topColor = IM_COL32(255, 200, 50, 255);
-        sideColor = IM_COL32(150, 100, 50, 255);
+        topColor = mcCol32(255, 200, 50, 255);
+        sideColor = mcCol32(150, 100, 50, 255);
     } else if (name.find("water") != std::string::npos) {
-        topColor = IM_COL32(63, 118, 228, 255);
-        sideColor = IM_COL32(40, 90, 180, 255);
+        topColor = mcCol32(63, 118, 228, 255);
+        sideColor = mcCol32(40, 90, 180, 255);
     }
 
     float w = size * 0.5f;
@@ -280,7 +284,7 @@ void drawRotatedText(ImDrawList* dl, ImVec2 center, const char* text, float angl
                       sideColor);
     // 右侧面
     dl->AddQuadFilled(ImVec2(cx, midY - h), ImVec2(cx + w, midY), ImVec2(cx + w, midY + d), ImVec2(cx, midY - h + d),
-                      IM_COL32(80, 80, 80, 255));
+                      mcCol32(80, 80, 80, 255));
     // 顶面
     dl->AddQuadFilled(ImVec2(cx, topY), ImVec2(cx + w, midY), ImVec2(cx, botY), ImVec2(cx - w, midY), topColor);
 }
@@ -288,13 +292,13 @@ void drawRotatedText(ImDrawList* dl, ImVec2 center, const char* text, float angl
 void drawMainMenu(State& state, Actions& actions, const Frame& frame, const mc::GameData& data) {
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 160));
+    dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, mcCol32(0, 0, 0, 160));
 
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
     ImGui::Begin("##MainMenuRoot", nullptr,
-                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                     ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
+                 mcOrFlags(ImGuiWindowFlags_NoTitleBar, ImGuiWindowFlags_NoResize, ImGuiWindowFlags_NoMove,
+                           ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoBackground));
 
     float fontSize = ImGui::GetFontSize();
     float safeTop = 0.0f, safeBottom = 0.0f;
@@ -342,14 +346,14 @@ void drawMainMenu(State& state, Actions& actions, const Frame& frame, const mc::
     ImVec2 titlePos = ImVec2(std::floor((io.DisplaySize.x - titleSize.x) * 0.5f), std::floor(blockStartY));
 
     ImGui::PushFont(ImGui::GetFont(), titleFontSize);
-    drawTextWithShadow(ImGui::GetWindowDrawList(), titlePos, IM_COL32(200, 200, 200, 255), "MYCRAFT");
+    drawTextWithShadow(ImGui::GetWindowDrawList(), titlePos, mcCol32(200, 200, 200, 255), "MYCRAFT");
     ImGui::PopFont();
 
     const char* splash = tr(data, "menu.splash");
     float splashAngle = -0.3f;
     ImVec2 splashCenter(titlePos.x + titleSize.x - fontSize * 2.0f,
                         titlePos.y + titleSize.y - fontSize * 0.15f);
-    drawRotatedText(ImGui::GetWindowDrawList(), splashCenter, splash, splashAngle, IM_COL32(255, 255, 0, 255));
+    drawRotatedText(ImGui::GetWindowDrawList(), splashCenter, splash, splashAngle, mcCol32(255, 255, 0, 255));
 
     float buttonsStartY = blockStartY + titleSize.y + titleToButtonsSpace;
 
@@ -396,7 +400,7 @@ void drawMainMenu(State& state, Actions& actions, const Frame& frame, const mc::
     const char* versionStr = "Mycraft v" MYCRAFT_VERSION;
     ImVec2 versionSize = ImGui::CalcTextSize(versionStr);
     ImGui::GetWindowDrawList()->AddText(ImVec2((io.DisplaySize.x - versionSize.x) * 0.5f, bottomTextY),
-                                        IM_COL32(150, 150, 150, 255), versionStr);
+                                        mcCol32(150, 150, 150, 255), versionStr);
 
     ImGui::End();
 
@@ -430,13 +434,13 @@ void drawMainMenu(State& state, Actions& actions, const Frame& frame, const mc::
 void drawWorldSelectMenu(State& state, Actions& actions, const Frame& frame, const mc::GameData& data) {
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* bg_dl = ImGui::GetBackgroundDrawList();
-    bg_dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 180));
+    bg_dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, mcCol32(0, 0, 0, 180));
 
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
     ImGui::Begin("##WorldSelectRoot", nullptr,
-                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                     ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
+                 mcOrFlags(ImGuiWindowFlags_NoTitleBar, ImGuiWindowFlags_NoResize, ImGuiWindowFlags_NoMove,
+                           ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoBackground));
 
     const float fontSize = ImGui::GetFontSize();
     ImGuiStyle& style = ImGui::GetStyle();
@@ -601,21 +605,21 @@ void drawWorldSelectMenu(State& state, Actions& actions, const Frame& frame, con
                 bool hovered = ImGui::IsItemHovered();
                 bool selected = (state.selected_world_id == meta.id);
 
-                ImU32 cardBg = selected ? IM_COL32(80, 80, 80, 255)
-                                        : (hovered ? IM_COL32(60, 60, 60, 255) : IM_COL32(30, 30, 30, 255));
+                ImU32 cardBg = selected ? mcCol32(80, 80, 80, 255)
+                                        : (hovered ? mcCol32(60, 60, 60, 255) : mcCol32(30, 30, 30, 255));
                 dl->AddRectFilled(cardPos, ImVec2(cardPos.x + itemWidth, cardPos.y + itemHeight), cardBg);
 
                 if (selected) {
                     dl->AddRect(cardPos, ImVec2(cardPos.x + itemWidth, cardPos.y + itemHeight),
-                                IM_COL32(255, 255, 255, 255), 0.0f, 0, 3.0f);
+                                mcCol32(255, 255, 255, 255), 0.0f, 0, 3.0f);
                 }
 
                 float textX = cardPos.x + spacing;
-                dl->AddText(ImVec2(textX, cardPos.y + fontSize * 0.8f), IM_COL32(255, 255, 255, 255),
+                dl->AddText(ImVec2(textX, cardPos.y + fontSize * 0.8f), mcCol32(255, 255, 255, 255),
                             meta.name.c_str());
 
                 std::string details = data.LangF("world.summary", meta.seed, formatTimeAgo(meta.last_played, data));
-                dl->AddText(ImVec2(textX, cardPos.y + fontSize * 2.5f), IM_COL32(200, 200, 200, 255), details.c_str());
+                dl->AddText(ImVec2(textX, cardPos.y + fontSize * 2.5f), mcCol32(200, 200, 200, 255), details.c_str());
 
                 ImGui::Dummy(ImVec2(0, fontSize * 0.5f));
                 ImGui::PopID();
@@ -739,8 +743,8 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
     ImGui::Begin("##SettingsRoot", nullptr,
-                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
+                 mcOrFlags(ImGuiWindowFlags_NoTitleBar, ImGuiWindowFlags_NoResize, ImGuiWindowFlags_NoMove,
+                           ImGuiWindowFlags_NoCollapse, ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoBackground));
 
     const float fontSize = ImGui::GetFontSize();
     const float padding = fontSize * PADDING_RATIO;
@@ -1163,7 +1167,7 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
                      "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator");
             LinkItem("Assimp (3D Model Loader)", "assimp/assimp", "https://github.com/assimp/assimp");
             LinkItem("nlohmann/json", "nlohmann/json", "https://github.com/nlohmann/json");
-            LinkItem("SDL_image", "libsdl-org/SDL_image", "https://github.com/libsdl-org/SDL_image");
+            LinkItem("stb (stb_image / stb_image_write)", "nothings/stb", "https://github.com/nothings/stb");
             LinkItem("SDL_net", "libsdl-org/SDL_net", "https://github.com/libsdl-org/SDL_net");
             LinkItem("libiconv", "GNU libiconv", "https://savannah.gnu.org/projects/libiconv/");
             LinkItem("vcpkg (C++ Package Manager)", "microsoft/vcpkg", "https://github.com/microsoft/vcpkg");
@@ -1199,7 +1203,7 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
     if (!state.inventory_open) {
         ImVec2 center(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
         float LEN = fontSize * 0.6f, THICK = fontSize * 0.15f, GAP = fontSize * 0.15f;
-        ImU32 color = IM_COL32(255, 255, 255, 200);
+        ImU32 color = mcCol32(255, 255, 255, 200);
         dl->AddLine(ImVec2(center.x - GAP - LEN, center.y), ImVec2(center.x - GAP, center.y), color, THICK);
         dl->AddLine(ImVec2(center.x + GAP, center.y), ImVec2(center.x + GAP + LEN, center.y), color, THICK);
         dl->AddLine(ImVec2(center.x, center.y - GAP - LEN), ImVec2(center.x, center.y - GAP), color, THICK);
@@ -1214,8 +1218,8 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
                 ImVec2 textPos = ImVec2(center.x - textSize.x * 0.5f, center.y + GAP + LEN + fontSize * 0.5f);
                 dl->AddRectFilled(ImVec2(textPos.x - 4, textPos.y - 2),
                                   ImVec2(textPos.x + textSize.x + 4, textPos.y + textSize.y + 2),
-                                  IM_COL32(0, 0, 0, 150));
-                dl->AddText(textPos, IM_COL32(255, 255, 255, 255), name.c_str());
+                                  mcCol32(0, 0, 0, 150));
+                dl->AddText(textPos, mcCol32(255, 255, 255, 255), name.c_str());
             }
         }
     }
@@ -1265,9 +1269,9 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
             state.hotbar_index = static_cast<std::uint8_t>(i);
         }
 
-        ImU32 bg = (i == state.hotbar_index) ? IM_COL32(255, 255, 255, 200) : IM_COL32(0, 0, 0, 120);
+        ImU32 bg = (i == state.hotbar_index) ? mcCol32(255, 255, 255, 200) : mcCol32(0, 0, 0, 120);
         dl->AddRectFilled(p0, p1, bg);
-        dl->AddRect(p0, p1, IM_COL32(255, 255, 255, 255), 0, 0, 2.0f);
+        dl->AddRect(p0, p1, mcCol32(255, 255, 255, 255), 0, 0, 2.0f);
 
         // 从合并后的 inventory 读取前 9 格
         const auto& slot = state.inventory[i];
@@ -1284,7 +1288,7 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
             std::snprintf(cnt, sizeof(cnt), "%d", slot.count);
             const ImVec2 cntSize = ImGui::CalcTextSize(cnt);
             dl->AddText(ImVec2(x + SLOT - cntSize.x - 2.0f, y + fontSize * 0.15f),
-                        IM_COL32(255, 255, 255, 255), cnt);
+                        mcCol32(255, 255, 255, 255), cnt);
         }
     }
 
@@ -1297,7 +1301,7 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
             va_end(args);
             ImVec2 textSize = ImGui::CalcTextSize(buf);
             dl->AddRectFilled(ImVec2(x - 4, y - 1), ImVec2(x + textSize.x + 4, y + textSize.y + 1),
-                              IM_COL32(0, 0, 0, 130));
+                              mcCol32(0, 0, 0, 130));
             dl->AddText(ImVec2(x, y), color, buf);
         };
         auto DrawLineBgRight = [&](float rightX, float y, ImU32 color, const char* fmt, ...) {
@@ -1308,14 +1312,14 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
             va_end(args);
             ImVec2 textSize = ImGui::CalcTextSize(buf);
             float x = rightX - textSize.x;
-            dl->AddRectFilled(ImVec2(x - 4, y - 1), ImVec2(rightX + 4, y + textSize.y + 1), IM_COL32(0, 0, 0, 130));
+            dl->AddRectFilled(ImVec2(x - 4, y - 1), ImVec2(rightX + 4, y + textSize.y + 1), mcCol32(0, 0, 0, 130));
             dl->AddText(ImVec2(x, y), color, buf);
         };
 
         float dbgY = safeTop + fontSize * 0.5f;
         float lineHeight = ImGui::GetTextLineHeight() + 4.0f;
-        ImU32 white = IM_COL32(255, 255, 255, 255), green = IM_COL32(85, 255, 85, 255),
-              yellow = IM_COL32(255, 255, 85, 255);
+        ImU32 white = mcCol32(255, 255, 255, 255), green = mcCol32(85, 255, 85, 255),
+              yellow = mcCol32(255, 255, 85, 255);
 
         float leftX = safeSide + fontSize * 0.8f;
         DrawLineBgLeft(leftX, dbgY, green, "Mycraft v" MYCRAFT_VERSION);
@@ -1334,7 +1338,10 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
         dbgY += lineHeight;
         DrawLineBgLeft(leftX, dbgY, white, "Block: %d, %d, %d", bx, by, bz);
         dbgY += lineHeight;
-        DrawLineBgLeft(leftX, dbgY, white, "Chunk: %d, %d", bx >> 4, bz >> 4);
+        // 手写 floor 除法：与对负数做算术右移完全等价，又不触发有符号位运算告警。
+        const int chunkX = bx / 16 - (bx % 16 < 0 ? 1 : 0);
+        const int chunkZ = bz / 16 - (bz % 16 < 0 ? 1 : 0);
+        DrawLineBgLeft(leftX, dbgY, white, "Chunk: %d, %d", chunkX, chunkZ);
         dbgY += lineHeight;
         // ★ 玩家朝向
         DrawLineBgLeft(leftX, dbgY, white, "Yaw / Pitch: %.1f / %.1f", playerYaw, playerPitch);
@@ -1396,15 +1403,15 @@ void drawHud(State& state, const Frame& frame, const mc::GameData& data) {
         const float panelHeight = static_cast<float>(count + 1) * lineHeight + lineHeight;
         const ImVec2 panelMin(io.DisplaySize.x * 0.5f - panelWidth * 0.5f, safeTop + fontSize * 1.5f);
         const ImVec2 panelMax(panelMin.x + panelWidth, panelMin.y + panelHeight);
-        dl->AddRectFilled(panelMin, panelMax, IM_COL32(0, 0, 0, 140));
-        dl->AddRect(panelMin, panelMax, IM_COL32(255, 255, 255, 110));
+        dl->AddRectFilled(panelMin, panelMax, mcCol32(0, 0, 0, 140));
+        dl->AddRect(panelMin, panelMax, mcCol32(255, 255, 255, 110));
         float nameY = panelMin.y + lineHeight * 0.5f;
         char header[64];
         std::snprintf(header, sizeof(header), "Players: %d", count);
-        dl->AddText(ImVec2(panelMin.x + fontSize * 0.6f, nameY), IM_COL32(255, 255, 80, 255), header);
+        dl->AddText(ImVec2(panelMin.x + fontSize * 0.6f, nameY), mcCol32(255, 255, 80, 255), header);
         nameY += lineHeight;
         for (const std::string& name : state.online_players) {
-            dl->AddText(ImVec2(panelMin.x + fontSize * 0.6f, nameY), IM_COL32(255, 255, 255, 255),
+            dl->AddText(ImVec2(panelMin.x + fontSize * 0.6f, nameY), mcCol32(255, 255, 255, 255),
                         name.c_str());
             nameY += lineHeight;
         }
@@ -1431,8 +1438,8 @@ void drawInventory(State& state, Actions& actions, const Frame& frame, const mc:
     // 标题随语言变，但 ### 后面的 ID 固定，窗口身份不跟着语言漂
     const std::string inventoryTitle = std::string(tr(data, "inventory.title")) + "###inventory";
     if (ImGui::Begin(inventoryTitle.c_str(), nullptr,
-                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
-                         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+                     mcOrFlags(ImGuiWindowFlags_NoTitleBar, ImGuiWindowFlags_NoResize, ImGuiWindowFlags_NoScrollbar,
+                               ImGuiWindowFlags_AlwaysAutoResize, ImGuiWindowFlags_NoSavedSettings))) {
         const float SLOT_SIZE = 50.0f;
         const float GAP = 4.0f;
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -1442,14 +1449,14 @@ void drawInventory(State& state, Actions& actions, const Frame& frame, const mc:
             ImVec2 pos = ImGui::GetCursorScreenPos();
 
             // 背景与边框
-            dl->AddRectFilled(pos, ImVec2(pos.x + SLOT_SIZE, pos.y + SLOT_SIZE), IM_COL32(40, 40, 40, 255));
-            dl->AddRect(pos, ImVec2(pos.x + SLOT_SIZE, pos.y + SLOT_SIZE), IM_COL32(100, 100, 100, 255), 0.0f, 0, 2.0f);
+            dl->AddRectFilled(pos, ImVec2(pos.x + SLOT_SIZE, pos.y + SLOT_SIZE), mcCol32(40, 40, 40, 255));
+            dl->AddRect(pos, ImVec2(pos.x + SLOT_SIZE, pos.y + SLOT_SIZE), mcCol32(100, 100, 100, 255), 0.0f, 0, 2.0f);
 
             ImGui::InvisibleButton("##slot", ImVec2(SLOT_SIZE, SLOT_SIZE));
             bool hovered = ImGui::IsItemHovered();
 
             if (hovered) {
-                dl->AddRect(pos, ImVec2(pos.x + SLOT_SIZE, pos.y + SLOT_SIZE), IM_COL32_WHITE, 0.0f, 0, 2.0f);
+                dl->AddRect(pos, ImVec2(pos.x + SLOT_SIZE, pos.y + SLOT_SIZE), mcCol32(255, 255, 255, 255), 0.0f, 0, 2.0f);
             }
 
             auto& inv = state.inventory[slotIndex];
@@ -1510,7 +1517,7 @@ void drawInventory(State& state, Actions& actions, const Frame& frame, const mc:
                     std::snprintf(cnt, sizeof(cnt), "%d", inv.count);
                     ImVec2 cntSize = ImGui::CalcTextSize(cnt);
                     dl->AddText(ImVec2(pos.x + SLOT_SIZE - cntSize.x - 4.0f, pos.y + SLOT_SIZE - cntSize.y - 4.0f),
-                                IM_COL32_WHITE, cnt);
+                                mcCol32(255, 255, 255, 255), cnt);
                 }
             }
             ImGui::PopID();
@@ -1580,7 +1587,7 @@ void drawInventory(State& state, Actions& actions, const Frame& frame, const mc:
             if (state.held_item_stack.count > 1) {
                 char cnt[8];
                 std::snprintf(cnt, sizeof(cnt), "%d", state.held_item_stack.count);
-                dl->AddText(ImVec2(mousePos.x + inset, mousePos.y + inset), IM_COL32_WHITE, cnt);
+                dl->AddText(ImVec2(mousePos.x + inset, mousePos.y + inset), mcCol32(255, 255, 255, 255), cnt);
             }
         }
     }
@@ -1679,17 +1686,17 @@ void processTouchInputAndDrawOverlay(State& state, Actions& actions, const Frame
         }
 
         // 绘制按键视觉
-        ImU32 color = state.is_editing_layout ? IM_COL32(255, 100, 100, 120) : IM_COL32(0, 0, 0, 60);
+        ImU32 color = state.is_editing_layout ? mcCol32(255, 100, 100, 120) : mcCol32(0, 0, 0, 60);
         if (isActive)
-            color = IM_COL32(255, 255, 255, 80);
+            color = mcCol32(255, 255, 255, 80);
         else if (isHovered)
-            color = IM_COL32(255, 255, 255, 50);
+            color = mcCol32(255, 255, 255, 50);
 
         fgDraw->AddCircleFilled(center, rad, color);
-        fgDraw->AddCircle(center, rad, IM_COL32(255, 255, 255, 150), 32, 2.0f);
+        fgDraw->AddCircle(center, rad, mcCol32(255, 255, 255, 150), 32, 2.0f);
 
         ImVec2 textSize = ImGui::CalcTextSize(labelToShow.c_str());
-        fgDraw->AddText(ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f), IM_COL32_WHITE,
+        fgDraw->AddText(ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f), mcCol32(255, 255, 255, 255),
                         labelToShow.c_str());
     }
 
@@ -1760,17 +1767,17 @@ void processTouchInputAndDrawOverlay(State& state, Actions& actions, const Frame
         if (state.left_touch_id == -1) {
             // 没触摸时：画在固定位置
             ImVec2 defaultCenter(state.joystick_base_pos.x * sz.x, state.joystick_base_pos.y * sz.y);
-            fgDraw->AddCircleFilled(defaultCenter, baseRadius, IM_COL32(255, 255, 255, 20));
-            fgDraw->AddCircle(defaultCenter, baseRadius, IM_COL32(255, 255, 255, 60), 32, 2.0f);
-            fgDraw->AddCircleFilled(defaultCenter, stickRadius, IM_COL32(255, 255, 255, 60));
+            fgDraw->AddCircleFilled(defaultCenter, baseRadius, mcCol32(255, 255, 255, 20));
+            fgDraw->AddCircle(defaultCenter, baseRadius, mcCol32(255, 255, 255, 60), 32, 2.0f);
+            fgDraw->AddCircleFilled(defaultCenter, stickRadius, mcCol32(255, 255, 255, 60));
         } else {
             // 有触摸时：画在手指按下的动态位置
             fgDraw->AddCircleFilled(ImVec2(state.joystick_origin_px.x, state.joystick_origin_px.y), baseRadius,
-                                    IM_COL32(255, 255, 255, 40));
+                                    mcCol32(255, 255, 255, 40));
             fgDraw->AddCircle(ImVec2(state.joystick_origin_px.x, state.joystick_origin_px.y), baseRadius,
-                              IM_COL32(255, 255, 255, 100), 32, 2.0f);
+                              mcCol32(255, 255, 255, 100), 32, 2.0f);
             fgDraw->AddCircleFilled(ImVec2(state.joystick_current_px.x, state.joystick_current_px.y), stickRadius,
-                                    IM_COL32(255, 255, 255, 150));
+                                    mcCol32(255, 255, 255, 150));
         }
     } else {
         // ================= 编辑布局模式 =================
@@ -1792,15 +1799,15 @@ void processTouchInputAndDrawOverlay(State& state, Actions& actions, const Frame
             center = ImVec2(state.joystick_base_pos.x * sz.x, state.joystick_base_pos.y * sz.y);
         }
 
-        ImU32 color = IM_COL32(255, 100, 100, 120);
+        ImU32 color = mcCol32(255, 100, 100, 120);
         if (isActive)
-            color = IM_COL32(255, 255, 255, 80);
+            color = mcCol32(255, 255, 255, 80);
         else if (isHovered)
-            color = IM_COL32(255, 255, 255, 50);
+            color = mcCol32(255, 255, 255, 50);
 
         fgDraw->AddCircleFilled(center, baseRadius, color);
-        fgDraw->AddCircle(center, baseRadius, IM_COL32(255, 255, 255, 150), 32, 2.0f);
-        fgDraw->AddCircleFilled(center, stickRadius, IM_COL32(255, 255, 255, 150));
+        fgDraw->AddCircle(center, baseRadius, mcCol32(255, 255, 255, 150), 32, 2.0f);
+        fgDraw->AddCircleFilled(center, stickRadius, mcCol32(255, 255, 255, 150));
     }
 
     // 3. 编辑模式 UI 提示（嵌入 ##EditLayoutRoot 内部，中央面板）
@@ -1812,10 +1819,10 @@ void processTouchInputAndDrawOverlay(State& state, Actions& actions, const Frame
         // 背景（直接画到当前窗口 DrawList，即 ##EditLayoutRoot 的 DrawList）
         ImGui::GetWindowDrawList()->AddRectFilled(panelPos,
                                                   ImVec2(panelPos.x + kEditPanelWidth, panelPos.y + kEditPanelHeight),
-                                                  IM_COL32(20, 20, 20, 220), 4.0f);
+                                                  mcCol32(20, 20, 20, 220), 4.0f);
         ImGui::GetWindowDrawList()->AddRect(panelPos,
                                             ImVec2(panelPos.x + kEditPanelWidth, panelPos.y + kEditPanelHeight),
-                                            IM_COL32(255, 255, 255, 150), 4.0f, 0, 2.0f);
+                                            mcCol32(255, 255, 255, 150), 4.0f, 0, 2.0f);
 
         ImGui::SetCursorScreenPos(ImVec2(panelPos.x + 10.0f, panelPos.y + 8.0f));
         ImGui::TextColored(COLOR_WARNING, "%s", tr(data, "touch_layout.title"));
@@ -1840,15 +1847,15 @@ void processTouchInputAndDrawOverlay(State& state, Actions& actions, const Frame
 // 主菜单进，因为从游戏内进设置还要处理"关掉设置回哪里"，等真有需要再加。
 void drawPauseMenu(State& state, Actions& actions, const mc::GameData& data) {
     ImGuiIO& io = ImGui::GetIO();
-    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 120));
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, mcCol32(0, 0, 0, 120));
 
     const float buttonHeight = ImGui::GetFontSize() * 2.2f;
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
                             ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(320.0f, 0.0f), ImGuiCond_Always);
     ImGui::Begin("##pause", nullptr,
-                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                     ImGuiWindowFlags_NoSavedSettings);
+                 mcOrFlags(ImGuiWindowFlags_NoTitleBar, ImGuiWindowFlags_NoResize, ImGuiWindowFlags_NoMove,
+                           ImGuiWindowFlags_NoSavedSettings));
     ImGui::TextUnformatted(tr(data, "pause.title"));
     ImGui::Separator();
     if (ImGui::Button(tr(data, "pause.resume"), ImVec2(-1.0f, buttonHeight))) {
@@ -1883,14 +1890,14 @@ void draw(State& state, Actions& actions, const Frame& frame) {
     // 用透明全屏窗口包裹编辑模式，让 InvisibleButton 正常工作
     if (state.is_editing_layout) {
         ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), ImGui::GetIO().DisplaySize,
-                                                      IM_COL32(40, 40, 40, 255));
+                                                      mcCol32(40, 40, 40, 255));
 
         ImGui::SetNextWindowPos(ImVec2(0, 0));
         ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
         ImGui::Begin("##EditLayoutRoot", nullptr,
-                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
+                     mcOrFlags(ImGuiWindowFlags_NoTitleBar, ImGuiWindowFlags_NoResize, ImGuiWindowFlags_NoMove,
+                               ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoBackground));
 
         processTouchInputAndDrawOverlay(state, actions, frame, data);
 
@@ -1901,7 +1908,7 @@ void draw(State& state, Actions& actions, const Frame& frame) {
 
     if (state.menu_open || state.state == GameState::MainMenu || state.state == GameState::WorldSelect) {
         ImDrawList* bgDrawList = ImGui::GetBackgroundDrawList();
-        bgDrawList->AddRectFilled(ImVec2(0, 0), ImGui::GetIO().DisplaySize, IM_COL32(10, 10, 10, 160));
+        bgDrawList->AddRectFilled(ImVec2(0, 0), ImGui::GetIO().DisplaySize, mcCol32(10, 10, 10, 160));
     }
 
     if (!state.menu_open) {

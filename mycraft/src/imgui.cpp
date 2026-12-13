@@ -1,4 +1,5 @@
 #include "MyCraft/imgui.hpp"
+#include "MyCraft/imgui_util.hpp"
 
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -81,9 +82,11 @@ bool init(Window& window, const Config& config) {
 
     ImGuiIO& io = ImGui::GetIO();
     if (g_config.enable_keyboard_nav) {
-        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+        io.ConfigFlags = mcOrFlags(io.ConfigFlags, ImGuiConfigFlags_NavEnableKeyboard);
     } else {
-        io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+        // 清位：|= 的 mcOrFlags 不覆盖这种用法，这里逐个转 unsigned 再做取反与与。
+        io.ConfigFlags = static_cast<ImGuiConfigFlags>(static_cast<unsigned>(io.ConfigFlags) &
+                                                      ~static_cast<unsigned>(ImGuiConfigFlags_NavEnableKeyboard));
     }
 
     if (g_config.save_layout) {

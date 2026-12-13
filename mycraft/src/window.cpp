@@ -88,7 +88,9 @@ void unregisterWindow(Window* window) {
         case SDL_SCANCODE_F12: return Key::F12;
 
         case SDL_SCANCODE_ESCAPE: return Key::Escape;
-        case SDL_SCANCODE_RETURN: return Key::Enter;
+        // 主键盘回车与小键盘回车在语义上是同一个键，合并成一组标签，
+        // 避免重复分支体（重复体会被 bugprone-branch-clone 判成缺陷）。
+        case SDL_SCANCODE_RETURN:
         case SDL_SCANCODE_KP_ENTER: return Key::Enter;
         case SDL_SCANCODE_TAB: return Key::Tab;
         case SDL_SCANCODE_BACKSPACE: return Key::Backspace;

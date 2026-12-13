@@ -17,4 +17,7 @@
 #define VMA_DYNAMIC_VULKAN_FUNCTIONS 0
 
 // 上面三个宏必须先定义，再包含 VMA 的实现体
-#include "vulkan_common.hpp"
+// include-cleaner 会把这一行报成"多余"：VMA 的符号只在 VMA_IMPLEMENTATION 展开后
+// 才出现，工具看不到宏里的使用。实测删掉后链接立刻报 vmaCreateAllocator /
+// vmaCreateBuffer / vmaDestroyBuffer 等 11 个未定义符号，所以这一行必须留。
+#include "vulkan_common.hpp"  // NOLINT(misc-include-cleaner)
