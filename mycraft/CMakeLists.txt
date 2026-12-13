@@ -107,28 +107,17 @@ endif()
 
 # ---- mc-imgui：ImGui 平台层（事件 + NewFrame，不含渲染后端）----
 if(MC_ENABLE_IMGUI)
+    # imgui 由 vcpkg 提供（vcpkg.json 的 ui 特性，带 sdl3-binding）：
+    # 平台层后端和 misc/cpp 的 std::string 版 InputText 都编在 imgui.lib 里。
+    find_package(imgui CONFIG REQUIRED)
     add_library(mc-imgui STATIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/imgui.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_draw.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_tables.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/imgui_widgets.cpp
-        # std::string 版的 InputText：UI 里不再有 char[128]，输入框全靠它。
-        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/misc/cpp/imgui_stdlib.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends/imgui_impl_sdl3.cpp
-    )
-    target_include_directories(mc-imgui PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui
-        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/misc/cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/lib/imgui/backends
     )
     target_link_libraries(mc-imgui
-        PUBLIC mc-window
+        PUBLIC imgui::imgui mc-window
         PRIVATE project_options project_sanitizer
     )
     target_compile_definitions(mc-imgui PUBLIC MC_ENABLE_IMGUI=1)
-    # 8 个 TU，其中 6 个是 imgui 自己的 .cpp；标准库头在这里同样会被重复解析。
-    mc_enable_pch(mc-imgui)
 endif()
 
 # ---- mc-rhi-impl：接口 / 句柄池 / 设备分发（不含具体后端）----

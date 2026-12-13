@@ -131,7 +131,6 @@ endif()
 set_target_properties(project_options PROPERTIES INTERFACE_CXX_EXTENSIONS OFF)
 target_compile_definitions(project_options INTERFACE
     GLM_FORCE_DEPTH_ZERO_TO_ONE
-    IMGUI_IMPL_VULKAN_USE_VOLK
     VULKAN_HPP_NO_STRUCT_CONSTRUCTORS
     $<$<CONFIG:Debug>:MYCRAFT_DEBUG>
 )

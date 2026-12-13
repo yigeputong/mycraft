@@ -6,7 +6,8 @@
     "image",
     "graphics-gl",
     "graphics-vk",
-    "net"
+    "net",
+    "ui"
   ],
   "dependencies": [
     "doctest",
@@ -52,6 +53,17 @@
       "description": "新引擎传输层的 SDL3_net（客户端联机/主机监听）",
       "dependencies": [
         "sdl3-net"
+      ]
+    },
+    "ui": {
+      "description": "ImGui（平台层用 SDL3 后端，渲染后端由本仓自写）",
+      "dependencies": [
+        {
+          "name": "imgui",
+          "features": [
+            "sdl3-binding"
+          ]
+        }
       ]
     }
   },

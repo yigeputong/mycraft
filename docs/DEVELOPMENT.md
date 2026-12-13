@@ -374,7 +374,7 @@ mc::Expected<mc::TextureRef> load(const std::string& path) {
 | Git | 版本管理 | — |
 
 **不用单独装的**：SDL3、stb、SDL3_net、vulkan-headers、VMA、glm、
-nlohmann-json、glad —— 全部由 vcpkg 拉。
+nlohmann-json、glad、imgui —— 全部由 vcpkg 拉。
 
 两个环境变量：
 
@@ -414,6 +414,7 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
   | `graphics-gl` | `glad[extensions]` |
   | `graphics-vk` | `vulkan-headers`、`vulkan-memory-allocator`、`sdl3[vulkan]`（loader 用系统 `vulkan-1.dll`/`libvulkan.so.1`） |
   | `net` | `sdl3-net` |
+  | `ui` | `imgui[sdl3-binding]`（imgui 本体的源码、`misc/cpp` 的 `std::string` 版 InputText、SDL3 平台后端都编在 `imgui.lib` 里；渲染后端仍是本仓自写的 `imgui_renderer.cpp`） |
 
   `headless` 预设用 `VCPKG_MANIFEST_NO_DEFAULT_FEATURES` 只装默认那一组，
   所以**没有 Vulkan SDK 的机器也能配置和编译内核**。

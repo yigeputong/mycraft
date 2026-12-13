@@ -8,6 +8,11 @@
 
 ### 变更
 
+- ImGui 从 vendored（`mycraft/lib/imgui`，1.93.0）换成 vcpkg 依赖（`vcpkg.json` 新增 `ui` feature，
+  `imgui[sdl3-binding]`）：删掉 `mycraft/lib/` 整个目录与 6 个 vendored 编译单元，`mc-imgui` 只剩本仓的
+  `src/imgui.cpp`；`Ui.cpp` 的 `misc/cpp/imgui_stdlib.h` 改成 vcpkg 摊平到 include 根的 `imgui_stdlib.h`；
+  顺手删掉 `CMakeLists.txt` 里已经无主的 `IMGUI_IMPL_VULKAN_USE_VOLK` 宏（全仓没有 imgui_impl_vulkan 编译单元）。
+  依赖解析到 vcpkg 的 1.93.0（baseline 锁定），与 vendored 副本逐字节同源，UI 行为零变化。
 - 贴图编解码从 `sdl3-image` 换成 `stb`（`stb_image` + `stb_image_write`）：`image` feature 依赖改为
   `stb`，贴图加载与截图落盘的画质、方向、通道序都不变；实现集中在 `mycraft/src/stb_impl.cpp` 这一个
   TU。副作用是不再支持 WebP/AVIF（此前 sdl3-image 也只开了 JPEG/PNG，实际能力无损）。
@@ -15,7 +20,7 @@
   `std::uint32_t` 字段类型）和 2 条 `bugprone-branch-clone`，命中 **257 → 219**、exit!=0 文件 **19 → 18**；
   `bugprone-signed-bitwise`（155）与 `bugprone-unchecked-optional-access`（31）本轮不动。
 - 清掉 `clang-tidy` 基线里全部 `bugprone-signed-bitwise`（**155 → 0**）：ImGui 的颜色宏与标志位集中到新增的
-  `mycraft/include/MyCraft/imgui_util.hpp`（`mcCol32` 内是全文唯一一处 `NOLINT`，宏体在 vendored 头里不能改；
+  `mycraft/include/MyCraft/imgui_util.hpp`（`mcCol32` 内是全文唯一一处 `NOLINT`，宏体在第三方头里不能改；
   `mcOrFlags` 显式转 `unsigned` 再折叠）；Vulkan 的 `VK_*` 与 VMA 标志位逐处 `static_cast<VkFlags>`；
   纯位模式的局部量与移位量改无符号，其余按需显式 `static_cast`。命中 **219 → 64**、exit!=0 文件 **18 → 12**，
   其余检查项一条未涨。

@@ -16,7 +16,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <imgui.h>
-#include <misc/cpp/imgui_stdlib.h>
+#include <imgui_stdlib.h>
 #include <string>
 #include <unordered_set>
 #include <utility>
