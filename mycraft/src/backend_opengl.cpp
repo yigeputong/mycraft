@@ -70,7 +70,6 @@ struct Pool {
 struct BufferSlot {
     std::uint32_t generation = 0;
     GLuint id = 0;
-    GLenum target = GL_ARRAY_BUFFER;
     std::uint64_t size = 0;
     bool dynamic = false;
     // 记下创建时的用途：bindStorageBuffer 要据此拒绝"不是 SSBO"的缓冲。
@@ -128,22 +127,18 @@ struct CommandBufferSlot {
     std::unique_ptr<ICommandBuffer> object;
 };
 
-[[nodiscard]] GLenum toGlTarget(BufferUsage usage) noexcept {
-    if (hasFlag(usage, BufferUsage::Index)) {
-        return GL_ELEMENT_ARRAY_BUFFER;
-    }
+// 只有带索引绑定点的用途才能传给 glBindBufferBase；返回 0 表示创建时不预绑定。
+// Vertex/Index 分别通过 VAO 的 glVertexArrayVertexBuffer / glVertexArrayElementBuffer
+// 绑定，Readback 用 GL_COPY_READ_BUFFER，Indirect 用 GL_DRAW_INDIRECT_BUFFER，
+// 它们都不是 glBindBufferBase 的合法目标。
+[[nodiscard]] GLenum toGlIndexedBindTarget(BufferUsage usage) noexcept {
     if (hasFlag(usage, BufferUsage::Uniform)) {
         return GL_UNIFORM_BUFFER;
     }
-    if (hasFlag(usage, BufferUsage::Indirect)) {
-        return GL_DRAW_INDIRECT_BUFFER;
-    }
-    // SSBO 的真实绑定点由 glBindBufferRange 的 target 决定（见 bindStorageBuffer），
-    // 这里只需要给一个通用目标，创建与读回都按它来。
     if (hasFlag(usage, BufferUsage::Storage)) {
-        return GL_ARRAY_BUFFER;
+        return GL_SHADER_STORAGE_BUFFER;
     }
-    return GL_ARRAY_BUFFER;
+    return 0;
 }
 
 [[nodiscard]] GLenum toGlInternalFormat(TextureFormat format) noexcept {
@@ -603,7 +598,6 @@ void GlDevice::glCheckErr(const char* where) {
         // 默认关：不调 glGetError（不扰动驱动错误队列），也不输出任何东西。
         return;
     }
-    bool newly_suppressed = false;
     for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError()) {
         ++m_gl_error_total;
         const std::uint32_t seen = ++m_gl_error_counts[error];
@@ -612,21 +606,18 @@ void GlDevice::glCheckErr(const char* where) {
                         where);
         } else {
             ++m_gl_error_suppressed;
-            newly_suppressed = true;
+            // 进入限流只在第一次越过上限时说明；之后每次检查都打 INFO 会把日志重新刷屏。
             if (seen == kMaxGlErrorDetails + 1) {
                 g_log.error("glCheckErr: {} 已连发超过 {} 次，后续同类只计数不再逐条打印", glErrorName(error),
                             kMaxGlErrorDetails);
+                g_log.info("glCheckErr 已达明细上限：后续同类只计数，设备销毁时打印汇总");
             }
         }
-    }
-    if (newly_suppressed) {
-        g_log.info("glCheckErr 已达明细上限：后续同类只计数，设备销毁时打印汇总");
     }
 }
 
 BufferRef GlDevice::createBuffer(const BufferDesc& desc) {
     BufferSlot slot;
-    slot.target = toGlTarget(desc.usage);
     slot.size = desc.size;
     slot.dynamic = desc.dynamic;
     slot.usage = desc.usage;
@@ -634,7 +625,15 @@ BufferRef GlDevice::createBuffer(const BufferDesc& desc) {
     glCreateBuffers(1, &slot.id);
     glNamedBufferData(slot.id, static_cast<GLsizeiptr>(desc.size), nullptr,
                       desc.dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
-    glBindBufferBase(slot.target, 0, slot.id);
+    // glBindBufferBase 只接受索引绑定的目标。Vertex/Index 靠 VAO 的 DSA 入口绑定，
+    // Readback 走 glBindBuffer(GL_COPY_READ_BUFFER)，Indirect 走
+    // glBindBuffer(GL_DRAW_INDIRECT_BUFFER)（见 drawIndexedIndirect）；实测 NVIDIA
+    // 驱动对 GL_ARRAY_BUFFER、GL_ELEMENT_ARRAY_BUFFER、GL_DRAW_INDIRECT_BUFFER
+    // 都会在这里报 GL_INVALID_ENUM。
+    const GLenum indexed_target = toGlIndexedBindTarget(desc.usage);
+    if (indexed_target != 0) {
+        glBindBufferBase(indexed_target, 0, slot.id);
+    }
 
     const std::uint32_t index = m_buffers.alloc(slot);
     const BufferHandle handle{.index = index, .generation = m_buffers.slots[index].generation};

@@ -45,6 +45,18 @@
   2 条 `clang-diagnostic-error`，按约定排除），未新增任何 `NOLINT`；tidy 跑法固化成 `scripts/tidy.ps1`
   （`-File` 单文件复核、`-Full` 全量基线）。
 
+### 修复
+
+- 修复 `--rhi-debug` 下 OpenGL 后端的真实 RHI 错误：`GlDevice::createBuffer` 不再对 Vertex/Index/Indirect
+  用途调用 `glBindBufferBase`（仅 Uniform/Storage 做索引绑定，其余靠 VAO/专用 target 绑定），
+  `glCheckErr` 的限流只在进入抑制时提示一次，不再每条被抑制的错误都写一条 INFO；debug GL smoke
+  的 `GL_INVALID_ENUM` 从每次 10 条降到 0。
+- 修复 Vulkan 后端在 `--rhi-debug` 下暴露的校验错误（validation ERROR 196 条降到 0）：交换链与离屏目标
+  分别使用匹配附件格式的管线、未采样的离屏目标不转 `SHADER_READ_ONLY`、清屏矩形使用当前目标 extent 且
+  无深度附件时不发深度清除、图形 push constant range 只含 Vertex/Fragment、深度纹理视图使用 Depth
+  aspect、mipmap barrier 的 stage 与 access 匹配、`drawIndexedIndirect` 逐条下发、描述符绑定/池/layout
+  启用 `UPDATE_AFTER_BIND`（并探测、启用 Vulkan 1.2 对应的三项功能）。上述管线与 `--rhi-debug` 用法不变。
+
 ## [0.5.0] - 2026-12-12
 
 本版本主题为 **引擎重写 + 客户端/服务端拆分**：游戏整体迁移到 `mycraft/` 的新引擎（`mc-*` 模块），
