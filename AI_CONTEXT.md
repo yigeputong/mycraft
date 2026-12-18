@@ -5,7 +5,7 @@
 
 ## 0. 一分钟上手
 
-- 仓库：`C:\Dev\projects\mycraft`（Windows 主仓），分支 **`main`**；HEAD 以 `git rev-parse --short HEAD` 为准（最近一次读到的是 `ebd3d06`，工作树干净）。
+- 仓库：`C:\Dev\projects\mycraft`（Windows 主仓），分支 **`main`**；HEAD 以 `git rev-parse --short HEAD` 为准（不在此写死 sha），工作树应干净。
 - **`v0.5.0` 已发布**：tag 指向 `8c52563`，已 push；GitHub Release 正文用 `CHANGELOG.md` 的 `[0.5.0]` 段。
 - 工作树应干净；`git status` 是唯一真相（本仓库历史上多次出现"工具报成功但文件没落盘"，每次写完立刻查）。
 - WSL 副本 `~/dev/mycraft` **不是 git 仓库**，靠 `scripts/wsl-verify.sh` 用 rsync 同步。

@@ -8,11 +8,16 @@
 
 ### 变更
 
+- `vcpkg.json` 的 `builtin-baseline` 从 `5d68747adeb88f05aac8ca4d18d29e50296509b1` 升到
+  `d07e37a8b507a250a09696253b41e1a82df0240e`：实际变动只有 **imgui 1.93.0 → 1.93.1** 与
+  **SDL3 3.4.20 → 3.4.22** 两个补丁级升级；`egl-registry` 顺带由 2025-05-27 变为 2026-11-06（glad 生成
+  要读的注册表数据，实测生成的 glad 头文件与 `glad.lib` 大小均未变），其余依赖版本不变；构建产物
+  0 warning，smoke 像素与 ctest 全绿。
 - ImGui 从 vendored（`mycraft/lib/imgui`，1.93.0）换成 vcpkg 依赖（`vcpkg.json` 新增 `ui` feature，
   `imgui[sdl3-binding]`）：删掉 `mycraft/lib/` 整个目录与 6 个 vendored 编译单元，`mc-imgui` 只剩本仓的
   `src/imgui.cpp`；`Ui.cpp` 的 `misc/cpp/imgui_stdlib.h` 改成 vcpkg 摊平到 include 根的 `imgui_stdlib.h`；
   顺手删掉 `CMakeLists.txt` 里已经无主的 `IMGUI_IMPL_VULKAN_USE_VOLK` 宏（全仓没有 imgui_impl_vulkan 编译单元）。
-  依赖解析到 vcpkg 的 1.93.0（baseline 锁定），与 vendored 副本逐字节同源，UI 行为零变化。
+  当时依赖解析到 vcpkg 的 1.93.0（baseline 锁定，后随下一条的 baseline 升级到 1.93.1），与 vendored 副本逐字节同源，UI 行为零变化。
 - 贴图编解码从 `sdl3-image` 换成 `stb`（`stb_image` + `stb_image_write`）：`image` feature 依赖改为
   `stb`，贴图加载与截图落盘的画质、方向、通道序都不变；实现集中在 `mycraft/src/stb_impl.cpp` 这一个
   TU。副作用是不再支持 WebP/AVIF（此前 sdl3-image 也只开了 JPEG/PNG，实际能力无损）。
