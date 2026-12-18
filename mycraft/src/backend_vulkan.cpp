@@ -1569,9 +1569,37 @@ void VkDeviceImpl::createInstance() {
     }
     std::vector<const char*> extensions(sdl_extensions, sdl_extensions + extension_count);
 
-    const bool validation = m_desc.validation;
+    // --rhi-debug：请求校验层之前先问 loader 这层在不在。不在时照常建实例（调试开关不能让设备
+    // 创建失败），但必须打 error 明示——这不是静默降级。
+    constexpr const char* kValidationLayer = "VK_LAYER_KHRONOS_validation";
+    bool validation = m_desc.debug;
     if (validation) {
-        extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+        std::uint32_t layer_count = 0;
+        VkResult layer_result = vkEnumerateInstanceLayerProperties(&layer_count, nullptr);
+        std::vector<VkLayerProperties> available_layers;
+        if (layer_result == VK_SUCCESS && layer_count > 0) {
+            available_layers.resize(layer_count);
+            layer_result = vkEnumerateInstanceLayerProperties(&layer_count, available_layers.data());
+        }
+        bool layer_found = false;
+        if (layer_result == VK_SUCCESS) {
+            for (const VkLayerProperties& layer : available_layers) {
+                if (std::strcmp(layer.layerName, kValidationLayer) == 0) {
+                    layer_found = true;
+                    break;
+                }
+            }
+        }
+        if (layer_found) {
+            extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+            vkLog().info("[validation] --rhi-debug：实例将启用 {}，并创建 debug messenger", kValidationLayer);
+        } else {
+            validation = false;
+            vkLog().error(
+                "[validation] 找不到 Vulkan 校验层 {}，--rhi-debug 只能降级为普通实例：请安装 Vulkan SDK 并"
+                "设置 VK_LAYER_PATH 指向含 VkLayer_khronos_validation.json 的目录",
+                kValidationLayer);
+        }
     }
 
     vk::InstanceCreateInfo info{};
@@ -1580,9 +1608,9 @@ void VkDeviceImpl::createInstance() {
     info.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
     info.ppEnabledExtensionNames = extensions.data();
     if (validation) {
-        const char* layers[] = {"VK_LAYER_KHRONOS_validation"};
+        // 指向静态存储：vkCreateInstance 调用时块内的局部数组已析构，loader 会读成野指针。
         info.enabledLayerCount = 1;
-        info.ppEnabledLayerNames = layers;
+        info.ppEnabledLayerNames = &kValidationLayer;
     }
 
     {
@@ -1606,6 +1634,9 @@ void VkDeviceImpl::createInstance() {
     auto create_messenger = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
         vkGetInstanceProcAddr(m_instance, "vkCreateDebugUtilsMessengerEXT"));
     if (create_messenger == nullptr) {
+        vkLog().error(
+            "[validation] 取不到 vkCreateDebugUtilsMessengerEXT（VK_EXT_debug_utils 未生效），"
+            "debug messenger 未创建：校验层消息不会输出");
         return;
     }
     VkDebugUtilsMessengerCreateInfoEXT messenger{};
@@ -1616,15 +1647,28 @@ void VkDeviceImpl::createInstance() {
                             static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) |
                             static_cast<VkFlags>(VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT);
     messenger.pfnUserCallback = [](VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT,
-                                   const VkDebugUtilsMessengerCallbackDataEXT* data, void*) -> VkBool32 {
+                                   const VkDebugUtilsMessengerCallbackDataEXT* data, void* user_data) -> VkBool32 {
+        (void)user_data;
         if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
             vkLog().error("[validation] {}", data->pMessage);
+        } else if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) {
+            vkLog().warn("[validation] {}", data->pMessage);
         } else {
             vkLog().debug("[validation] {}", data->pMessage);
         }
         return VK_FALSE;
     };
-    create_messenger(m_instance, &messenger, nullptr, &m_debug_messenger);
+    messenger.pUserData = this;
+    const VkResult messenger_result = create_messenger(m_instance, &messenger, nullptr, &m_debug_messenger);
+    if (messenger_result != VK_SUCCESS) {
+        m_debug_messenger = VK_NULL_HANDLE;
+        vkLog().error("[validation] vkCreateDebugUtilsMessengerEXT 失败（VkResult {}），校验层消息不会输出",
+                      static_cast<int>(messenger_result));
+        return;
+    }
+    vkLog().info(
+        "[validation] debug messenger 已创建（实例创建时启用了 VK_LAYER_KHRONOS_validation），消息以 [validation] "
+        "前缀输出");
 }
 
 void VkDeviceImpl::createSurface() {

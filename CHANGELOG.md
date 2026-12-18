@@ -6,6 +6,13 @@
 
 ## [未发布]
 
+### 新增
+
+- 新增 RHI 调试开关 `--rhi-debug`（`mc-smoke` 与 `mycraft` 均支持，`DeviceDesc::validation` 更名为
+  `debug=false`）：Vulkan 启用 `VK_LAYER_KHRONOS_validation` 与 debug messenger，校验消息以 `[validation]`
+  前缀写入日志，层缺失/messenger 失败时 `error` 明示；OpenGL 在 RHI 入口/出口执行 `glCheckErr`，报错带
+  GL 错误码名、数值与位置，同一错误码前 3 条后限流、设备销毁时汇总。默认关闭。
+
 ### 变更
 
 - `vcpkg.json` 的 `builtin-baseline` 从 `5d68747adeb88f05aac8ca4d18d29e50296509b1` 升到

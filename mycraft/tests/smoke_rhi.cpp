@@ -698,6 +698,7 @@ struct SmokeOptions {
     bool use_vulkan = false;
     bool net_test = false;
     bool headless = false;   // 跑 6 帧自动退出
+    bool rhi_debug = false;  // --rhi-debug：Vulkan 校验层+debug messenger / OpenGL glCheckErr
     std::string screenshot;  // 非空 = 抓一帧写 PNG
     std::uint32_t screenshot_frame = 5;
     std::uint32_t frames = 0;      // 0 = 不限；其余 = 跑够这么多帧自动退出
@@ -713,6 +714,8 @@ bool parseOptions(int argc, char* argv[], SmokeOptions& out) {
             out.net_test = true;
         } else if (std::strcmp(arg, "--headless") == 0) {
             out.headless = true;
+        } else if (std::strcmp(arg, "--rhi-debug") == 0) {
+            out.rhi_debug = true;
         } else if (std::strcmp(arg, "--screenshot") == 0) {
             if (i + 1 >= argc) {
                 std::println(stderr, "--screenshot 需要文件路径");
@@ -734,7 +737,7 @@ bool parseOptions(int argc, char* argv[], SmokeOptions& out) {
             out.frames_explicit = true;
         } else {
             std::println(stderr,
-                         "未知参数：{}（支持 --vulkan --net --headless --screenshot <path> "
+                         "未知参数：{}（支持 --vulkan --net --headless --rhi-debug --screenshot <path> "
                          "--screenshot-frame <n> --frames <n>）",
                          arg);
             return false;
@@ -916,7 +919,7 @@ int main(int argc, char* argv[]) {
 
         // 隐式行为：createDevice(OpenGL) 会在 window 上创建 GL 上下文并 MakeCurrent。
         // 之后所有设备调用、以及所有 Ref 的析构，都必须在这个线程里发生。
-        auto device_result = mc::createDevice(backend, mc::DeviceDesc{.window = &window});
+        auto device_result = mc::createDevice(backend, mc::DeviceDesc{.window = &window, .debug = options.rhi_debug});
         if (!device_result) {
             std::println(stderr, "createDevice failed: {}", device_result.error().message);
             mc::shutdown();
@@ -1132,7 +1135,8 @@ int main(int argc, char* argv[]) {
                 quad_packet.textures[0] = water_frames.handle();
             }
             quad_packet.push_size = sizeof(float);
-            animated_packets[0] = &quad_packet;
+            // 后面还要 append，引用可能失效，先把贴图句柄留一份。
+            const auto quad_texture = quad_packet.textures[0];
 
             // 紧跟着的第二个包：状态完全相同、索引段正好接在上一段后面。
             // 场景层会把它们合成一次 draw（索引 0..2 与 3..5 → 一次 6 个索引）。
@@ -1144,9 +1148,8 @@ int main(int argc, char* argv[]) {
             quad_tail.first_index = 3;
             quad_tail.wide_indices = false;
             quad_tail.texture_count = 1;
-            quad_tail.textures[0] = quad_packet.textures[0];
+            quad_tail.textures[0] = quad_texture;
             quad_tail.push_size = sizeof(float);
-            animated_packets[1] = &quad_tail;
 
             mc::RenderPacket& inst_packet = world.append();
             inst_packet.pipeline = inst.pipeline.handle();
@@ -1178,6 +1181,10 @@ int main(int argc, char* argv[]) {
                 indirect_packet.indirect_count = 2;
                 indirect_packet.indirect_stride = sizeof(mc::DrawIndirectCommand);
             }
+            // 所有 append 都做完之后再取地址：上面的 append 会让 packets 向量扩容，
+            // 早先拿到的引用/指针全部失效（帧循环里每帧还要按这两个地址写 push constant）。
+            animated_packets[0] = const_cast<mc::RenderPacket*>(&world.packets()[0]);
+            animated_packets[1] = const_cast<mc::RenderPacket*>(&world.packets()[1]);
         }
 
         // ---- 用例 10 的两张场景帧：包完全相同，只差 push constant 是否彼此相同 ----

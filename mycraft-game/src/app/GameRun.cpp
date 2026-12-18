@@ -72,7 +72,8 @@ bool GameApp::initializeWindowAndDevice() {
     }
 
     const mc::Backend backend = m_options.use_vulkan ? mc::Backend::Vulkan : mc::Backend::OpenGL;
-    auto device_result = mc::createDevice(backend, mc::DeviceDesc{.window = m_window.get(), .vsync = m_settings.vsync});
+    auto device_result = mc::createDevice(
+        backend, mc::DeviceDesc{.window = m_window.get(), .debug = m_options.rhi_debug, .vsync = m_settings.vsync});
     if (!device_result) {
         g_log.error("createDevice failed: {}", device_result.error().message);
         return false;

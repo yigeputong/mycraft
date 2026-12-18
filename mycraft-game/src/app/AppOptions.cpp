@@ -58,6 +58,8 @@ const mc::Logger g_log{"app"};
         const std::string_view arg = argv[i];
         if (arg == "--vulkan") {
             options.use_vulkan = true;
+        } else if (arg == "--rhi-debug") {
+            options.rhi_debug = true;
         } else if (arg == "--headless") {
             options.headless = true;
         } else if (arg == "--play") {
@@ -167,6 +169,7 @@ void printUsage() {
         "  --play                 跳过菜单直接进入游戏\n"
         "  --headless             隐藏窗口；配合 --screenshot 自动退出\n"
         "  --vulkan               使用 Vulkan 后端\n"
+        "  --rhi-debug            开 RHI 调试检查（VK 校验层+debug messenger / GL glCheckErr）\n"
         "  --screenshot <path>    把画面存成 PNG（默认第 3 帧）\n"
         "  --screenshot-frame N   指定截图帧号\n"
         "  --log-frames           每 30 帧打一次心率日志\n"

@@ -22,6 +22,9 @@ namespace {
 
 const Logger g_log{"rhi.gl"};
 
+// glCheckErr 对同一个错误码最多逐条打印这么多次，之后只计数并在汇总行里给总数。
+constexpr std::uint32_t kMaxGlErrorDetails = 3;
+
 template <typename HandleT, typename Slot>
 struct Pool {
     std::vector<Slot> slots;  // slots[0] 保留为空槽
@@ -370,6 +373,11 @@ public:
     explicit GlDevice(const DeviceDesc& desc);
     ~GlDevice() override;
 
+    // 调试用 GL 错误检查（--rhi-debug）：读走 glGetError 并把错误码名/数值 + 调用位置打出来。
+    // debug 关闭时第一行就返回——不调 glGetError、不输出。GlCommandBuffer 也经这里检查。
+    void glCheckErr(const char* where);
+    [[nodiscard]] bool debugEnabled() const noexcept { return m_debug; }
+
     // 设备独占一份 GL 上下文与全部 GL 对象池，复制或移动都只会得到两份指向
     // 同一批对象的句柄表。它已经由 shared_ptr 管理，这里显式关闭。
     GlDevice(const GlDevice&) = delete;
@@ -461,6 +469,11 @@ private:
     Pool<CommandBufferHandle, CommandBufferSlot> m_command_buffers;
 
     std::unique_ptr<GlCommandBuffer> m_frame_commands;
+    bool m_debug = false;
+    // glCheckErr 的累计计数：按错误码分桶，用于限流与汇总。
+    std::uint32_t m_gl_error_total = 0;
+    std::uint32_t m_gl_error_suppressed = 0;
+    std::unordered_map<GLenum, std::uint32_t> m_gl_error_counts;
 };
 
 // =============================================================================
@@ -468,7 +481,9 @@ private:
 // =============================================================================
 
 GlDevice::GlDevice(const DeviceDesc& desc)
-    : m_window(desc.window), m_sdl_window((desc.window != nullptr) ? desc.window->nativeHandle() : nullptr) {
+    : m_window(desc.window),
+      m_sdl_window((desc.window != nullptr) ? desc.window->nativeHandle() : nullptr),
+      m_debug(desc.debug) {
     if (m_sdl_window == nullptr) {
         return;
     }
@@ -545,8 +560,67 @@ GlDevice::~GlDevice() {
             glDeleteShader(slot.id);
         }
     }
+    if (m_debug && m_gl_error_total > 0) {
+        g_log.info("glCheckErr 汇总: 累计 {} 次（{} 种错误码），已抑制 {} 条明细", m_gl_error_total,
+                   m_gl_error_counts.size(), m_gl_error_suppressed);
+    }
     if (m_context != nullptr) {
         SDL_GL_DestroyContext(m_context);
+    }
+}
+
+namespace {
+
+const char* glErrorName(GLenum code) {
+    switch (code) {
+        case GL_INVALID_ENUM:
+            return "GL_INVALID_ENUM";
+        case GL_INVALID_VALUE:
+            return "GL_INVALID_VALUE";
+        case GL_INVALID_OPERATION:
+            return "GL_INVALID_OPERATION";
+        case GL_STACK_OVERFLOW:
+            return "GL_STACK_OVERFLOW";
+        case GL_STACK_UNDERFLOW:
+            return "GL_STACK_UNDERFLOW";
+        case GL_OUT_OF_MEMORY:
+            return "GL_OUT_OF_MEMORY";
+        case GL_INVALID_FRAMEBUFFER_OPERATION:
+            return "GL_INVALID_FRAMEBUFFER_OPERATION";
+        case GL_CONTEXT_LOST:
+            return "GL_CONTEXT_LOST";
+        default:
+            return "GL_UNKNOWN_ERROR";
+    }
+}
+
+}  // namespace
+
+// glCheckErr 的调用点放在 RHI 入口/出口：帧边界（beginFrame/endFrame/captureFrame/waitIdle）兜住
+// 整帧命令流里积累的错误，资源创建/上传/回读各自再查一次，位置能落到具体函数。
+void GlDevice::glCheckErr(const char* where) {
+    if (!m_debug) {
+        // 默认关：不调 glGetError（不扰动驱动错误队列），也不输出任何东西。
+        return;
+    }
+    bool newly_suppressed = false;
+    for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError()) {
+        ++m_gl_error_total;
+        const std::uint32_t seen = ++m_gl_error_counts[error];
+        if (seen <= kMaxGlErrorDetails) {
+            g_log.error("glCheckErr: {} (0x{:04x}) at {}", glErrorName(error), static_cast<std::uint32_t>(error),
+                        where);
+        } else {
+            ++m_gl_error_suppressed;
+            newly_suppressed = true;
+            if (seen == kMaxGlErrorDetails + 1) {
+                g_log.error("glCheckErr: {} 已连发超过 {} 次，后续同类只计数不再逐条打印", glErrorName(error),
+                            kMaxGlErrorDetails);
+            }
+        }
+    }
+    if (newly_suppressed) {
+        g_log.info("glCheckErr 已达明细上限：后续同类只计数，设备销毁时打印汇总");
     }
 }
 
@@ -564,6 +638,7 @@ BufferRef GlDevice::createBuffer(const BufferDesc& desc) {
 
     const std::uint32_t index = m_buffers.alloc(slot);
     const BufferHandle handle{.index = index, .generation = m_buffers.slots[index].generation};
+    glCheckErr("GlDevice::createBuffer");
     return BufferRef{m_self, handle, destroyBufferThunk};
 }
 
@@ -617,6 +692,7 @@ TextureRef GlDevice::createTexture(const TextureDesc& desc) {
 
     const std::uint32_t index = m_textures.alloc(slot);
     const TextureHandle handle{.index = index, .generation = m_textures.slots[index].generation};
+    glCheckErr("GlDevice::createTexture");
     return TextureRef{m_self, handle, destroyTextureThunk};
 }
 
@@ -650,6 +726,7 @@ ShaderRef GlDevice::createShader(const ShaderDesc& desc) {
 
     const std::uint32_t index = m_shaders.alloc(slot);
     const ShaderHandle handle{.index = index, .generation = m_shaders.slots[index].generation};
+    glCheckErr("GlDevice::createShader");
     return ShaderRef{m_self, handle, destroyShaderThunk};
 }
 
@@ -733,6 +810,7 @@ PipelineRef GlDevice::createPipeline(const PipelineDesc& desc) {
 
     const std::uint32_t index = m_pipelines.alloc(std::move(slot));
     const PipelineHandle handle{.index = index, .generation = m_pipelines.slots[index].generation};
+    glCheckErr("GlDevice::createPipeline");
     return PipelineRef{m_self, handle, destroyPipelineThunk};
 }
 
@@ -782,6 +860,7 @@ ComputePipelineRef GlDevice::createComputePipeline(const ComputePipelineDesc& de
 
     const std::uint32_t index = m_compute_pipelines.alloc(slot);
     const ComputePipelineHandle handle{.index = index, .generation = m_compute_pipelines.slots[index].generation};
+    glCheckErr("GlDevice::createComputePipeline");
     return ComputePipelineRef{m_self, handle, destroyComputePipelineThunk};
 }
 
@@ -1043,6 +1122,7 @@ void GlDevice::updateBuffer(BufferHandle handle, std::uint64_t offset, std::span
         return;
     }
     glNamedBufferSubData(slot->id, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(data.size()), data.data());
+    glCheckErr("GlDevice::updateBuffer");
 }
 
 void GlDevice::updateTexture(TextureHandle handle, std::uint32_t layer, std::uint32_t mip_level,
@@ -1058,6 +1138,7 @@ void GlDevice::updateTexture(TextureHandle handle, std::uint32_t layer, std::uin
     glGetTextureLevelParameteriv(slot->id, static_cast<GLint>(mip_level), GL_TEXTURE_HEIGHT, &height);
     glTextureSubImage3D(slot->id, static_cast<GLint>(mip_level), 0, 0, static_cast<GLint>(layer), width, height, 1,
                         toGlFormat(slot->format), toGlType(slot->format), data.data());
+    glCheckErr("GlDevice::updateTexture");
 }
 
 void GlDevice::updateTextureRegion(TextureHandle handle, std::uint32_t layer, std::uint32_t x, std::uint32_t y,
@@ -1086,6 +1167,7 @@ void GlDevice::updateTextureRegion(TextureHandle handle, std::uint32_t layer, st
                         toGlType(slot->format), pixels.data());
 
     glPixelStorei(GL_UNPACK_ROW_LENGTH, last_row_length);
+    glCheckErr("GlDevice::updateTextureRegion");
 }
 
 void GlDevice::readBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> out) {
@@ -1111,6 +1193,7 @@ void GlDevice::readBuffer(BufferHandle handle, std::uint64_t offset, std::span<s
     // 这个调用本身会等 GPU 把之前的写入完成，GL 侧没有单独的"等待"接口。
     glGetBufferSubData(GL_COPY_READ_BUFFER, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(out.size()),
                        out.data());
+    glCheckErr("GlDevice::readBuffer");
 }
 
 void GlDevice::generateMipmaps(TextureHandle handle) {
@@ -1120,6 +1203,7 @@ void GlDevice::generateMipmaps(TextureHandle handle) {
     }
     // GL 4.6 的 DSA 版本：整条 mip 链由驱动一次性生成。
     glGenerateTextureMipmap(slot->id);
+    glCheckErr("GlDevice::generateMipmaps");
 }
 
 bool GlDevice::beginFrame() {
@@ -1131,6 +1215,7 @@ bool GlDevice::beginFrame() {
     glViewport(0, 0, static_cast<GLsizei>(frameWidth()), static_cast<GLsizei>(frameHeight()));
     glDisable(GL_SCISSOR_TEST);
     m_frame_commands->begin();
+    glCheckErr("GlDevice::beginFrame");
     return true;
 }
 
@@ -1194,9 +1279,11 @@ bool GlDevice::captureFrame(std::vector<std::byte>& out, std::uint32_t& width, s
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     // 行序是"从下往上"，由调用方决定要不要翻转（PNG 存的是从上往下）。
     glReadPixels(0, 0, gl_width, gl_height, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+    glCheckErr("GlDevice::captureFrame");
     return true;
 }
 void GlDevice::endFrame() {
+    glCheckErr("GlDevice::endFrame");
     if (m_sdl_window != nullptr) {
         SDL_GL_SwapWindow(m_sdl_window);
     }
@@ -1214,6 +1301,7 @@ void GlDevice::submit(ICommandBuffer& commands) {
 
 void GlDevice::waitIdle() {
     glFinish();
+    glCheckErr("GlDevice::waitIdle");
 }
 
 bool GlDevice::setVsync(bool vsync) {
@@ -1558,8 +1646,8 @@ void GlCommandBuffer::draw(std::uint32_t vertex_count, std::uint32_t instance_co
 
 void GlCommandBuffer::drawIndexed(std::uint32_t index_count, std::uint32_t instance_count, std::uint32_t first_index,
                                   std::int32_t vertex_offset, std::uint32_t first_instance) {
-    while (glGetError() != GL_NO_ERROR) {
-    }
+    // 以前这里无条件 while(glGetError()) 清空错误队列；那会在 debug 关闭时也调 glGetError，
+    // 还会在 debug 打开时把真正的错误静默吞掉。现在唯一读错误队列的地方是 glCheckErr（debug 门控）。
     const std::uint32_t index_size = (m_index_type == GL_UNSIGNED_INT) ? 4U : 2U;
     const std::uint64_t byte_offset = m_index_offset + (static_cast<std::uint64_t>(first_index) * index_size);
     glDrawElementsInstancedBaseVertexBaseInstance(

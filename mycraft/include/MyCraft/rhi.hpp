@@ -869,9 +869,9 @@ struct DeviceInfo {
  * 创建设备的参数。
  */
 struct DeviceDesc {
-    Window* window = nullptr;           /**< 窗口；Vulkan 需要它建 surface。 */
-    bool validation = false;            /**< 是否开 Vulkan 校验层。 */
-    bool vsync = true;                  /**< 是否垂直同步。 */
+    Window* window = nullptr; /**< 窗口；Vulkan 需要它建 surface。 */
+    bool debug = false;       /**< RHI 调试开关：Vulkan 开校验层 + debug messenger，OpenGL 开 glCheckErr。默认关。 */
+    bool vsync = true;        /**< 是否垂直同步。 */
     std::uint32_t frames_in_flight = 2; /**< 同时在飞的帧数。 */
 };
 

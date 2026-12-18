@@ -48,6 +48,7 @@ cd build\clang\RelWithDebInfo
 | 世界改动 | `--dig`、`--place`、`--shaft`、`--pool`、`--drop-test`（模拟按 Q 丢出快捷栏整组）、`--hit-pig N`（对第一只猪连打 N 下，验证受击闪红/击退/掉落） |
 | 半径/光照 | `--radius N`（旧语义：可见=流式）、`--view N`（只覆盖可见）、`--verify-light`、`--light-stress N` |
 | 画面/UI | `--spin DEG`、`--time S`（水面相位）、`--anim S`（模型动画相位）、`--tod H`（天空时刻，0-24，默认 8）、`--fly`（不落重力，俯瞰/看远景 LOD 用）、`--no-depth`、`--paused`、`--inventory` |
+| RHI 调试 | `--rhi-debug`（默认关；Vulkan 启用 `VK_LAYER_KHRONOS_validation` + debug messenger，日志以 `[validation]` 前缀输出；OpenGL 在每个 RHI 入口/出口调 `glCheckErr`，带错误码名/数值/位置，前 3 条逐条报、之后限流并在设备销毁时汇总） |
 | 联机 | `--host [PORT]`（本机开服并作为房主，默认端口 47811）、`--connect HOST[:PORT]`（连到房主，客户端先握手拿种子再建世界，掉落物同样 host 权威广播；猪的位置/朝向/生死也由 host 广播，10Hz）、`--name NAME`（玩家名）、`--port N`、`--frames N`（headless 跑 N 帧再退出，联调时让进程多活一会儿）、`--player-list`（进世界即打开在线玩家列表，截图核对用）、`--spawn-item NAME`（开局在身侧 3 格生成一件掉落物，联机拾取验证用） |
 
 `--paused`/`--inventory` 存在的原因：headless 下按不了键，而暂停菜单与背包只能靠按键打开——
@@ -55,6 +56,11 @@ cd build\clang\RelWithDebInfo
 这个开关在 headless 里走一遍"扣背包 → 生成掉落物 → 飞行/落地 → 捡回"的完整链路。
 
 未知参数现在会打 `WARN 未知参数：...`（以前静默忽略，拼错参数很难发现）。
+
+`--rhi-debug` 也可传给 `mc-smoke`（如 `mc-smoke.exe --vulkan --rhi-debug --headless`）。Vulkan 校验层要求
+loader 能找到 `VK_LAYER_KHRONOS_validation`：若装了 Vulkan SDK 但层没有注册，把 `VK_LAYER_PATH` 指到 SDK
+的 `Bin` 目录（其中要有 `VkLayer_khronos_validation.json` 与同名 DLL）；找不到层或创建 messenger 失败时
+日志会打 `error` 并继续用普通实例，不会让设备创建失败。这个开关只用于定位问题，默认关闭时行为不变。
 
 
 ## 单元测试（CTest）
