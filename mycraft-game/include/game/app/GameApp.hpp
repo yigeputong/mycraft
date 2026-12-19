@@ -24,6 +24,7 @@
 #include "game/client/Level.h"
 #include "game/client/LocalPlayer.h"
 #include "game/client/Renderer.h"
+#include "game/client/Replication.h"
 #include "game/client/ScreenStack.h"
 #include "game/client/Session.h"
 #include "game/client/Ui.h"
@@ -138,8 +139,6 @@ private:
     int m_player_chunk_z = 0;
     bool m_playing = false;
     bool m_accepts_input = false;
-    // 联机状态包按 20Hz 发，而不是每帧发。
-    float m_net_state_timer = 0.0F;
 
     // ---- 玩家与输入 ----
     // 本地玩家状态、快捷栏调色板、挥手幅度与一次性交互意向统一由 LocalPlayer 持有。
@@ -148,19 +147,8 @@ private:
     // ---- 联机 ----
     mg::net::NetClient m_net_client;
     std::unique_ptr<mg::net::NetServer> m_net_server;
-    // 连接时拿到的种子与出生点：客户端必须用服务器的种子生成同一张地图。
-    std::uint32_t m_connected_seed = 0U;
-    glm::vec3 m_connected_spawn{8.5F, 0.0F, 8.5F};
-    std::uint16_t m_local_player_id = 0U;
-    std::unordered_map<std::uint16_t, mg::net::RemotePlayerState> m_remote_players;
-    std::unordered_map<std::uint16_t, RemotePlayerView> m_remote_views;
-    std::unordered_map<std::uint16_t, std::string> m_player_names;
-    std::vector<mg::net::BlockEdit> m_pending_edits;
-    std::unordered_set<std::uint16_t> m_pending_pickups;
-    std::unordered_map<std::uint16_t, RemotePigView> m_remote_pigs;
-    std::unordered_set<std::uint16_t> m_announced_pigs;
-    std::uint16_t m_next_pig_id = 1U;
-    float m_pig_state_timer = 0.0F;
+    // 联机副本、待确认账本、连接身份与网络计时器统一由 Replication 持有。
+    mg::client::Replication m_replication;
     bool m_show_player_list = false;
 
     // ---- 画质/窗口设置的运行时镜像 ----

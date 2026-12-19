@@ -22,6 +22,7 @@
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Session.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Level.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/LocalPlayer.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Replication.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ScreenStack.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
@@ -270,6 +271,17 @@ endif()
         mc doctest::doctest project_options project_sanitizer
     )
     add_test(NAME client-local-player COMMAND mc-test-client-local-player)
+
+    # 联机副本与待确认账本：默认值、窄访问、账本读写与实例隔离（纯 CPU，不建窗口）。
+    add_executable(mc-test-client-replication
+        tests/client_replication_tests.cpp
+        src/client/Replication.cpp
+    )
+    target_include_directories(mc-test-client-replication PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-client-replication PRIVATE
+        mc doctest::doctest project_options project_sanitizer
+    )
+    add_test(NAME client-replication COMMAND mc-test-client-replication)
 endif()
 
 # 专用服务端：桌面端才构建（服务端不建窗口、不渲染，但依赖 SDL 的网络层）。
