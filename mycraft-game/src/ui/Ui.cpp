@@ -1162,7 +1162,6 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
             LinkItem("Volk (Vulkan Meta-loader)", "zeux/volk", "https://github.com/zeux/volk");
             LinkItem("VulkanMemoryAllocator", "GPUOpen/VulkanMemoryAllocator",
                      "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator");
-            LinkItem("Assimp (3D Model Loader)", "assimp/assimp", "https://github.com/assimp/assimp");
             LinkItem("nlohmann/json", "nlohmann/json", "https://github.com/nlohmann/json");
             LinkItem("stb (stb_image / stb_image_write)", "nothings/stb", "https://github.com/nothings/stb");
             LinkItem("SDL_net", "libsdl-org/SDL_net", "https://github.com/libsdl-org/SDL_net");

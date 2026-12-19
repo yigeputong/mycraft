@@ -5,10 +5,10 @@
 
 ## 0. 一分钟上手
 
-- 仓库：`C:\Dev\projects\mycraft`（Windows 主仓），分支 **`main`**；HEAD 以 `git rev-parse --short HEAD` 为准（不在此写死 sha），工作树应干净。
+- 仓库：`C:\Dev\projects\mycraft`（Windows 主仓），开发分支 **`dev`**；日常开发在 `dev` 上提交，`main` 只在发版时接收 `dev` 合并并打 tag；HEAD 以 `git rev-parse --short HEAD` 为准（不在此写死 sha），工作树应干净。
 - **`v0.5.0` 已发布**：tag 指向 `8c52563`，已 push；GitHub Release 正文用 `CHANGELOG.md` 的 `[0.5.0]` 段。
 - 工作树应干净；`git status` 是唯一真相（本仓库历史上多次出现"工具报成功但文件没落盘"，每次写完立刻查）。
-- WSL 副本 `~/dev/mycraft` **不是 git 仓库**，靠 `scripts/wsl-verify.sh` 用 rsync 同步。
+- 日常开发与验收留在 Windows，不把 WSL 当显卡/主力构建环境。Linux/WSL 只作可选回归：`scripts/wsl-verify.sh`（用 rsync 同步到 WSL 的 `~/dev/mycraft`，那里不是 git 仓库）与 `scripts/verify-linux.sh` 都是可选的 Linux 构建回归，不是验收门槛。
 - 版本号在根 `CMakeLists.txt` 的 `project(mycraft VERSION 0.5.0)`；引擎版本 `MYCRAFT_ENGINE_VERSION` 同值。
 - 引擎 `mycraft/`（命名空间 `mc`，C++23，**禁异常/RTTI**），游戏 `mycraft-game/`；第三方全静态。
 
@@ -25,7 +25,7 @@ ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure  # 必须带 
 ```
 
 ```bash
-# WSL / Linux（构建 + ctest + 软渲染截图一次跑完）
+# 可选 Linux 构建回归（不是验收门槛；日常开发与验收留在 Windows）
 wsl -d Ubuntu -- bash /mnt/c/Dev/projects/mycraft/scripts/wsl-verify.sh
 ```
 
@@ -99,7 +99,7 @@ wsl -d Ubuntu -- bash /mnt/c/Dev/projects/mycraft/scripts/wsl-verify.sh
 
 1. **性能**：GPU 剔除 + indirect（`indirect_buffer` 已就绪未接）；LOD 单元生成移到后台；区块网格化仍主线程。
 2. **联机**：聊天；插值曲线（现为线性 mix）；`--host` 与 `mycraft-server` 逻辑重复，可抽 `ServerHost`。
-3. **WSL GPU**：默认无 NVIDIA ICD（验的是 llvmpipe）；要 GPU 手动登记 `/usr/lib/wsl/lib` 的 ICD。
+3. **Linux/WSL（可选）**：只作可选的 Linux 构建回归，不作为显卡/主力构建环境或验收门槛。WSL 默认无 NVIDIA ICD（验的是 llvmpipe）；仅当需要 Linux GPU 回归时再手动登记 `/usr/lib/wsl/lib` 的 ICD。
 4. **内容**：更多生物、物品栏拖拽/合成、区块级持久化、音频、HUD 的 Player ID/服务器 tick 仍是 0。
 
 ## 6. 踩坑记录（都会再遇到）
