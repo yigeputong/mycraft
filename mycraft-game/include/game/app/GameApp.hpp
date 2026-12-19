@@ -22,12 +22,12 @@
 #include "game/app/AppSettings.h"
 #include "game/client/Input.h"
 #include "game/client/Level.h"
+#include "game/client/LocalPlayer.h"
 #include "game/client/Renderer.h"
 #include "game/client/ScreenStack.h"
 #include "game/client/Session.h"
 #include "game/client/Ui.h"
 #include "game/net/NetSession.h"
-#include "game/player/Player.h"
 
 namespace mg::app {
 
@@ -142,14 +142,8 @@ private:
     float m_net_state_timer = 0.0F;
 
     // ---- 玩家与输入 ----
-    mg::player::State m_player;
-    std::vector<mc::BlockId> m_palette;
-    float m_hand_swing = 0.0F;
-
-    bool m_request_break = false;
-    bool m_request_place = false;
-    bool m_request_drop = false;
-    bool m_request_drop_all = false;
+    // 本地玩家状态、快捷栏调色板、挥手幅度与一次性交互意向统一由 LocalPlayer 持有。
+    mg::client::LocalPlayer m_local_player;
 
     // ---- 联机 ----
     mg::net::NetClient m_net_client;

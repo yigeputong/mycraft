@@ -21,6 +21,7 @@
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Input.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Session.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Level.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/LocalPlayer.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ScreenStack.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
@@ -258,6 +259,17 @@ endif()
         mc doctest::doctest nlohmann_json::nlohmann_json project_options project_sanitizer
     )
     add_test(NAME client-level COMMAND mc-test-client-level)
+
+    # 本地玩家状态与一次性交互意向：默认值、窄访问、意向清理与实例隔离（纯 CPU，不建窗口）。
+    add_executable(mc-test-client-local-player
+        tests/client_local_player_tests.cpp
+        src/client/LocalPlayer.cpp
+    )
+    target_include_directories(mc-test-client-local-player PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-client-local-player PRIVATE
+        mc doctest::doctest project_options project_sanitizer
+    )
+    add_test(NAME client-local-player COMMAND mc-test-client-local-player)
 endif()
 
 # 专用服务端：桌面端才构建（服务端不建窗口、不渲染，但依赖 SDL 的网络层）。
