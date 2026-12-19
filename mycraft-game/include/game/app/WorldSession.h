@@ -9,6 +9,7 @@
 
 #include "game/app/AppOptions.h"
 #include "game/client/Renderer.h"
+#include "game/client/Session.h"
 #include "game/entity/EntityWorld.h"
 #include "game/entity/PigWorld.h"
 #include "game/player/Player.h"
@@ -28,11 +29,7 @@ struct WorldSession {
     const std::vector<mc::BlockId>& palette;
     bool net_connected;
     float model_animation;
-    std::uint32_t& world_seed;
-    std::string& current_world_id;
-    std::string& current_world_dir;
-    bool& world_active;
-    std::uint64_t& last_saved_revision;
+    mg::client::Session& client_session;
     mg::player::State& player;
 };
 

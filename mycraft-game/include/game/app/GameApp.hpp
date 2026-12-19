@@ -22,6 +22,7 @@
 #include "game/app/AppSettings.h"
 #include "game/client/Input.h"
 #include "game/client/Renderer.h"
+#include "game/client/Session.h"
 #include "game/client/Ui.h"
 #include "game/entity/EntityWorld.h"
 #include "game/entity/PigWorld.h"
@@ -61,7 +62,7 @@ public:
     void saveAndShutdown();
 
 private:
-    GameApp() = default;
+    GameApp();
 
     // 初始化阶段（Create 里一次跑完）：窗口、设备、数据、世界、UI。
     bool initialize(const Options& options);
@@ -128,13 +129,8 @@ private:
     mg::entity::PigWorld m_pig_world;
 
     // ---- 当前世界 ----
-    std::string m_current_world_id;  // 空 = 临时世界（不读不写档案）
-    std::string m_current_world_dir;
-    std::string m_pending_world_id;  // 菜单请求，帧边界执行
-    std::uint32_t m_world_seed = 0U;
-    bool m_world_active = false;  // 进过世界，退出时要存 player.json
-    std::uint64_t m_last_saved_revision = 0U;
-    float m_autosave_timer = 0.0F;
+    // 世界身份、种子、活动状态、存档进度与切换请求统一由 Session 持有。
+    mg::client::Session m_session;
     int m_last_view_radius = -1;
     int m_last_stream_radius = -1;
     // 本帧重算的可见/流式半径：流式补/丢、视距裁剪、LOD 共用同一份。

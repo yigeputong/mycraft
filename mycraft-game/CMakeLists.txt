@@ -19,6 +19,7 @@
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Renderer.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Ui.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Input.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Session.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/GameRun.cpp
@@ -217,6 +218,17 @@ endif()
         mc doctest::doctest project_options project_sanitizer
     )
     add_test(NAME client-input COMMAND mc-test-client-input)
+
+    # 客户端会话状态：世界身份、待切换请求与三种落盘策略（用记录回调替代真实落盘，纯 CPU）。
+    add_executable(mc-test-client-session
+        tests/client_session_tests.cpp
+        src/client/Session.cpp
+    )
+    target_include_directories(mc-test-client-session PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-client-session PRIVATE
+        mc doctest::doctest project_options project_sanitizer
+    )
+    add_test(NAME client-session COMMAND mc-test-client-session)
 endif()
 
 # 专用服务端：桌面端才构建（服务端不建窗口、不渲染，但依赖 SDL 的网络层）。

@@ -19,6 +19,13 @@ namespace mg::app {
 
 const mc::Logger g_log{"app"};
 
+GameApp::GameApp()
+    : m_session(mg::client::SessionSaveCallbacks{
+          .save_blocks = [this]() { saveBlocks(m_session.currentWorldDir(), m_terrain_world); },
+          .save_player = [this]() { savePlayer(m_session.currentWorldDir(), m_player, m_ui.state()); },
+          .touch_world = [this]() { touchWorld(m_session.currentWorldDir()); },
+      }) {}
+
 std::unique_ptr<GameApp> GameApp::Create(const Options& options) {
     std::unique_ptr<GameApp> app(new GameApp());
     if (!app->initialize(options)) {
@@ -168,7 +175,7 @@ bool GameApp::initializeDataAndNetwork() {
 }
 
 bool GameApp::initializeWorldAndPlayer() {
-    m_world_seed = m_options.connect ? m_connected_seed : m_options.seed;
+    m_session.setWorldSeed(m_options.connect ? m_connected_seed : m_options.seed);
 
     // 首帧按设置里的可见距离先把地形备好，进循环后每帧跟着滑块重算。
     const Radii initial_radii = makeRadii(m_options, m_settings.render_distance);
@@ -189,7 +196,7 @@ bool GameApp::initializeWorldAndPlayer() {
     }
     if (!m_terrain_world.ready()) {
         // 临时世界：不读也不写档案，出生点固定在地图中心那一列的地表上方一格。
-        if (!m_terrain_world.initialize(m_data, m_world_seed)) {
+        if (!m_terrain_world.initialize(m_data, m_session.worldSeed())) {
             g_log.error("terrain  : 世界初始化失败，这一帧只有清屏色");
             return false;
         }
@@ -204,7 +211,7 @@ bool GameApp::initializeWorldAndPlayer() {
         m_terrain_world.ensureAround(chunk_x, chunk_z, initial_radii.stream);
         m_renderer.syncTerrain(*m_device, m_terrain_world);
         m_terrain_world.setAsyncGeneration(true);
-        m_ui.state().world_seed = m_world_seed;
+        m_ui.state().world_seed = m_session.worldSeed();
         // 临时世界同样发一套创造模式快捷栏（不落盘，只影响本次运行）。
         for (std::size_t i = 0; i < m_palette.size(); ++i) {
             const mc::ItemId item = m_data.GetItemForBlock(m_palette[i]);
@@ -213,25 +220,25 @@ bool GameApp::initializeWorldAndPlayer() {
             }
             m_ui.state().inventory[i] = mc::MakeItemStack(m_data, item, m_data.GetItem(item).maxStackSize);
         }
-        mg::app::spawnPigs(m_pig_world, m_terrain_world, m_net_client.connected(), m_world_seed,
-                             m_options.model_animation, m_player.position);
+        mg::app::spawnPigs(m_pig_world, m_terrain_world, m_net_client.connected(), m_session.worldSeed(),
+                           m_options.model_animation, m_player.position);
     }
     // --host：世界就绪之后才开监听，Welcome 里要带真实的出生点。
     if (m_options.host) {
         m_net_server = std::make_unique<mg::net::NetServer>();
         const mc::Status started =
-            m_net_server->start("0.0.0.0", m_options.net_port, m_world_seed, m_options.player_name, m_player.position.x,
-                                m_player.position.y, m_player.position.z);
+            m_net_server->start("0.0.0.0", m_options.net_port, m_session.worldSeed(), m_options.player_name,
+                                m_player.position.x, m_player.position.y, m_player.position.z);
         if (!started) {
             g_log.error("net     : {}", mc::errorText(started.error()));
             return false;
         }
         g_log.info("net     : 监听 0.0.0.0:{}（种子 {}，出生点 {:.1f},{:.1f},{:.1f}）", m_options.net_port,
-                   m_world_seed, m_player.position.x, m_player.position.y, m_player.position.z);
+                   m_session.worldSeed(), m_player.position.x, m_player.position.y, m_player.position.z);
     }
     // 只是把世界"选进菜单"（没带 --play）不算玩过，退出时不要凭空写档案。
     if (m_ui.state().state != mg::ui::GameState::Playing) {
-        m_world_active = false;
+        m_session.setActive(false);
     }
 
     mg::world::TerrainViewSettings terrain_settings;
@@ -249,7 +256,7 @@ bool GameApp::initializeWorldAndPlayer() {
 }
 
 bool GameApp::initializeRenderersAndUi() {
-    m_renderer.initializeWorldRenderers(*m_device, m_data, m_world_seed, m_ui.state().render_distance);
+    m_renderer.initializeWorldRenderers(*m_device, m_data, m_session.worldSeed(), m_ui.state().render_distance);
 
     // 设置里存过语言就沿用；没存过就用数据层挑的默认（通常是系统语言）。
     if (!m_settings.language.empty() && !m_data.SetLanguage(m_settings.language)) {
@@ -300,7 +307,7 @@ bool GameApp::initializeRenderersAndUi() {
             m_ui.state().status_text = "world not found: " + std::string(id);
             return false;
         }
-        m_pending_world_id = std::string(id);
+        m_session.requestWorld(id);
         return true;
     };
     m_ui.actions().connect = [this](std::string_view host, std::uint16_t port) -> bool {
@@ -319,7 +326,7 @@ bool GameApp::initializeRenderersAndUi() {
         m_remote_players.clear();
         m_remote_pigs.clear();
         m_announced_pigs.clear();
-        m_pending_world_id = id;
+        m_session.requestWorld(id);
         g_log.info("net     : 已连接 {}:{}（id {}，种子 {}），准备进入 {}", host, port, m_local_player_id,
                    welcome->seed, id);
         return true;
@@ -335,12 +342,7 @@ bool GameApp::initializeRenderersAndUi() {
         m_remote_pigs.clear();
         m_announced_pigs.clear();
         // 先落盘再回菜单：返回菜单后 UI 里的玩家状态会被清掉，晚了就没得存。
-        if (m_world_active && !m_current_world_dir.empty()) {
-            saveBlocks(m_current_world_dir, m_terrain_world);
-            savePlayer(m_current_world_dir, m_player, m_ui.state());
-            touchWorld(m_current_world_dir);
-            m_world_active = false;
-        }
+        m_session.saveOnLeave();
         m_entity_world.clear();
         m_ui.state().ray_hit = decltype(m_ui.state().ray_hit){};
         m_ui.state().has_local_player = false;
@@ -383,31 +385,22 @@ bool GameApp::initializeRenderersAndUi() {
 
 bool GameApp::enterWorld(std::string_view id, const Radii& radii) {
     mg::app::WorldSession session{*m_device,
-                                    m_data,
-                                    m_ui.state(),
-                                    m_renderer,
-                                    m_terrain_world,
-                                    m_entity_world,
-                                    m_pig_world,
-                                    m_palette,
-                                    m_net_client.connected(),
-                                    m_options.model_animation,
-                                    m_world_seed,
-                                    m_current_world_id,
-                                    m_current_world_dir,
-                                    m_world_active,
-                                    m_last_saved_revision,
-                                    m_player};
+                                  m_data,
+                                  m_ui.state(),
+                                  m_renderer,
+                                  m_terrain_world,
+                                  m_entity_world,
+                                  m_pig_world,
+                                  m_palette,
+                                  m_net_client.connected(),
+                                  m_options.model_animation,
+                                  m_session,
+                                  m_player};
     return mg::app::enterWorld(session, id, radii);
 }
 
 void GameApp::saveAndShutdown() {
-    if (m_world_active && !m_current_world_dir.empty()) {
-        saveBlocks(m_current_world_dir, m_terrain_world);
-        savePlayer(m_current_world_dir, m_player, m_ui.state());
-        touchWorld(m_current_world_dir);
-        m_world_active = false;
-    }
+    m_session.saveOnLeave();
     if (m_net_server != nullptr) {
         m_net_server->close();
         m_net_server.reset();
@@ -569,19 +562,13 @@ void GameApp::updateWorldSwitching() {
     }
     // 菜单里点了"进入世界"：在帧边界一次换完。清区块 + 重建网格要等上一帧
     // 提交完（waitIdle），否则被释放的顶点缓冲可能还挂在 in-flight 命令里。
-    if (!m_pending_world_id.empty()) {
-        if (m_world_active && !m_current_world_dir.empty()) {
-            saveBlocks(m_current_world_dir, m_terrain_world);
-            savePlayer(m_current_world_dir, m_player, m_ui.state());
-            touchWorld(m_current_world_dir);
-        }
-        const std::string next = m_pending_world_id;
-        m_pending_world_id.clear();
+    if (const auto next = m_session.takePendingWorld()) {
+        m_session.saveBeforeSwitch();
         m_device->waitIdle();
-        if (!enterWorld(next, makeRadii(m_options, m_ui.state().render_distance))) {
+        if (!enterWorld(*next, makeRadii(m_options, m_ui.state().render_distance))) {
             // 打开失败就退回菜单，别让玩家停在"点了没反应"。
             m_ui.state().state = mg::ui::GameState::MainMenu;
-            m_ui.state().status_text = "failed to open world: " + next;
+            m_ui.state().status_text = "failed to open world: " + *next;
         }
     }
 }
@@ -748,13 +735,7 @@ void GameApp::updateTerrain(float dt) {
     m_ui.state().world_chunk_count = static_cast<int>(m_terrain_world.chunks().size());
 
     // 自动落盘：挖/放很密集，每帧写盘会拖慢；只在有改动且满 10 秒时写一次。
-    m_autosave_timer += dt;
-    if (m_autosave_timer >= 10.0F && m_world_active && !m_current_world_dir.empty() &&
-        m_terrain_world.revision() != m_last_saved_revision) {
-        m_autosave_timer = 0.0F;
-        saveBlocks(m_current_world_dir, m_terrain_world);
-        m_last_saved_revision = m_terrain_world.revision();
-    }
+    m_session.updateAutosave(dt, m_terrain_world.revision());
 }
 
 void GameApp::updateInteraction() {

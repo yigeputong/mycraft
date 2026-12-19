@@ -26,24 +26,22 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
         g_log.error("world   : {} 地形初始化失败", id);
         return false;
     }
-    session.current_world_id = meta->id;
-    session.current_world_dir = meta->directory;
-    session.world_seed = meta->seed;
+    session.client_session.setCurrentWorld(meta->id, meta->directory, meta->seed);
     // 覆盖层要在任何 ensureAround() 之前装好：区块生成完就立刻算光照，
     // 晚一步的话挖开的洞穴会按原始地形算光，画面要等下一次重建才正确。
-    BlockEditsLoad loaded_blocks = loadBlocks(session.current_world_dir);
+    BlockEditsLoad loaded_blocks = loadBlocks(session.client_session.currentWorldDir());
     session.terrain_world.setEdits(loaded_blocks.edits);
-    session.last_saved_revision = session.terrain_world.revision();
+    session.client_session.setLastSavedRevision(session.terrain_world.revision());
     // 旧存档（changes.json）导入成功后立刻落一份 blocks.bin，下次直接读新格式。
     if (loaded_blocks.migrated_from_legacy) {
-        saveBlocks(session.current_world_dir, session.terrain_world);
+        saveBlocks(session.client_session.currentWorldDir(), session.terrain_world);
         g_log.info("blocks  : 迁移完成（{} 格写入 blocks.bin）", session.terrain_world.edits().size());
     }
-    session.world_active = false;
+    session.client_session.setActive(false);
     // 上一个世界的掉落物不属于这里，进世界先清空。
     session.items.clear();
 
-    if (const auto saved = loadPlayer(session.current_world_dir, session.data)) {
+    if (const auto saved = loadPlayer(session.client_session.currentWorldDir(), session.data)) {
         session.player = saved->player;
         session.state.hotbar_index = saved->hotbar;
         session.state.inventory = saved->inventory;
@@ -81,21 +79,21 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
     // 初始半径同步补齐；跑图改为后台生成，主线程只负责并入与建网格。
     session.terrain_world.setAsyncGeneration(true);
 
-    session.state.world_seed = session.world_seed;
-    session.state.selected_world_id = session.current_world_id;
-    session.world_active = !session.current_world_dir.empty();
-    spawnPigs(session.pigs, session.terrain_world, session.net_connected, session.world_seed, session.model_animation,
-              session.player.position);
+    session.state.world_seed = session.client_session.worldSeed();
+    session.state.selected_world_id = session.client_session.currentWorldId();
+    session.client_session.setActive(!session.client_session.currentWorldDir().empty());
+    spawnPigs(session.pigs, session.terrain_world, session.net_connected, session.client_session.worldSeed(),
+              session.model_animation, session.player.position);
     // LOD 的单元缓存与生成器都绑定种子：换世界整块重建（图集/管线复用）。
     // 启动时 TerrainView 还没初始化（没有图集），等下面初始化完再建一次。
     if (session.renderer.terrainReady()) {
-        if (!session.renderer.rebuildLod(session.device, session.data, session.world_seed)) {
+        if (!session.renderer.rebuildLod(session.device, session.data, session.client_session.worldSeed())) {
             g_log.warn("lod     : 初始化失败，远景 LOD 关闭");
         }
     }
-    g_log.info("world   : {}（种子 {}；玩家 {:.1f}, {:.1f}, {:.1f}；方块改动 {} 处）", session.current_world_id,
-               session.world_seed, session.player.position.x, session.player.position.y, session.player.position.z,
-               session.terrain_world.edits().size());
+    g_log.info("world   : {}（种子 {}；玩家 {:.1f}, {:.1f}, {:.1f}；方块改动 {} 处）",
+               session.client_session.currentWorldId(), session.client_session.worldSeed(), session.player.position.x,
+               session.player.position.y, session.player.position.z, session.terrain_world.edits().size());
     return true;
 }
 
