@@ -22,6 +22,7 @@
 #include "game/app/AppSettings.h"
 #include "game/client/Input.h"
 #include "game/client/Renderer.h"
+#include "game/client/ScreenStack.h"
 #include "game/client/Session.h"
 #include "game/client/Ui.h"
 #include "game/entity/EntityWorld.h"
@@ -117,6 +118,8 @@ private:
     mc::GameData m_data;
 
     mc::SceneFrame m_scene;
+    // 顶层画面状态只此一份；UI 绘制时借用同一份，不另存副本。
+    mg::client::ScreenStack m_screens;
     // UI 状态、帧数据、回调表及其 ImGui 资源统一由 Ui 持有。
     mg::client::Ui m_ui;
     // 键位表、按住状态、视角累计与玩家输入快照统一由 Input 持有。

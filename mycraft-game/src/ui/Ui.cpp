@@ -21,6 +21,8 @@
 #include <unordered_set>
 #include <utility>
 
+#include "game/client/ScreenStack.h"
+
 using mc::mcCol32;
 using mc::mcOrFlags;
 
@@ -289,7 +291,8 @@ void drawRotatedText(ImDrawList* dl, ImVec2 center, const char* text, float angl
     dl->AddQuadFilled(ImVec2(cx, topY), ImVec2(cx + w, midY), ImVec2(cx, botY), ImVec2(cx - w, midY), topColor);
 }
 
-void drawMainMenu(State& state, Actions& actions, const Frame& frame, const mc::GameData& data) {
+void drawMainMenu(State& state, Actions& actions, const Frame& frame, const mc::GameData& data,
+                  mg::client::ScreenStack& screens) {
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, mcCol32(0, 0, 0, 160));
@@ -360,7 +363,7 @@ void drawMainMenu(State& state, Actions& actions, const Frame& frame, const mc::
         if (actions.refresh_worlds) {
             actions.refresh_worlds();
         }
-        state.state = GameState::WorldSelect;
+        screens.show(mg::client::Screen::WorldSelect);
     }
 
     ImGui::SetCursorScreenPos(ImVec2(startX, buttonsStartY + buttonHeight + buttonGap));
@@ -429,7 +432,8 @@ void drawMainMenu(State& state, Actions& actions, const Frame& frame, const mc::
     }
 }
 
-void drawWorldSelectMenu(State& state, Actions& actions, const Frame& frame, const mc::GameData& data) {
+void drawWorldSelectMenu(State& state, Actions& actions, const Frame& frame, const mc::GameData& data,
+                         mg::client::ScreenStack& screens) {
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* bg_dl = ImGui::GetBackgroundDrawList();
     bg_dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, mcCol32(0, 0, 0, 180));
@@ -542,7 +546,7 @@ void drawWorldSelectMenu(State& state, Actions& actions, const Frame& frame, con
             if (actions.back_to_menu) {
                 actions.back_to_menu();
             }
-            state.state = GameState::MainMenu;
+            screens.show(mg::client::Screen::MainMenu);
             state.selected_world_id.clear();
             state.status_text.clear();
         }
@@ -718,7 +722,8 @@ void drawWorldSelectMenu(State& state, Actions& actions, const Frame& frame, con
     }
 }
 
-void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const mc::GameData& data) {
+void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const mc::GameData& data,
+                      mg::client::ScreenStack& screens) {
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.08f, 0.08f, 0.09f, 0.98f));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.12f, 0.14f, 0.85f));
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.90f, 0.90f, 0.90f, 1.00f));
@@ -774,7 +779,7 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
         return ImGui::Button(text, ImVec2(toolbarWidth(text, minWidthRatio), buttonHeight));
     };
 
-    if (state.state == GameState::Playing) {
+    if (screens.is(mg::client::Screen::Playing)) {
         if (toolbarButton(tr(data, "options.back_to_game"), ITEM_WIDTH_RATIO))
             state.menu_open = false;
 
@@ -1849,7 +1854,7 @@ void processTouchInputAndDrawOverlay(State& state, Actions& actions, const Frame
 
 }  // namespace
 
-void draw(State& state, Actions& actions, const Frame& frame) {
+void draw(State& state, Actions& actions, const Frame& frame, mg::client::ScreenStack& screens) {
     // registry 没接时用一个空快照兜底，保证菜单框架仍然能画出来。
     static const mc::GameData kEmptyData;
     const mc::GameData& data = state.registry != nullptr ? *state.registry : kEmptyData;
@@ -1882,17 +1887,17 @@ void draw(State& state, Actions& actions, const Frame& frame) {
         return;
     }
 
-    if (state.menu_open || state.state == GameState::MainMenu || state.state == GameState::WorldSelect) {
+    if (state.menu_open || screens.is(mg::client::Screen::MainMenu) || screens.is(mg::client::Screen::WorldSelect)) {
         ImDrawList* bgDrawList = ImGui::GetBackgroundDrawList();
         bgDrawList->AddRectFilled(ImVec2(0, 0), ImGui::GetIO().DisplaySize, mcCol32(10, 10, 10, 160));
     }
 
     if (!state.menu_open) {
-        if (state.state == GameState::MainMenu) {
-            drawMainMenu(state, actions, frame, data);
-        } else if (state.state == GameState::WorldSelect) {
-            drawWorldSelectMenu(state, actions, frame, data);
-        } else if (state.state == GameState::Playing) {
+        if (screens.is(mg::client::Screen::MainMenu)) {
+            drawMainMenu(state, actions, frame, data, screens);
+        } else if (screens.is(mg::client::Screen::WorldSelect)) {
+            drawWorldSelectMenu(state, actions, frame, data, screens);
+        } else if (screens.is(mg::client::Screen::Playing)) {
             drawHud(state, frame, data);
             processTouchInputAndDrawOverlay(state, actions, frame, data);  // 在 HUD 之上处理触控
             // 如果背包打开，渲染背包 UI
@@ -1901,7 +1906,7 @@ void draw(State& state, Actions& actions, const Frame& frame) {
     }
 
     if (state.menu_open) {
-        drawSettingsMenu(state, actions, frame, data);
+        drawSettingsMenu(state, actions, frame, data, screens);
     }
 }
 

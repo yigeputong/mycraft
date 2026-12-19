@@ -20,6 +20,7 @@
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Ui.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Input.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Session.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ScreenStack.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/GameRun.cpp
@@ -229,6 +230,17 @@ endif()
         mc doctest::doctest project_options project_sanitizer
     )
     add_test(NAME client-session COMMAND mc-test-client-session)
+
+    # 客户端顶层画面：默认值、四值切换与实例隔离（纯 CPU，不建窗口）。
+    add_executable(mc-test-client-screen-stack
+        tests/client_screen_stack_tests.cpp
+        src/client/ScreenStack.cpp
+    )
+    target_include_directories(mc-test-client-screen-stack PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-client-screen-stack PRIVATE
+        mc doctest::doctest project_options project_sanitizer
+    )
+    add_test(NAME client-screen-stack COMMAND mc-test-client-screen-stack)
 endif()
 
 # 专用服务端：桌面端才构建（服务端不建窗口、不渲染，但依赖 SDL 的网络层）。

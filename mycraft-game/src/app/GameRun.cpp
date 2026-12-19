@@ -135,7 +135,7 @@ bool GameApp::initializeDataAndNetwork() {
 
     // ---- UI 状态 ----
     m_ui.state().registry = &m_data;
-    m_ui.state().state = m_options.play ? mg::ui::GameState::Playing : mg::ui::GameState::MainMenu;
+    m_screens.show(m_options.play ? mg::client::Screen::Playing : mg::client::Screen::MainMenu);
     m_ui.state().render_distance = m_settings.render_distance;
     m_ui.state().lod_render_distance = m_settings.lod_render_distance;
     m_ui.state().enable_lod = m_settings.enable_lod;
@@ -237,7 +237,7 @@ bool GameApp::initializeWorldAndPlayer() {
                    m_session.worldSeed(), m_player.position.x, m_player.position.y, m_player.position.z);
     }
     // 只是把世界"选进菜单"（没带 --play）不算玩过，退出时不要凭空写档案。
-    if (m_ui.state().state != mg::ui::GameState::Playing) {
+    if (!m_screens.is(mg::client::Screen::Playing)) {
         m_session.setActive(false);
     }
 
@@ -266,7 +266,7 @@ bool GameApp::initializeRenderersAndUi() {
 
     // 进游戏内就把光标锁进窗口：第一人称视角靠相对位移，光标不锁的话
     // 会贴着屏幕边缘、而且一点击就点到别的窗口上。退回菜单时再放开。
-    if (m_ui.state().state == mg::ui::GameState::Playing) {
+    if (m_screens.is(mg::client::Screen::Playing)) {
         m_window->setRelativeMouse(true);
     }
 
@@ -331,7 +331,7 @@ bool GameApp::initializeRenderersAndUi() {
                    welcome->seed, id);
         return true;
     };
-    m_ui.actions().enter_game = [this]() { m_ui.state().state = mg::ui::GameState::Playing; };
+    m_ui.actions().enter_game = [this]() { m_screens.show(mg::client::Screen::Playing); };
     m_ui.actions().back_to_menu = [this]() {
         // 联机时回菜单等同断开：服务器那边会收到 PlayerLeft。
         if (m_net_server != nullptr) {
@@ -352,7 +352,7 @@ bool GameApp::initializeRenderersAndUi() {
         // 回菜单时把游戏内面板全部收掉，免得下次进世界带着暂停/背包状态。
         m_ui.state().inventory_open = false;
         m_ui.state().return_to_menu_pending = false;
-        m_ui.state().state = mg::ui::GameState::MainMenu;
+        m_screens.show(mg::client::Screen::MainMenu);
         m_ui.state().menu_open = false;
     };
     m_ui.actions().save_settings = [this]() {
@@ -513,7 +513,7 @@ void GameApp::applyInputCommand(const mg::client::InputCommand& command) {
         case Kind::Escape:
             if (m_ui.state().inventory_open) {
                 m_ui.state().inventory_open = false;
-            } else if (m_ui.state().state == mg::ui::GameState::Playing) {
+            } else if (m_screens.is(mg::client::Screen::Playing)) {
                 m_ui.state().menu_open = !m_ui.state().menu_open;
             }
             break;
@@ -567,7 +567,7 @@ void GameApp::updateWorldSwitching() {
         m_device->waitIdle();
         if (!enterWorld(*next, makeRadii(m_options, m_ui.state().render_distance))) {
             // 打开失败就退回菜单，别让玩家停在"点了没反应"。
-            m_ui.state().state = mg::ui::GameState::MainMenu;
+            m_screens.show(mg::client::Screen::MainMenu);
             m_ui.state().status_text = "failed to open world: " + *next;
         }
     }
@@ -652,7 +652,7 @@ void GameApp::update(float seconds) {
     updateWorldSwitching();
     applyDebugOptions();
 
-    m_playing = m_ui.state().state == mg::ui::GameState::Playing;
+    m_playing = m_screens.is(mg::client::Screen::Playing);
     // 暂停或开背包时把鼠标还给系统：点按钮、拖物品都要真的光标。
     m_accepts_input = m_playing && !m_ui.state().menu_open && !m_ui.state().inventory_open;
     if (m_accepts_input != m_window->relativeMouse()) {
@@ -1402,7 +1402,7 @@ void GameApp::buildScene() {
 
 void GameApp::submitRender() {
     m_ui.beginFrame();
-    m_ui.draw();
+    m_ui.draw(m_screens);
     if (m_ui.state().should_quit) {
         m_running = false;
     }

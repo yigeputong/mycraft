@@ -5,6 +5,8 @@
 #include <MyCraft/platform.hpp>
 #include <imgui.h>
 
+#include "game/client/ScreenStack.h"
+
 namespace mg::client {
 
 void Ui::initialize(mc::Window& window, mc::IDevice& device) {
@@ -38,8 +40,8 @@ void Ui::beginFrame() {
     mc::imgui::newFrame();
 }
 
-void Ui::draw() {
-    mg::ui::draw(m_state, m_actions, m_frame);
+void Ui::draw(ScreenStack& screens) {
+    mg::ui::draw(m_state, m_actions, m_frame, screens);
 }
 
 bool Ui::addPass(mc::SceneFrame& frame, std::uint32_t width, std::uint32_t height) {

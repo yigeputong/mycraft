@@ -19,6 +19,9 @@
 
 // 只用到指针，避免把 imgui.h 拖进这个公开头。
 struct ImTextureData;
+namespace mg::client {
+class ScreenStack;
+}  // namespace mg::client
 
 // data.hpp 的文档注释里有 `data/blocks/*.json` 这类路径，clang 在 /W4 下会报
 // -Wcomment；引擎头不归本模块改，所以只在包含它的这一小段把该警告关掉。
@@ -36,14 +39,6 @@ namespace mg::ui {
 // 快捷栏与背包格数来自旧 MyGame 的常量；UI 布局按这两个数硬编码。
 inline constexpr int kHotbarSize = 9;
 inline constexpr int kInventorySize = 36;
-
-// 旧 MyGame::GameState 的镜像。成员名保持旧代码用到的那几个。
-enum class GameState : std::uint8_t {
-    MainMenu,
-    WorldSelect,
-    Connecting,
-    Playing,
-};
 
 // 旧 MyGame::InputMode 的镜像。
 enum class InputMode : std::uint8_t {
@@ -127,7 +122,6 @@ struct State {
     // 方块/物品/语言表。nullptr 时 draw() 会退到一个空快照，UI 仍可画框架。
     const mc::GameData* registry = nullptr;
 
-    GameState state = GameState::MainMenu;
     bool should_quit = false;
     bool menu_open = false;
     bool apply_pending = false;
@@ -273,6 +267,6 @@ struct Frame {
 };
 
 // 主绘制入口。app 必须在 mc::imgui::newFrame() 之后调用。
-void draw(State& state, Actions& actions, const Frame& frame);
+void draw(State& state, Actions& actions, const Frame& frame, mg::client::ScreenStack& screens);
 
 }  // namespace mg::ui

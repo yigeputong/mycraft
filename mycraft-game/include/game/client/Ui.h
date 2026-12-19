@@ -12,6 +12,8 @@ class Window;
 
 namespace mg::client {
 
+class ScreenStack;
+
 // 把 ImGui 的 GPU 资源与跨帧 UI 数据放在一起，让 GameApp 只负责编排生命周期和接入业务回调。
 class Ui {
 public:
@@ -24,7 +26,8 @@ public:
     void initialize(mc::Window& window, mc::IDevice& device);
     void shutdown();
     void beginFrame();
-    void draw();
+    // 顶层画面归 ScreenStack 所有；绘制时借用调用方的同一份，Ui 不保存它。
+    void draw(ScreenStack& screens);
     bool addPass(mc::SceneFrame& frame, std::uint32_t width, std::uint32_t height);
 
     [[nodiscard]] mg::ui::State& state() noexcept { return m_state; }
