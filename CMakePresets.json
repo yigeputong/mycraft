@@ -24,7 +24,7 @@
       },
       "cacheVariables": {
         "VCPKG_TARGET_TRIPLET": "x64-windows-static",
-        "VCPKG_MANIFEST_FEATURES": "image;graphics-gl;graphics-vk;net",
+        "VCPKG_MANIFEST_FEATURES": "assets;opengl;vulkan;net",
         "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>"
       }
     },

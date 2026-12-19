@@ -764,38 +764,50 @@ void drawSettingsMenu(State& state, Actions& actions, const Frame& frame, const 
     // ==========================================
     ImGui::SetCursorPos(ImVec2(marginX, marginY));
 
-    const char* leftBtnText =
-        (state.state == GameState::Playing) ? tr(data, "options.save_quit") : tr(data, "options.back_to_menu");
-    float leftBtnWidth = ImGui::CalcTextSize(leftBtnText).x + padding * 2.0f;
-    if (leftBtnWidth < fontSize * ITEM_WIDTH_RATIO)
-        leftBtnWidth = fontSize * ITEM_WIDTH_RATIO;
-    if (ImGui::Button(leftBtnText, ImVec2(leftBtnWidth, buttonHeight))) {
-        if (state.state == GameState::Playing)
-            state.return_to_menu_pending = true;
-        else
+    auto toolbarWidth = [&](const char* text, float minWidthRatio) {
+        float width = ImGui::CalcTextSize(text).x + padding * 2.0f;
+        if (width < fontSize * minWidthRatio)
+            width = fontSize * minWidthRatio;
+        return width;
+    };
+    auto toolbarButton = [&](const char* text, float minWidthRatio) {
+        return ImGui::Button(text, ImVec2(toolbarWidth(text, minWidthRatio), buttonHeight));
+    };
+
+    if (state.state == GameState::Playing) {
+        if (toolbarButton(tr(data, "options.back_to_game"), ITEM_WIDTH_RATIO))
             state.menu_open = false;
-    }
 
-    ImGui::SameLine();
-    float applyWidth = ImGui::CalcTextSize(tr(data, "options.apply")).x + padding * 2.0f;
-    if (applyWidth < fontSize * MIN_BTN_WIDTH_RATIO)
-        applyWidth = fontSize * MIN_BTN_WIDTH_RATIO;
-    if (ImGui::Button(tr(data, "options.apply"), ImVec2(applyWidth, buttonHeight))) {
-        state.apply_pending = true;
-        if (actions.save_settings) {
-            actions.save_settings();
+        ImGui::SameLine();
+        if (toolbarButton(tr(data, "options.save_quit"), MIN_BTN_WIDTH_RATIO))
+            state.return_to_menu_pending = true;
+
+        ImGui::SameLine();
+        if (toolbarButton(tr(data, "options.apply"), MIN_BTN_WIDTH_RATIO)) {
+            state.apply_pending = true;
+            if (actions.save_settings) {
+                actions.save_settings();
+            }
         }
-    }
+    } else {
+        if (toolbarButton(tr(data, "options.back_to_menu"), ITEM_WIDTH_RATIO))
+            state.menu_open = false;
 
-    ImGui::SameLine();
-    float doneWidth = ImGui::CalcTextSize(tr(data, "options.done")).x + padding * 2.0f;
-    if (doneWidth < fontSize * MIN_BTN_WIDTH_RATIO)
-        doneWidth = fontSize * MIN_BTN_WIDTH_RATIO;
-    if (ImGui::Button(tr(data, "options.done"), ImVec2(doneWidth, buttonHeight))) {
-        state.apply_pending = true;
-        state.menu_open = false;
-        if (actions.save_settings) {
-            actions.save_settings();
+        ImGui::SameLine();
+        if (toolbarButton(tr(data, "options.apply"), MIN_BTN_WIDTH_RATIO)) {
+            state.apply_pending = true;
+            if (actions.save_settings) {
+                actions.save_settings();
+            }
+        }
+
+        ImGui::SameLine();
+        if (toolbarButton(tr(data, "options.done"), MIN_BTN_WIDTH_RATIO)) {
+            state.apply_pending = true;
+            state.menu_open = false;
+            if (actions.save_settings) {
+                actions.save_settings();
+            }
         }
     }
 
@@ -1837,36 +1849,6 @@ void processTouchInputAndDrawOverlay(State& state, Actions& actions, const Frame
 
 }  // namespace
 
-// 游戏内暂停菜单。只做三件事：继续、保存并退出、退出程序——设置页仍然只从
-// 主菜单进，因为从游戏内进设置还要处理"关掉设置回哪里"，等真有需要再加。
-void drawPauseMenu(State& state, Actions& actions, const mc::GameData& data) {
-    ImGuiIO& io = ImGui::GetIO();
-    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, mcCol32(0, 0, 0, 120));
-
-    const float buttonHeight = ImGui::GetFontSize() * 2.2f;
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
-                            ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(320.0f, 0.0f), ImGuiCond_Always);
-    ImGui::Begin("##pause", nullptr,
-                 mcOrFlags(ImGuiWindowFlags_NoTitleBar, ImGuiWindowFlags_NoResize, ImGuiWindowFlags_NoMove,
-                           ImGuiWindowFlags_NoSavedSettings));
-    ImGui::TextUnformatted(tr(data, "pause.title"));
-    ImGui::Separator();
-    if (ImGui::Button(tr(data, "pause.resume"), ImVec2(-1.0f, buttonHeight))) {
-        state.paused = false;
-    }
-    if (ImGui::Button(tr(data, "pause.save_quit"), ImVec2(-1.0f, buttonHeight))) {
-        state.paused = false;
-        if (actions.back_to_menu) {
-            actions.back_to_menu();
-        }
-    }
-    if (ImGui::Button(tr(data, "pause.quit"), ImVec2(-1.0f, buttonHeight))) {
-        state.should_quit = true;
-    }
-    ImGui::End();
-}
-
 void draw(State& state, Actions& actions, const Frame& frame) {
     // registry 没接时用一个空快照兜底，保证菜单框架仍然能画出来。
     static const mc::GameData kEmptyData;
@@ -1915,10 +1897,6 @@ void draw(State& state, Actions& actions, const Frame& frame) {
             processTouchInputAndDrawOverlay(state, actions, frame, data);  // 在 HUD 之上处理触控
             // 如果背包打开，渲染背包 UI
             drawInventory(state, actions, frame, data);
-            // 暂停菜单盖在最上面：暂停时 HUD 留着当背景，但鼠标已经交还给系统。
-            if (state.paused) {
-                drawPauseMenu(state, actions, data);
-            }
         }
     }
 

@@ -15,13 +15,13 @@
     if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
         add_executable(mycraft
             ${CMAKE_CURRENT_SOURCE_DIR}/src/clientMain.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/GameRun.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/IconSheet.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/WorldStore.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/Pigs.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/WorldSession.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/app/GameRun.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/app/IconSheet.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/app/WorldStore.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/app/Pigs.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/app/WorldSession.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/Ui.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/entity/EntityWorld.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/entity/PigWorld.cpp
@@ -73,14 +73,8 @@
                 $<TARGET_FILE_DIR:mycraft>/assets/shaders
             COMMENT "Copying client shaders next to mycraft"
         )
-        # 语言表/方块数据/贴图也必须跟着走：只编 mycraft 时（copy_assets 挂在
-        # 旧 mycraft 目标上）玩家会看到原始 key 与缺失的方块定义。
-        add_custom_command(TARGET mycraft POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_directory
-                ${CMAKE_CURRENT_SOURCE_DIR}/assets
-                $<TARGET_FILE_DIR:mycraft>/assets
-            COMMENT "Copying game assets next to mycraft"
-        )
+        # 其余资产（语言表/方块数据/贴图等）由下方共享的 mc-game-assets 目标
+        # 在链接前统一复制；只编 mycraft 或只编 mycraft-server 时同样会触发。
         set_property(TARGET mycraft APPEND PROPERTY LINK_DEPENDS ${mycraft_SHADER_OUTPUTS})
     endif()
 
@@ -115,6 +109,17 @@ endif()
     )
     mc_enable_pch(mc-test-world)
     add_test(NAME world COMMAND mc-test-world)
+
+    # 世界存档目录枚举：scanWorlds 与 deleteWorld 都依赖它，单独钉一条回归。
+    add_executable(mc-test-world-store
+        tests/world_store_tests.cpp
+        src/app/WorldStore.cpp
+    )
+    target_include_directories(mc-test-world-store PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-world-store PRIVATE
+        mc doctest::doctest nlohmann_json::nlohmann_json project_options project_sanitizer
+    )
+    add_test(NAME world-store COMMAND mc-test-world-store)
 
     # 实体层：掉落物的物理与拾取。只依赖 TerrainWorld 的方块查询，不碰 GPU。
     add_executable(mc-test-entity
@@ -219,9 +224,26 @@ target_link_libraries(mycraft-server
 # 9 个 TU（含 TerrainWorld / 生成器），纯 CPU 但每个都带 nlohmann。
 mc_enable_pch(mycraft-server)
 endif()
-add_custom_command(TARGET mycraft-server POST_BUILD
+
+# 两个可执行目标各自在 POST_BUILD 复制同一份资产，并行链接时会并发写同一目录。
+# 改成唯一的共享目标，在两者链接前只复制一次；运行目录相同时优先跟随 mycraft。
+if(TARGET mycraft OR TARGET mycraft-server)
+if(TARGET mycraft)
+    set(mc_game_assets_dir "$<TARGET_FILE_DIR:mycraft>/assets")
+else()
+    set(mc_game_assets_dir "$<TARGET_FILE_DIR:mycraft-server>/assets")
+endif()
+add_custom_target(mc-game-assets
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         ${CMAKE_CURRENT_SOURCE_DIR}/assets
-        $<TARGET_FILE_DIR:mycraft-server>/assets
-    COMMENT "Copying game assets next to mycraft-server"
+        ${mc_game_assets_dir}
+    COMMENT "Copying game assets to runtime directory"
+    VERBATIM
 )
+if(TARGET mycraft)
+    add_dependencies(mycraft mc-game-assets)
+endif()
+if(TARGET mycraft-server)
+    add_dependencies(mycraft-server mc-game-assets)
+endif()
+endif()

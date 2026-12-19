@@ -8,11 +8,6 @@
   "menu.quit": "退出游戏",
   "menu.splash": "只在 Mycraft 里！",
 
-  "pause.title": "已暂停",
-  "pause.resume": "继续游戏",
-  "pause.save_quit": "保存并退出",
-  "pause.quit": "退出游戏",
-
   "connect.title": "连接到服务器",
   "connect.address": "地址",
   "connect.port": "端口",
@@ -54,7 +49,8 @@
   "options.apply": "应用",
   "options.done": "完成",
   "options.search": "搜索选项...",
-  "options.save_quit": "保存并返回标题",
+  "options.back_to_game": "返回游戏",
+  "options.save_quit": "保存并退出",
   "options.back_to_menu": "返回主菜单",
   "options.language_title": "界面语言",
   "options.language_note": "语言可随时切换，所有语言表在启动时已载入内存。",

@@ -74,10 +74,10 @@ endif()
 # ---- 内核：任何构建都需要 ---------------------------------------------
 # SDL3 只用到它的 IO / 平台 / 计时，不碰 window 之外的东西，所以带窗口的机器和
 # 纯命令行机器都能满足；nlohmann_json 是数据层的头文件库。
-find_package(SDL3                 CONFIG REQUIRED)
-find_package(nlohmann_json        CONFIG REQUIRED)
-find_package(glm                 CONFIG REQUIRED)  # 数学是引擎内核依赖，不受开关影响
-find_package(Threads             REQUIRED)         # 区块生成线程/日志线程：Linux 上要显式 -pthread
+find_package(SDL3           CONFIG REQUIRED)
+find_package(nlohmann_json  CONFIG REQUIRED)
+find_package(glm            CONFIG REQUIRED)  # 数学是引擎内核依赖，不受开关影响
+find_package(Threads        REQUIRED)         # 区块生成线程/日志线程：Linux 上要显式 -pthread
 # ---- 图形：只有开了 RHI 才找 ------------------------------------------
 if(MYCRAFT_GRAPHICS)
     # 贴图编解码（PNG/JPEG -> 2D 数组、RGBA -> PNG）。stb 只有头文件、没有
@@ -89,26 +89,12 @@ if(MC_ENABLE_RHI_GL)
     find_package(glad CONFIG REQUIRED)
 endif()
 if(MC_ENABLE_RHI_VK)
-    # Vulkan 后端直接链接 loader 符号（vulkan-1 / libvulkan），下面会 REQUIRED。
-    find_package(Vulkan REQUIRED)
-    if(WIN32)
-        # 延迟加载：exe 不在启动时强依赖 vulkan-1.dll，运行到 Vulkan 初始化时
-        # 才 LoadLibrary；机器上没装 Vulkan runtime 时按"不支持 Vulkan"降级。
-        add_link_options("/DELAYLOAD:vulkan-1.dll")
-        add_link_options("delayimp.lib")
-    endif()
-    find_package(VulkanMemoryAllocator     CONFIG REQUIRED)
-endif()
-# Vulkan 加载器只用于链接（volk 运行期也会自己 dlopen）。没装 loader 时留空，
-# 下游用 ${MYCRAFT_VULKAN_LOADER} 而不是硬写 Vulkan::Vulkan。
-if(TARGET Vulkan::Vulkan)
-    set(MYCRAFT_VULKAN_LOADER Vulkan::Vulkan)
-else()
-    # Vulkan 后端直接链接 loader 符号，没有 loader 就编不过；提前给出明确报错。
-    set(MYCRAFT_VULKAN_LOADER "")
-    if(MC_ENABLE_RHI_VK)
-        message(FATAL_ERROR "找不到 Vulkan loader：请安装 Vulkan SDK（VULKAN_SDK）或 vulkan-loader")
-    endif()
+    # volk 是运行期 meta-loader，不再需要链接 vulkan-1/libvulkan。
+    # 只用 vcpkg 的 vulkan-headers，不让 volk 再去拉 VULKAN_SDK 的头（两边版本不同：
+    # vcpkg 装的是 vulkan-headers 1.4.363，SDK 是 1.4.370）。
+    set(VOLK_PULL_IN_VULKAN OFF)
+    find_package(volk CONFIG REQUIRED)
+    find_package(VulkanMemoryAllocator CONFIG REQUIRED)
 endif()
 # ---- 网络：传输层（SDL3_net）----------------------------------------
 # 拆成独立 feature 之后，headless 构建（关掉 MC_ENABLE_NET）不会拉它。

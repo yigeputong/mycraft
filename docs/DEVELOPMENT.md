@@ -51,7 +51,7 @@ cd build\clang\RelWithDebInfo
 | RHI 调试 | `--rhi-debug`（默认关；Vulkan 启用 `VK_LAYER_KHRONOS_validation` + debug messenger，日志以 `[validation]` 前缀输出；OpenGL 在每个 RHI 入口/出口调 `glCheckErr`，带错误码名/数值/位置，前 3 条逐条报、之后限流并在设备销毁时汇总） |
 | 联机 | `--host [PORT]`（本机开服并作为房主，默认端口 47811）、`--connect HOST[:PORT]`（连到房主，客户端先握手拿种子再建世界，掉落物同样 host 权威广播；猪的位置/朝向/生死也由 host 广播，10Hz）、`--name NAME`（玩家名）、`--port N`、`--frames N`（headless 跑 N 帧再退出，联调时让进程多活一会儿）、`--player-list`（进世界即打开在线玩家列表，截图核对用）、`--spawn-item NAME`（开局在身侧 3 格生成一件掉落物，联机拾取验证用） |
 
-`--paused`/`--inventory` 存在的原因：headless 下按不了键，而暂停菜单与背包只能靠按键打开——
+`--paused`/`--inventory` 存在的原因：headless 下按不了键，而游戏内设置菜单与背包只能靠按键打开——
 没有它们就无法在 CI 或截图流程里验证这两个面板。`--drop-test` 同理：`Q` 丢物品只能靠按键触发，
 这个开关在 headless 里走一遍"扣背包 → 生成掉落物 → 飞行/落地 → 捡回"的完整链路。
 

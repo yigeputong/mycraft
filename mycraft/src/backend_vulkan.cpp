@@ -14,7 +14,6 @@
 // =============================================================================
 
 #include <SDL3/SDL_error.h>
-#include <SDL3/SDL_loadso.h>
 #include <SDL3/SDL_vulkan.h>
 #include <algorithm>
 #include <array>
@@ -47,10 +46,10 @@ constexpr const char* kVulkanLoaderName = "vulkan-1.dll";
 constexpr const char* kVulkanLoaderName = "libvulkan.so.1";
 #endif
 
-// 延迟加载的 Vulkan loader：进程内只 LoadLibrary 一次，句柄故意不释放（进程级运行时）。
-void* vulkanLoaderHandle() {
-    static void* const loader = SDL_LoadObject(kVulkanLoaderName);
-    return loader;
+// volk 的 loader 是进程级资源，只初始化一次；失败也缓存，避免每次探测都 LoadLibrary。
+VkResult ensureVolkLoader() {
+    static const VkResult result = volkInitialize();
+    return result;
 }
 
 }  // namespace
@@ -1561,14 +1560,9 @@ void VkDeviceImpl::createInstance() {
         vkLog().debug("SDL_Vulkan_LoadLibrary failed: {}", SDL_GetError());
         return;
     }
-    // 延迟加载：先自己探测 loader，缺失时给可读的错误而不是让延迟加载抛 SEH。
-    if (vulkanLoaderHandle() == nullptr) {
-        vkLog().debug("找不到 Vulkan loader（{}）：本机没有 Vulkan runtime", kVulkanLoaderName);
-        return;
-    }
-    std::uint32_t probe_count = 0;
-    if (vkEnumerateInstanceExtensionProperties(nullptr, &probe_count, nullptr) != VK_SUCCESS) {
-        vkLog().debug("Vulkan loader 不可用：找不到 vulkan-1 / libvulkan");
+    // loader 由 volk 按名字 LoadLibrary/dlopen；缺失时给可读的错误，不让后续调用解引用空指针。
+    if (ensureVolkLoader() != VK_SUCCESS) {
+        vkLog().debug("找不到 Vulkan loader（{}）：volkInitialize 失败，本机没有 Vulkan runtime", kVulkanLoaderName);
         return;
     }
     VULKAN_HPP_DEFAULT_DISPATCHER.init(vkGetInstanceProcAddr);
@@ -1645,6 +1639,8 @@ void VkDeviceImpl::createInstance() {
         m_instance = *(*created);
         m_instance_owner = std::move(*created);
     }
+    // volk 的全局入口绑定到这个实例；后续 physical device 枚举和销毁都要用它们。
+    volkLoadInstance(m_instance);
     // Vulkan-Hpp 的 dispatcher 直接复用 volk 取到的入口，避免二次加载 loader。
     // 这样后续迁移到 vk::raii 时，raii 对象可以直接用这套函数指针。
     VULKAN_HPP_DEFAULT_DISPATCHER.init(vkGetInstanceProcAddr);
@@ -1884,6 +1880,8 @@ void VkDeviceImpl::createDevice() {
     }
     m_device_owner = std::move(*device_owner);
     m_device = static_cast<VkDevice>(*(*m_device_owner));
+    // 设备级入口改由 vkGetDeviceProcAddr 解析；Hpp 的 dispatcher 也换成这个设备的。
+    volkLoadDevice(m_device);
     VULKAN_HPP_DEFAULT_DISPATCHER.init(m_instance, vkGetInstanceProcAddr, m_device, vkGetDeviceProcAddr);
     vkGetDeviceQueue(m_device, m_queue_family, 0, &m_queue);
     m_queue_owner = m_device_owner->getQueue(m_queue_family, 0);
@@ -3700,7 +3698,7 @@ bool VkDeviceImpl::setVsync(bool vsync) {
 }  // namespace
 
 bool isVulkanAvailable() noexcept {
-    if (vulkanLoaderHandle() == nullptr) {
+    if (ensureVolkLoader() != VK_SUCCESS) {
         return false;
     }
     std::uint32_t count = 0;

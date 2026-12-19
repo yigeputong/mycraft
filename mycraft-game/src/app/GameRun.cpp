@@ -66,6 +66,12 @@ bool GameApp::initializeWindowAndDevice() {
         g_log.error("window creation failed");
         return false;
     }
+    // 帧循环靠 onEvent 收到 WindowClosed/Quit 才退出；不注册的话点窗口 X 没人接，
+    // 游戏内的键盘、鼠标输入也同样到不了 onEvent。
+    m_window->setEventHandler([this](const mc::Event& event) {
+        onEvent(event);
+        return true;
+    });
     // 启动全屏：headless 下跳过，否则截图的窗口会占满桌面。
     if (m_settings.fullscreen && !m_options.headless) {
         SDL_SetWindowFullscreen(m_window->nativeHandle(), true);
@@ -152,7 +158,7 @@ bool GameApp::initializeDataAndNetwork() {
         m_state.selected_world_id = m_state.saved_worlds.front().id;
     }
     // 调试开关：headless 下按不了键，用启动状态让两个面板出现在截图里。
-    m_state.paused = m_options.start_paused;
+    m_state.menu_open = m_options.start_paused;
     m_state.inventory_open = m_options.start_inventory;
     return true;
 }
@@ -381,7 +387,6 @@ bool GameApp::initializeRenderersAndUi() {
         m_state.hotbar_index = 0;
         // 回菜单时把游戏内面板全部收掉，免得下次进世界带着暂停/背包状态。
         m_state.inventory_open = false;
-        m_state.paused = false;
         m_state.return_to_menu_pending = false;
         m_state.state = game::ui::GameState::MainMenu;
         m_state.menu_open = false;
@@ -570,7 +575,7 @@ void GameApp::handleKeyPressed(mc::Key key, bool down, bool shift, bool ctrl, bo
     if (key == m_keys["OpenBackpack"]) {
         if (down) {
             m_state.inventory_open = !m_state.inventory_open;
-            m_state.paused = false;
+            m_state.menu_open = false;
         }
         return;
     }
@@ -604,8 +609,8 @@ void GameApp::handleKeyPressed(mc::Key key, bool down, bool shift, bool ctrl, bo
             if (down) {
                 if (m_state.inventory_open) {
                     m_state.inventory_open = false;
-                } else {
-                    m_state.paused = !m_state.paused;
+                } else if (m_state.state == game::ui::GameState::Playing) {
+                    m_state.menu_open = !m_state.menu_open;
                 }
             }
             return;
@@ -634,7 +639,7 @@ void GameApp::handleKeyPressed(mc::Key key, bool down, bool shift, bool ctrl, bo
 }
 
 void GameApp::handleMouseMoved(float dx, float dy) {
-    if (m_state.paused || m_state.inventory_open) {
+    if (m_state.menu_open || m_state.inventory_open) {
         return;
     }
     m_player_input.look_dx += dx;
@@ -759,7 +764,7 @@ void GameApp::update(float seconds) {
 
     m_playing = m_state.state == game::ui::GameState::Playing;
     // 暂停或开背包时把鼠标还给系统：点按钮、拖物品都要真的光标。
-    m_accepts_input = m_playing && !m_state.paused && !m_state.inventory_open;
+    m_accepts_input = m_playing && !m_state.menu_open && !m_state.inventory_open;
     if (m_accepts_input != m_window->relativeMouse()) {
         m_window->setRelativeMouse(m_accepts_input);
     }

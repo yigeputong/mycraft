@@ -198,7 +198,7 @@ void printUsage() {
         "  --no-depth             不挂深度目标\n"
         "  --verify-light         挖方块/退出时把增量光照与全量重算对比\n"
         "  --light-stress N       随机挖放 N 次压测光照加/减两个方向\n"
-        "  --paused               以暂停菜单打开的状态启动\n"
+        "  --paused               以游戏内设置菜单打开的状态启动\n"
         "  --inventory            以背包打开的状态启动\n"
         "  --find-water           传送到附近的水面上方\n"
         "  --fly                  不落重力（调试远景/俯瞰）\n"

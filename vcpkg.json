@@ -3,9 +3,9 @@
   "version-string": "0.5.0",
   "description": "MyCraft 引擎与游戏。依赖按特性分组：默认装桌面开发全套，headless 构建用 VCPKG_MANIFEST_NO_DEFAULT_FEATURES 只装内核。",
   "default-features": [
-    "image",
-    "graphics-gl",
-    "graphics-vk",
+    "assets",
+    "opengl",
+    "vulkan",
     "net",
     "ui"
   ],
@@ -19,14 +19,14 @@
     }
   ],
   "features": {
-    "image": {
-      "description": "贴图编解码（PNG/JPEG -> RGBA 数组，RGBA -> PNG）",
+    "assets": {
+      "description": "资产加载，贴图编解码（PNG/JPEG -> RGBA 数组，RGBA -> PNG）",
       "dependencies": [
         "stb"
       ]
     },
-    "graphics-gl": {
-      "description": "OpenGL 4.6 后端：glad（带扩展声明）",
+    "opengl": {
+      "description": "OpenGL 4.6 后端需要 glad（带扩展声明）",
       "dependencies": [
         {
           "name": "glad",
@@ -36,11 +36,12 @@
         }
       ]
     },
-    "graphics-vk": {
-      "description": "Vulkan 后端：vulkan-headers + VMA（loader 用系统的 vulkan-1/libvulkan）",
+    "vulkan": {
+      "description": "Vulkan 后端：vulkan-headers + VMA + volk",
       "dependencies": [
         "vulkan-headers",
-          "vulkan-memory-allocator",
+        "vulkan-memory-allocator",
+        "volk",
         {
           "name": "sdl3",
           "features": [
@@ -50,7 +51,7 @@
       ]
     },
     "net": {
-      "description": "新引擎传输层的 SDL3_net（客户端联机/主机监听）",
+      "description": "网络传输层需要的 SDL3_net",
       "dependencies": [
         "sdl3-net"
       ]

@@ -149,7 +149,7 @@ if(MC_ENABLE_RHI_VK)
     target_link_libraries(mc-rhi-vk
         PUBLIC mc-rhi-impl
         PRIVATE
-                    ${MYCRAFT_VULKAN_LOADER}
+            volk::volk volk::volk_headers
             GPUOpen::VulkanMemoryAllocator
             project_options
             project_sanitizer

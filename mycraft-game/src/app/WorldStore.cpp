@@ -57,7 +57,8 @@ constexpr const char* kSavesDirectory = "saves";
 [[nodiscard]] std::vector<std::string> listDirectory(std::string_view directory) {
     std::vector<std::string> names;
     const std::string dir{directory};
-    if (!mc::fileExists(dir)) {
+    // fileExists 只认普通文件；这里查的是目录，用错函数会让 scanWorlds/deleteWorld 静默失败。
+    if (!mc::directoryExists(dir)) {
         return names;
     }
     const auto collect = [](void* userdata, const char* dirname, const char* name) -> SDL_EnumerationResult {

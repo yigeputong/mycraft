@@ -72,7 +72,7 @@ struct Options {
     std::uint32_t frames = 0;
     // 调试：打开 saves/<id> 这个已存在的世界（读 level.json 的种子与 player.json）。
     std::optional<std::string> world_id;
-    // 调试：以暂停/开背包的状态启动，用来在 headless 下截图验证两个面板（无键可按）。
+    // 调试：以设置菜单/开背包的状态启动，用来在 headless 下截图验证两个面板（无键可按）。
     bool start_paused = false;
     bool start_inventory = false;
     // 联机：--host [port] 本进程开服；--connect host[:port] 加入别人的主机。

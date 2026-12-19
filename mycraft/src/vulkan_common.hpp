@@ -23,10 +23,17 @@
 
 #pragma once
 
-#include <vk_mem_alloc.h>
-#include <vulkan/vulkan.h>
+// volk 提供全部 Vulkan 入口的函数指针；提前关掉头文件里的原型声明。
+// 这样 <vk_mem_alloc.h>（会先带进 vulkan.h）和 <volk.h> 的先后顺序就不影响编译，
+// clang-format 的 IncludeCategories/SortIncludes 可以照常排。
+#ifndef VK_NO_PROTOTYPES
+#define VK_NO_PROTOTYPES 1
+#endif
 
-// C 入口由 Vulkan loader（vulkan-1.lib / libvulkan.so）提供；Hpp 用动态 dispatcher。
+#include <vk_mem_alloc.h>
+#include <volk.h>
+
+// C 入口由 volk 提供；Hpp 用动态 dispatcher。
 // 异常关闭（项目规范），失败走 VULKAN_HPP_ASSERT_ON_RESULT + 显式结果检查。
 #ifndef VULKAN_HPP_NO_EXCEPTIONS
 #define VULKAN_HPP_NO_EXCEPTIONS 1
