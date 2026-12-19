@@ -23,7 +23,7 @@
 
 #include "game/server/WorldGenerator.h"
 
-namespace game::world {
+namespace mg::world {
 
 namespace {
 
@@ -986,4 +986,4 @@ void TerrainWorld::applyEdits(Chunk& chunk, int chunk_x, int chunk_z) const {
     }
 }
 
-}  // namespace game::world
+}  // namespace mg::world

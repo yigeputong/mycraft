@@ -32,7 +32,7 @@ namespace {
 
 TEST_CASE("world 异步生成最终补齐同样的区块") {
     mc::GameData data = loadGameData();
-    game::world::TerrainWorld world;
+    mg::world::TerrainWorld world;
     REQUIRE(world.initialize(data, 114514U));
     world.setAsyncGeneration(true);
     world.ensureAround(0, 0, 1);
@@ -51,7 +51,7 @@ TEST_CASE("world 异步生成最终补齐同样的区块") {
 
 TEST_CASE("world 生成后按半径补齐区块") {
     mc::GameData data = loadGameData();
-    game::world::TerrainWorld world;
+    mg::world::TerrainWorld world;
     REQUIRE(world.initialize(data, 114514U));
     world.ensureAround(0, 0, 1);
     CHECK(world.chunks().size() == 9U);
@@ -61,7 +61,7 @@ TEST_CASE("world 生成后按半径补齐区块") {
 
 TEST_CASE("方块改动在 reset 与重新 initialize 之后仍能还原") {
     mc::GameData data = loadGameData();
-    game::world::TerrainWorld world;
+    mg::world::TerrainWorld world;
     REQUIRE(world.initialize(data, 114514U));
     world.ensureAround(0, 0, 1);
 
@@ -78,7 +78,7 @@ TEST_CASE("方块改动在 reset 与重新 initialize 之后仍能还原") {
     CHECK(world.revision() == 1U);
 
     // 模拟"退出再进"：覆盖层是唯一留下来的东西。
-    const std::vector<game::world::TerrainWorld::BlockEdit> saved = world.edits();
+    const std::vector<mg::world::TerrainWorld::BlockEdit> saved = world.edits();
     world.reset();
     CHECK(world.edits().empty());
     CHECK(world.revision() == 0U);
@@ -92,7 +92,7 @@ TEST_CASE("方块改动在 reset 与重新 initialize 之后仍能还原") {
 
 TEST_CASE("同一格反复挖放只占一个覆盖条目") {
     mc::GameData data = loadGameData();
-    game::world::TerrainWorld world;
+    mg::world::TerrainWorld world;
     REQUIRE(world.initialize(data, 114514U));
     world.ensureAround(0, 0, 1);
 
@@ -111,7 +111,7 @@ TEST_CASE("同一格反复挖放只占一个覆盖条目") {
 
 TEST_CASE("区块被 trim 掉再补回来时重新套用覆盖层") {
     mc::GameData data = loadGameData();
-    game::world::TerrainWorld world;
+    mg::world::TerrainWorld world;
     REQUIRE(world.initialize(data, 114514U));
     world.ensureAround(0, 0, 0);
 
@@ -130,13 +130,13 @@ TEST_CASE("区块被 trim 掉再补回来时重新套用覆盖层") {
 
 TEST_CASE("setEdits 丢弃越界坐标与不存在的方块 id") {
     mc::GameData data = loadGameData();
-    game::world::TerrainWorld world;
+    mg::world::TerrainWorld world;
     REQUIRE(world.initialize(data, 114514U));
 
-    std::vector<game::world::TerrainWorld::BlockEdit> edits;
-    edits.push_back(game::world::TerrainWorld::BlockEdit{0, -1, 0, mc::AIR_ID});
-    edits.push_back(game::world::TerrainWorld::BlockEdit{0, game::CHUNK_SIZE_Y, 0, mc::AIR_ID});
-    edits.push_back(game::world::TerrainWorld::BlockEdit{0, 100, 0, static_cast<mc::BlockId>(data.Count() + 5U)});
+    std::vector<mg::world::TerrainWorld::BlockEdit> edits;
+    edits.push_back(mg::world::TerrainWorld::BlockEdit{0, -1, 0, mc::AIR_ID});
+    edits.push_back(mg::world::TerrainWorld::BlockEdit{0, mg::CHUNK_SIZE_Y, 0, mc::AIR_ID});
+    edits.push_back(mg::world::TerrainWorld::BlockEdit{0, 100, 0, static_cast<mc::BlockId>(data.Count() + 5U)});
     world.setEdits(edits);
     CHECK(world.edits().empty());
 }

@@ -49,7 +49,7 @@
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
 
-namespace game::app {
+namespace mg::app {
 
 const mc::Logger g_log{"app"};
 constexpr const char* kSavesDirectory = "saves";
@@ -112,15 +112,15 @@ constexpr const char* kSavesDirectory = "saves";
 
 // 扫 saves/ 下的世界。只认带 level.json 的目录——旧客户端建的目录没有元数据时
 // 名字退化成目录名，仍然列出来，不静默丢掉玩家的世界。
-[[nodiscard]] std::vector<game::ui::WorldEntry> scanWorlds() {
-    std::vector<game::ui::WorldEntry> worlds;
+[[nodiscard]] std::vector<mg::ui::WorldEntry> scanWorlds() {
+    std::vector<mg::ui::WorldEntry> worlds;
     const std::string root = resolveWritable(kSavesDirectory);
     for (const std::string& path : listDirectory(root)) {
         if (!isDirectory(path)) {
             continue;
         }
         const std::string name = path.substr(path.find_last_of("\\/") + 1);
-        game::ui::WorldEntry entry{.id = name, .name = name};
+        mg::ui::WorldEntry entry{.id = name, .name = name};
 
         if (auto text = mc::readFileText(mc::pathJoin(path, "level.json")); text) {
             if (nlohmann::json::accept(*text)) {
@@ -298,7 +298,7 @@ constexpr int kPlayerSaveVersion = 1;
     }
 }
 
-void savePlayer(std::string_view directory, const game::player::State& player, const game::ui::State& ui_state) {
+void savePlayer(std::string_view directory, const mg::player::State& player, const mg::ui::State& ui_state) {
     nlohmann::json json;
     json["version"] = kPlayerSaveVersion;
     json["position"] = nlohmann::json::array({player.position.x, player.position.y, player.position.z});
@@ -367,7 +367,7 @@ template <typename T>
                         if (raw <= 0 || raw > 0xFFFF) {
                             continue;
                         }
-                        game::world::TerrainWorld::BlockEdit edit;
+                        mg::world::TerrainWorld::BlockEdit edit;
                         edit.x = entry.value("x", 0);
                         edit.y = entry.value("y", 0);
                         edit.z = entry.value("z", 0);
@@ -407,7 +407,7 @@ template <typename T>
     result.edits.reserve(count);
     for (std::uint32_t i = 0; i < count; ++i) {
         const std::byte* entry = data + kBlocksHeaderBytes + static_cast<std::size_t>(i) * kBlocksEntryBytes;
-        game::world::TerrainWorld::BlockEdit edit;
+        mg::world::TerrainWorld::BlockEdit edit;
         edit.x = static_cast<int>(readNative<std::int32_t>(entry));
         edit.y = static_cast<int>(readNative<std::int32_t>(entry + 4));
         edit.z = static_cast<int>(readNative<std::int32_t>(entry + 8));
@@ -418,8 +418,8 @@ template <typename T>
 }
 
 // 先写 .tmp 再改名：写到一半崩溃时旧文件仍然完整，不会让世界变成半截。
-void saveBlocks(std::string_view directory, const game::world::TerrainWorld& terrain) {
-    const std::vector<game::world::TerrainWorld::BlockEdit>& edits = terrain.edits();
+void saveBlocks(std::string_view directory, const mg::world::TerrainWorld& terrain) {
+    const std::vector<mg::world::TerrainWorld::BlockEdit>& edits = terrain.edits();
     std::vector<std::byte> bytes;
     bytes.reserve(kBlocksHeaderBytes + edits.size() * kBlocksEntryBytes);
     bytes.push_back(static_cast<std::byte>('M'));
@@ -429,7 +429,7 @@ void saveBlocks(std::string_view directory, const game::world::TerrainWorld& ter
     appendNative(bytes, kBlocksVersion);
     appendNative(bytes, static_cast<std::uint16_t>(0));
     appendNative(bytes, static_cast<std::uint32_t>(edits.size()));
-    for (const game::world::TerrainWorld::BlockEdit& edit : edits) {
+    for (const mg::world::TerrainWorld::BlockEdit& edit : edits) {
         appendNative(bytes, static_cast<std::int32_t>(edit.x));
         appendNative(bytes, static_cast<std::int32_t>(edit.y));
         appendNative(bytes, static_cast<std::int32_t>(edit.z));
@@ -449,4 +449,4 @@ void saveBlocks(std::string_view directory, const game::world::TerrainWorld& ter
     }
 }
 
-}  // namespace game::app
+}  // namespace mg::app

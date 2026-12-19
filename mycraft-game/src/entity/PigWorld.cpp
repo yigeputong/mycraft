@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace game::entity {
+namespace mg::entity {
 namespace {
 
 constexpr float kEpsilon = 0.001F;
@@ -46,7 +46,7 @@ float PigWorld::random_float(std::uint32_t& state, float range) {
     return (normalized * 2.0F - 1.0F) * range;
 }
 
-bool PigWorld::overlapsSolid(const game::world::TerrainWorld& terrain, const glm::vec3& feet_position) {
+bool PigWorld::overlapsSolid(const mg::world::TerrainWorld& terrain, const glm::vec3& feet_position) {
     const int min_x = static_cast<int>(std::floor(feet_position.x - kHalfWidth + kEpsilon));
     const int max_x = static_cast<int>(std::floor(feet_position.x + kHalfWidth - kEpsilon));
     const int min_y = static_cast<int>(std::floor(feet_position.y + kEpsilon));
@@ -65,7 +65,7 @@ bool PigWorld::overlapsSolid(const game::world::TerrainWorld& terrain, const glm
     return false;
 }
 
-bool PigWorld::find_walk_target(const game::world::TerrainWorld& terrain, const glm::vec3& from, std::uint32_t& rng,
+bool PigWorld::find_walk_target(const mg::world::TerrainWorld& terrain, const glm::vec3& from, std::uint32_t& rng,
                                 glm::vec3& out_target) {
     // 旧实现最多试 10 次：脚下必须实、身体两格必须空，否则换一个点。
     for (int attempt = 0; attempt < 10; ++attempt) {
@@ -93,7 +93,7 @@ void PigWorld::spawn(glm::vec3 feet_position, float idle_seconds, std::uint32_t 
     m_pigs.push_back(pig);
 }
 
-bool PigWorld::spawn_on_ground(const game::world::TerrainWorld& terrain, glm::vec3 near, glm::vec2 player_xz,
+bool PigWorld::spawn_on_ground(const mg::world::TerrainWorld& terrain, glm::vec3 near, glm::vec2 player_xz,
                                float idle_seconds, std::uint32_t rng_state, float animation_seconds) {
     // near.y<=0 时用 near 那一列的地表作为高度参照；否则把 near.y 当作参照脚底。
     int near_feet = 0;
@@ -141,7 +141,7 @@ bool PigWorld::spawn_on_ground(const game::world::TerrainWorld& terrain, glm::ve
     return fallback_ground > 0;
 }
 
-void PigWorld::update(float dt, const game::world::TerrainWorld& terrain) {
+void PigWorld::update(float dt, const mg::world::TerrainWorld& terrain) {
     dt = std::min(dt, kMaxStep);
     if (dt <= 0.0F) {
         return;
@@ -291,4 +291,4 @@ void PigWorld::erase(std::size_t index) {
     }
 }
 
-}  // namespace game::entity
+}  // namespace mg::entity

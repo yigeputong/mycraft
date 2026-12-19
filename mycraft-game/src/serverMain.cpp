@@ -56,12 +56,12 @@ void printUsage() {
 
 [[nodiscard]] std::string resolveWorldId(std::string_view requested, std::uint32_t seed) {
     if (!requested.empty()) {
-        if (game::app::loadWorldMeta(requested).has_value()) {
+        if (mg::app::loadWorldMeta(requested).has_value()) {
             return std::string(requested);
         }
-        return game::app::createWorld(requested, std::to_string(seed));
+        return mg::app::createWorld(requested, std::to_string(seed));
     }
-    return game::app::createWorld("Dedicated Server", std::to_string(seed));
+    return mg::app::createWorld("Dedicated Server", std::to_string(seed));
 }
 
 }  // namespace
@@ -105,7 +105,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     // 资产根要在引擎初始化之后解析：executableDirectory() 依赖引擎已就绪。
-    const std::string assets_root = game::app::resolveAssetsRoot("assets");
+    const std::string assets_root = mg::app::resolveAssetsRoot("assets");
 
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
@@ -120,7 +120,7 @@ int main(int argc, char* argv[]) {
     g_log.info("data    : {} blocks, {} items", data.Count(), data.ItemCount());
 
     const std::string id = resolveWorldId(world_id, seed);
-    const std::optional<game::app::WorldMeta> meta = game::app::loadWorldMeta(id);
+    const std::optional<mg::app::WorldMeta> meta = mg::app::loadWorldMeta(id);
     if (!meta.has_value()) {
         g_log.error("world   : 无法打开 {}", id);
         mc::shutdown();
@@ -128,13 +128,13 @@ int main(int argc, char* argv[]) {
     }
     g_log.info("world   : {}（种子 {}，目录 {}）", meta->id, meta->seed, meta->directory);
 
-    game::world::TerrainWorld terrain;
+    mg::world::TerrainWorld terrain;
     if (!terrain.initialize(data, meta->seed)) {
         g_log.error("terrain : 初始化失败");
         mc::shutdown();
         return 1;
     }
-    const game::app::BlockEditsLoad edits = game::app::loadBlocks(meta->directory);
+    const mg::app::BlockEditsLoad edits = mg::app::loadBlocks(meta->directory);
     terrain.setEdits(edits.edits);
     if (edits.migrated_from_legacy) {
         g_log.info("blocks  : 旧 changes.json 导入 {} 格", edits.edits.size());
@@ -142,15 +142,15 @@ int main(int argc, char* argv[]) {
 
     const int spawn_x = static_cast<int>(std::floor(meta->spawn.x));
     const int spawn_z = static_cast<int>(std::floor(meta->spawn.z));
-    const int spawn_chunk_x = game::world::worldToChunk(spawn_x, game::CHUNK_SIZE_X);
-    const int spawn_chunk_z = game::world::worldToChunk(spawn_z, game::CHUNK_SIZE_Z);
+    const int spawn_chunk_x = mg::world::worldToChunk(spawn_x, mg::CHUNK_SIZE_X);
+    const int spawn_chunk_z = mg::world::worldToChunk(spawn_z, mg::CHUNK_SIZE_Z);
     terrain.ensureAround(spawn_chunk_x, spawn_chunk_z, 2);
     const glm::vec3 spawn(static_cast<float>(spawn_x) + 0.5F,
                           static_cast<float>(terrain.surfaceY(spawn_x, spawn_z) + 1),
                           static_cast<float>(spawn_z) + 0.5F);
 
-    game::entity::EntityWorld items;
-    game::entity::PigWorld pigs;
+    mg::entity::EntityWorld items;
+    mg::entity::PigWorld pigs;
     // 服务端的猪是权威：客户端连上来只镜像，不自己生成。
     for (int i = 0; i < 4; ++i) {
         const glm::vec3 near = spawn + glm::vec3(static_cast<float>(i * 2 - 3), 0.0F, -4.0F);
@@ -165,7 +165,7 @@ int main(int argc, char* argv[]) {
     }
     g_log.info("pig     : {} 只（同步 id 1..{}）", pigs.pigs().size(), next_pig_id - 1U);
 
-    game::net::NetServer server;
+    mg::net::NetServer server;
     const mc::Status started = server.start("0.0.0.0", port, meta->seed, host_name, spawn.x, spawn.y, spawn.z);
     if (!started) {
         g_log.error("net     : {}", mc::errorText(started.error()));
@@ -183,24 +183,24 @@ int main(int argc, char* argv[]) {
 
     while (g_stop == 0) {
         const float dt = static_cast<float>(std::min(clock.tick(), 0.1));
-        game::net::ServerEvents events;
+        mg::net::ServerEvents events;
         server.pump(dt, events);
 
-        for (const game::net::PlayerJoined& joined : events.joined) {
+        for (const mg::net::PlayerJoined& joined : events.joined) {
             g_log.info("net     : {} 加入（在线 {}）", joined.name, server.peerCount());
             std::size_t sent = 0;
-            for (const game::world::TerrainWorld::BlockEdit& edit : terrain.edits()) {
-                if (server.sendTo(joined.id, game::net::encodeBlockEdit(edit.x, edit.y, edit.z, edit.id))) {
+            for (const mg::world::TerrainWorld::BlockEdit& edit : terrain.edits()) {
+                if (server.sendTo(joined.id, mg::net::encodeBlockEdit(edit.x, edit.y, edit.z, edit.id))) {
                     ++sent;
                 }
             }
-            for (const game::entity::DroppedItem& item : items.items()) {
-                server.sendTo(joined.id, game::net::encodeItemSpawn(item.id, item.position.x, item.position.y,
+            for (const mg::entity::DroppedItem& item : items.items()) {
+                server.sendTo(joined.id, mg::net::encodeItemSpawn(item.id, item.position.x, item.position.y,
                                                                     item.position.z, item.stack.type,
                                                                     static_cast<std::uint16_t>(item.stack.count)));
             }
-            for (const game::entity::PigWorld::Pig& pig : pigs.pigs()) {
-                server.sendTo(joined.id, game::net::encodePigSpawn(pig.net_id, pig.position.x, pig.position.y,
+            for (const mg::entity::PigWorld::Pig& pig : pigs.pigs()) {
+                server.sendTo(joined.id, mg::net::encodePigSpawn(pig.net_id, pig.position.x, pig.position.y,
                                                                    pig.position.z, pig.yaw_degrees));
             }
             g_log.info("net     : 向 {} 补发 {} 处方块改动、{} 件掉落物、{} 只猪", joined.name, sent,
@@ -210,15 +210,15 @@ int main(int argc, char* argv[]) {
             peers.erase(left);
             g_log.info("net     : 客户端 {} 断开（在线 {}）", left, server.peerCount());
         }
-        for (const game::net::RemotePlayerState& state : events.states) {
+        for (const mg::net::RemotePlayerState& state : events.states) {
             PeerWorld& peer = peers[state.id];
             peer.position = glm::vec3(state.x, state.y, state.z);
             // 没加载的区块补上：方块校验和掉落物物理都要读到它。
-            terrain.ensureAround(game::world::worldToChunk(static_cast<int>(std::floor(state.x)), game::CHUNK_SIZE_X),
-                                 game::world::worldToChunk(static_cast<int>(std::floor(state.z)), game::CHUNK_SIZE_Z),
+            terrain.ensureAround(mg::world::worldToChunk(static_cast<int>(std::floor(state.x)), mg::CHUNK_SIZE_X),
+                                 mg::world::worldToChunk(static_cast<int>(std::floor(state.z)), mg::CHUNK_SIZE_Z),
                                  2);
         }
-        for (const game::net::BlockEditRequest& request : events.edits) {
+        for (const mg::net::BlockEditRequest& request : events.edits) {
             const auto peer = peers.find(request.player_id);
             const glm::vec3 reference = peer != peers.end() ? peer->second.position : spawn;
             const glm::vec3 target(static_cast<float>(request.x), static_cast<float>(request.y),
@@ -227,13 +227,13 @@ int main(int argc, char* argv[]) {
                 continue;
             }
             const mc::BlockId old_block = terrain.blockAt(request.x, request.y, request.z);
-            const mc::BlockId block = request.action == game::net::EditAction::Break ? mc::AIR_ID : request.block;
+            const mc::BlockId block = request.action == mg::net::EditAction::Break ? mc::AIR_ID : request.block;
             if (!terrain.setBlock(request.x, request.y, request.z, block)) {
                 continue;
             }
             // 请求者也要收回显：它本地是等 BlockEdit 才写的。
-            server.sendTo(request.player_id, game::net::encodeBlockEdit(request.x, request.y, request.z, block));
-            server.broadcastExcept(game::net::encodeBlockEdit(request.x, request.y, request.z, block),
+            server.sendTo(request.player_id, mg::net::encodeBlockEdit(request.x, request.y, request.z, block));
+            server.broadcastExcept(mg::net::encodeBlockEdit(request.x, request.y, request.z, block),
                                    request.player_id);
             if (block == mc::AIR_ID && old_block != mc::AIR_ID) {
                 const mc::ItemId item = data.GetItemForBlock(old_block);
@@ -243,20 +243,20 @@ int main(int argc, char* argv[]) {
                                        static_cast<float>(request.z) + 0.5F);
                     const std::uint16_t item_id = items.spawnItem(at, stack);
                     if (item_id != 0U) {
-                        server.broadcast(game::net::encodeItemSpawn(item_id, at.x, at.y, at.z, stack.type,
+                        server.broadcast(mg::net::encodeItemSpawn(item_id, at.x, at.y, at.z, stack.type,
                                                                     static_cast<std::uint16_t>(stack.count)));
                     }
                 }
             }
         }
-        for (const game::net::ItemPickupRequest& request : events.item_requests) {
-            const game::entity::DroppedItem* item = items.findItem(request.id);
+        for (const mg::net::ItemPickupRequest& request : events.item_requests) {
+            const mg::entity::DroppedItem* item = items.findItem(request.id);
             const auto peer = peers.find(request.player_id);
             if (item == nullptr || peer == peers.end()) {
                 continue;
             }
             if (glm::length(item->position - (peer->second.position + glm::vec3(0.0F, 1.0F, 0.0F))) >
-                game::entity::EntityWorld::kPickupRadius + kPickupSlack) {
+                mg::entity::EntityWorld::kPickupRadius + kPickupSlack) {
                 continue;
             }
             const std::uint16_t type = item->stack.type;
@@ -264,10 +264,10 @@ int main(int argc, char* argv[]) {
             if (!items.removeItem(request.id)) {
                 continue;
             }
-            server.sendTo(request.player_id, game::net::encodeItemTaken(request.id, type, count));
-            server.broadcastExcept(game::net::encodeItemDespawn(request.id), request.player_id);
+            server.sendTo(request.player_id, mg::net::encodeItemTaken(request.id, type, count));
+            server.broadcastExcept(mg::net::encodeItemDespawn(request.id), request.player_id);
         }
-        for (const game::net::ItemDropRequest& request : events.item_drops) {
+        for (const mg::net::ItemDropRequest& request : events.item_drops) {
             const auto peer = peers.find(request.player_id);
             if (peer == peers.end()) {
                 continue;
@@ -279,7 +279,7 @@ int main(int argc, char* argv[]) {
             const mc::ItemStack stack = mc::MakeItemStack(data, request.type, static_cast<int>(request.count));
             const std::uint16_t item_id = items.spawnItem(at, stack, glm::vec3(request.vx, request.vy, request.vz));
             if (item_id != 0U) {
-                server.broadcast(game::net::encodeItemSpawn(item_id, at.x, at.y, at.z, stack.type,
+                server.broadcast(mg::net::encodeItemSpawn(item_id, at.x, at.y, at.z, stack.type,
                                                             static_cast<std::uint16_t>(stack.count)));
             }
         }
@@ -289,9 +289,9 @@ int main(int argc, char* argv[]) {
         pig_state_timer += dt;
         if (pig_state_timer >= kPigStateInterval) {
             pig_state_timer = 0.0F;
-            for (const game::entity::PigWorld::Pig& pig : pigs.pigs()) {
+            for (const mg::entity::PigWorld::Pig& pig : pigs.pigs()) {
                 if (pig.net_id != 0U) {
-                    server.broadcast(game::net::encodePigState(pig.net_id, pig.position.x, pig.position.y,
+                    server.broadcast(mg::net::encodePigState(pig.net_id, pig.position.x, pig.position.y,
                                                                pig.position.z, pig.yaw_degrees));
                 }
             }
@@ -300,10 +300,10 @@ int main(int argc, char* argv[]) {
         if (autosave_timer >= kAutosaveInterval) {
             autosave_timer = 0.0F;
             if (terrain.revision() != saved_revision) {
-                game::app::saveBlocks(meta->directory, terrain);
+                mg::app::saveBlocks(meta->directory, terrain);
                 saved_revision = terrain.revision();
             }
-            game::app::touchWorld(meta->directory);
+            mg::app::touchWorld(meta->directory);
         }
         // 20Hz 服务端 tick；网络在 pump 里是非阻塞的。
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -311,8 +311,8 @@ int main(int argc, char* argv[]) {
 
     g_log.info("server  : 停止，保存方块覆盖层…");
     server.close();
-    game::app::saveBlocks(meta->directory, terrain);
-    game::app::touchWorld(meta->directory);
+    mg::app::saveBlocks(meta->directory, terrain);
+    mg::app::touchWorld(meta->directory);
     mc::shutdown();
     return 0;
 }

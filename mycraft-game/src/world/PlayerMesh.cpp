@@ -14,7 +14,7 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
-namespace game::world {
+namespace mg::world {
 
 namespace {
 
@@ -120,4 +120,4 @@ PlayerMeshData buildPlayerMesh() {
     return mesh;
 }
 
-}  // namespace game::world
+}  // namespace mg::world

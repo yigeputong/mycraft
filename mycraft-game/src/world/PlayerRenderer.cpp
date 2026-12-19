@@ -18,7 +18,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
-namespace game::world {
+namespace mg::world {
 
 namespace {
 
@@ -139,11 +139,11 @@ void PlayerRenderer::shutdown() {
 }
 
 void PlayerRenderer::addPlayers(mc::RenderPass& pass, const glm::mat4& view_projection,
-                                std::span<const game::net::RemotePlayerState> players, std::uint16_t local_id) {
+                                std::span<const mg::net::RemotePlayerState> players, std::uint16_t local_id) {
     if (!ready() || players.empty()) {
         return;
     }
-    for (const game::net::RemotePlayerState& player : players) {
+    for (const mg::net::RemotePlayerState& player : players) {
         if (player.id == local_id) {
             continue;
         }
@@ -169,4 +169,4 @@ void PlayerRenderer::addPlayers(mc::RenderPass& pass, const glm::mat4& view_proj
     }
 }
 
-}  // namespace game::world
+}  // namespace mg::world

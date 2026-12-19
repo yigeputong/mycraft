@@ -9,7 +9,7 @@
 #include "game/core/World.h"
 #include "game/server/DensityFunction.h"
 
-namespace game::server {
+namespace mg::server {
 
 enum class Biome : uint8_t {
     Ocean,
@@ -195,4 +195,4 @@ private:
     uint32_t TreeHash(int cx, int cz, int idx) const;
 };
 
-}  // namespace game::server
+}  // namespace mg::server

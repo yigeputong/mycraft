@@ -17,7 +17,7 @@
 #include <algorithm>
 #include <doctest/doctest.h>
 
-using namespace game;
+using namespace mg;
 
 TEST_CASE("玩家盒体：6 个盒子、每个 24 顶点 36 索引") {
     const world::PlayerMeshData mesh = world::buildPlayerMesh();

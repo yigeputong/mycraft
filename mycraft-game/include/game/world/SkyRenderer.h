@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <glm/glm.hpp>
 
-namespace game::world {
+namespace mg::world {
 
 /**
  * 天空渲染器。
@@ -64,4 +64,4 @@ private:
     mc::BufferRef m_index_buffer;
 };
 
-}  // namespace game::world
+}  // namespace mg::world

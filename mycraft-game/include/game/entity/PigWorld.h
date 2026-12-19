@@ -17,7 +17,7 @@
 
 #include "game/world/TerrainWorld.h"
 
-namespace game::entity {
+namespace mg::entity {
 
 /**
  * 猪的 AI 与物理。
@@ -74,11 +74,11 @@ public:
      * \param player_xz 玩家水平位置，用来避免把猪刷在脸上。
      * \returns 找到并生成返回 true。
      */
-    bool spawn_on_ground(const game::world::TerrainWorld& terrain, glm::vec3 near, glm::vec2 player_xz,
+    bool spawn_on_ground(const mg::world::TerrainWorld& terrain, glm::vec3 near, glm::vec2 player_xz,
                          float idle_seconds, std::uint32_t rng_state, float animation_seconds = 0.0F);
 
     /** 推进 AI 与物理。dt 会被内部截到 0.1 秒，避免卡帧时穿墙。 */
-    void update(float dt, const game::world::TerrainWorld& terrain);
+    void update(float dt, const mg::world::TerrainWorld& terrain);
 
     /**
      * 打一下这只猪。
@@ -117,12 +117,12 @@ public:
     static constexpr float kArriveDistance = 0.5F;
 
 private:
-    static bool overlapsSolid(const game::world::TerrainWorld& terrain, const glm::vec3& feet_position);
-    static bool find_walk_target(const game::world::TerrainWorld& terrain, const glm::vec3& from, std::uint32_t& rng,
+    static bool overlapsSolid(const mg::world::TerrainWorld& terrain, const glm::vec3& feet_position);
+    static bool find_walk_target(const mg::world::TerrainWorld& terrain, const glm::vec3& from, std::uint32_t& rng,
                                  glm::vec3& out_target);
     static float random_float(std::uint32_t& state, float range);
 
     std::vector<Pig> m_pigs;
 };
 
-}  // namespace game::entity
+}  // namespace mg::entity

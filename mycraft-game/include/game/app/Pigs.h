@@ -12,20 +12,20 @@
 #include "game/entity/PigWorld.h"
 #include "game/world/TerrainWorld.h"
 
-namespace game::net {
+namespace mg::net {
 class NetServer;
-}  // namespace game::net
+}  // namespace mg::net
 
-namespace game::app {
+namespace mg::app {
 
 // 结算一次攻击：掉血、闪红/击退；死亡时生成猪排掉落、广播并移除。
 // 返回是否击杀。
-bool damagePig(game::entity::PigWorld& pigs, game::entity::EntityWorld& items, const mc::GameData& data,
-               game::net::NetServer* server, std::unordered_set<std::uint16_t>& announced, std::size_t index,
+bool damagePig(mg::entity::PigWorld& pigs, mg::entity::EntityWorld& items, const mc::GameData& data,
+               mg::net::NetServer* server, std::unordered_set<std::uint16_t>& announced, std::size_t index,
                const glm::vec3& direction);
 
 // 在出生点附近生成 3 只猪；联机客户端不生成（AI 只在 host 上跑）。
-void spawnPigs(game::entity::PigWorld& pigs, game::world::TerrainWorld& terrain, bool net_connected,
+void spawnPigs(mg::entity::PigWorld& pigs, mg::world::TerrainWorld& terrain, bool net_connected,
                std::uint32_t world_seed, float animation_base, const glm::vec3& spawn_center);
 
-}  // namespace game::app
+}  // namespace mg::app

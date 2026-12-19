@@ -13,9 +13,9 @@
 #include "game/ui/Ui.h"
 #include "game/world/TerrainWorld.h"
 
-namespace game::app {
+namespace mg::app {
 
-[[nodiscard]] std::vector<game::ui::WorldEntry> scanWorlds();
+[[nodiscard]] std::vector<mg::ui::WorldEntry> scanWorlds();
 [[nodiscard]] std::string createWorld(std::string_view display_name, std::string_view seed_text);
 [[nodiscard]] std::string worldDirectory(std::string_view world_id);
 // 联机：用服务端下发的种子建/复用 saves/net_seed<seed> 世界。
@@ -33,21 +33,21 @@ struct WorldMeta {
 void touchWorld(std::string_view directory);
 
 struct SavedPlayer {
-    game::player::State player;
+    mg::player::State player;
     std::uint8_t hotbar = 0;
-    std::array<mc::ItemStack, game::ui::kInventorySize> inventory{};
+    std::array<mc::ItemStack, mg::ui::kInventorySize> inventory{};
 };
 
 [[nodiscard]] std::optional<SavedPlayer> loadPlayer(std::string_view directory, const mc::GameData& data);
-void savePlayer(std::string_view directory, const game::player::State& player, const game::ui::State& ui_state);
+void savePlayer(std::string_view directory, const mg::player::State& player, const mg::ui::State& ui_state);
 
 // 方块覆盖层：只存玩家改过的格子（世界本身按种子重生成）。
 struct BlockEditsLoad {
-    std::vector<game::world::TerrainWorld::BlockEdit> edits;
+    std::vector<mg::world::TerrainWorld::BlockEdit> edits;
     bool migrated_from_legacy = false;
 };
 
 [[nodiscard]] BlockEditsLoad loadBlocks(std::string_view directory);
-void saveBlocks(std::string_view directory, const game::world::TerrainWorld& terrain);
+void saveBlocks(std::string_view directory, const mg::world::TerrainWorld& terrain);
 
-}  // namespace game::app
+}  // namespace mg::app

@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace game::world {
+namespace mg::world {
 
 /**
  * 把 glTF 模型摆进世界。
@@ -85,4 +85,4 @@ private:
     bool m_ready = false;
 };
 
-}  // namespace game::world
+}  // namespace mg::world

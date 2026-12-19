@@ -35,7 +35,7 @@
 
 #include "game/net/Protocol.h"
 
-namespace game::net {
+namespace mg::net {
 
 // 引擎的状态/错误类型在 mc 命名空间；会话层直接复用。
 using mc::Expected;
@@ -210,4 +210,4 @@ private:
     std::vector<PlayerJoined> m_pending_joined;
 };
 
-}  // namespace game::net
+}  // namespace mg::net

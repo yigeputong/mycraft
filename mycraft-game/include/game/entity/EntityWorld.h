@@ -27,11 +27,11 @@
 #include <glm/glm.hpp>
 #include <vector>
 
-namespace game::world {
+namespace mg::world {
 class TerrainWorld;
-}  // namespace game::world
+}  // namespace mg::world
 
-namespace game::entity {
+namespace mg::entity {
 
 /**
  * 一枚掉在地上的物品。
@@ -108,7 +108,7 @@ public:
      * \param dt 帧时长（秒）；调用方应已截断到 0.1 以内。
      * \param terrain 碰撞与"地面高度"来源。
      */
-    void update(float dt, const game::world::TerrainWorld& terrain);
+    void update(float dt, const mg::world::TerrainWorld& terrain);
 
     /**
      * \param eye 玩家眼睛位置（世界坐标）。
@@ -134,4 +134,4 @@ private:
     std::uint16_t m_next_id = 1U;
 };
 
-}  // namespace game::entity
+}  // namespace mg::entity

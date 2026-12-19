@@ -15,6 +15,7 @@
     if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
         add_executable(mycraft
             ${CMAKE_CURRENT_SOURCE_DIR}/src/clientMain.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/MyCraftClient.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/GameRun.cpp
@@ -62,9 +63,13 @@
     shaders/sky.vert.hlsl
     shaders/sky.frag.hlsl
     shaders/model.vert.hlsl
-    shaders/model.frag.hlsl
-    shaders/lod.vert.hlsl
-    shaders/lod.frag.hlsl
+                shaders/model.frag.hlsl
+                shaders/lod.vert.hlsl
+                shaders/lod.frag.hlsl
+                # ImGui 渲染器固定加载 ui.vert/ui.frag；源码和冒烟测试共用，
+                # 但客户端必须自己生成，否则只构建 mycraft 时运行目录缺这两份。
+                ${CMAKE_SOURCE_DIR}/mycraft/tests/shaders/ui.vert.hlsl
+                ${CMAKE_SOURCE_DIR}/mycraft/tests/shaders/ui.frag.hlsl
             OUTPUT_DIR ${MYCRAFT_NEXT_SHADER_DIR}
         )
         add_custom_command(TARGET mycraft POST_BUILD

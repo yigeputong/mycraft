@@ -31,7 +31,7 @@ struct ImTextureData;
 #pragma clang diagnostic pop
 #endif
 
-namespace game::ui {
+namespace mg::ui {
 
 // 快捷栏与背包格数来自旧 MyGame 的常量；UI 布局按这两个数硬编码。
 inline constexpr int kHotbarSize = 9;
@@ -59,7 +59,7 @@ enum class RenderApi : std::uint8_t {
     Vulkan = 2,
 };
 
-// 旧 game::server::WorldMetadata 的纯数据版。
+// 旧 mg::server::WorldMetadata 的纯数据版。
 struct WorldEntry {
     std::string id;
     std::string name;
@@ -94,7 +94,7 @@ struct VirtualButton {
     std::string label;
 };
 
-// 旧 game::RayHit 的纯数据版。UI 只读 hit 与方块坐标。
+// 旧 mg::RayHit 的纯数据版。UI 只读 hit 与方块坐标。
 struct RayHit {
     bool hit = false;
     int bx = 0;
@@ -275,4 +275,4 @@ struct Frame {
 // 主绘制入口。app 必须在 mc::imgui::newFrame() 之后调用。
 void draw(State& state, Actions& actions, const Frame& frame);
 
-}  // namespace game::ui
+}  // namespace mg::ui

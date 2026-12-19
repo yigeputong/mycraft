@@ -19,7 +19,7 @@
 
 #include "game/net/Protocol.h"
 
-namespace game::net {
+namespace mg::net {
 
 namespace {
 
@@ -439,4 +439,4 @@ void NetClient::pump(ClientEvents& events) {
     }
 }
 
-}  // namespace game::net
+}  // namespace mg::net

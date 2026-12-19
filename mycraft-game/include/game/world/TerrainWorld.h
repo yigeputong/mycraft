@@ -36,11 +36,11 @@
 
 #include "MyCraft/data.hpp"
 
-namespace game::server {
+namespace mg::server {
 class TerrainGenerator;
 }
 
-namespace game::world {
+namespace mg::world {
 
 /**
  * 区块坐标折成的键。
@@ -401,4 +401,4 @@ private:
     std::uint64_t m_edit_revision = 0;
 };
 
-}  // namespace game::world
+}  // namespace mg::world

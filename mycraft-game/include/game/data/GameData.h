@@ -7,8 +7,8 @@
 
 #include <MyCraft/data.hpp>
 
-namespace game {
+namespace mg {
 namespace data {
 using namespace mc;
 }  // namespace data
-}  // namespace game
+}  // namespace mg

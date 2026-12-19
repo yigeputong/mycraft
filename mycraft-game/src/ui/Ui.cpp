@@ -34,7 +34,7 @@ using mc::mcOrFlags;
 #endif
 #endif
 
-namespace game::ui {
+namespace mg::ui {
 
 namespace {
 
@@ -1905,4 +1905,4 @@ void draw(State& state, Actions& actions, const Frame& frame) {
     }
 }
 
-}  // namespace game::ui
+}  // namespace mg::ui

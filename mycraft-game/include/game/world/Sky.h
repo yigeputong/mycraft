@@ -7,7 +7,7 @@
 
 #include <glm/glm.hpp>
 
-namespace game::world {
+namespace mg::world {
 
 /**
  * 一个游戏日对应的现实秒数。
@@ -39,4 +39,4 @@ inline constexpr float kDayLengthSeconds = 300.0F;
  */
 [[nodiscard]] float advanceTimeOfDay(float time_of_day, float delta_seconds) noexcept;
 
-}  // namespace game::world
+}  // namespace mg::world

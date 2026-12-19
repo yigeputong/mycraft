@@ -22,11 +22,11 @@
 
 #include <glm/glm.hpp>
 
-namespace game::world {
+namespace mg::world {
 class TerrainWorld;
 }
 
-namespace game::player {
+namespace mg::player {
 
 /** 玩家方盒宽度（米）。 */
 inline constexpr float kPlayerWidth = 0.6F;
@@ -85,4 +85,4 @@ void update(State& state, const Input& input, float dt, const world::TerrainWorl
  */
 [[nodiscard]] bool overlapsBlock(const State& state, const glm::ivec3& block);
 
-}  // namespace game::player
+}  // namespace mg::player

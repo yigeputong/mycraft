@@ -18,7 +18,7 @@
 #include <span>
 #include <vector>
 
-namespace game::world {
+namespace mg::world {
 
 /**
  * 纯物品（没有方块贴图的掉落物）的小方块渲染。
@@ -55,4 +55,4 @@ private:
     bool m_ready = false;
 };
 
-}  // namespace game::world
+}  // namespace mg::world

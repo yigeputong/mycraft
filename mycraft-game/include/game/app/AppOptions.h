@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace game::app {
+namespace mg::app {
 
 struct Options {
     bool use_vulkan = false;
@@ -99,4 +99,4 @@ void printUsage();
 // 把 RGBA（从下往上）写成 PNG。返回是否成功。
 bool savePng(const std::string& path, const std::vector<std::byte>& rgba, std::uint32_t width, std::uint32_t height);
 
-}  // namespace game::app
+}  // namespace mg::app

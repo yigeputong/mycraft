@@ -33,7 +33,7 @@
 #include "game/world/PlayerMesh.h"
 #include "game/world/TerrainVertex.h"
 
-namespace game::world {
+namespace mg::world {
 
 class PlayerRenderer {
 public:
@@ -62,7 +62,7 @@ public:
      * \param local_id 本地玩家 id，与它相同的条目跳过（自己不应该画在自己脸上）。
      */
     void addPlayers(mc::RenderPass& pass, const glm::mat4& view_projection,
-                    std::span<const game::net::RemotePlayerState> players, std::uint16_t local_id);
+                    std::span<const mg::net::RemotePlayerState> players, std::uint16_t local_id);
 
 private:
     mc::PipelineRef m_pipeline;
@@ -75,4 +75,4 @@ private:
     std::uint32_t m_index_count = 0U;
 };
 
-}  // namespace game::world
+}  // namespace mg::world

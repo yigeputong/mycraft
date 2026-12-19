@@ -48,7 +48,7 @@
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
 
-namespace game::app {
+namespace mg::app {
 
 ImTextureData* buildBlockIconSheet(const mc::GameData& data, int& columns_out, int& rows_out) {
     constexpr int kCell = 16;
@@ -73,7 +73,7 @@ ImTextureData* buildBlockIconSheet(const mc::GameData& data, int& columns_out, i
         }
         const auto tint_it = tints.find(tile);
         const glm::vec3 tint =
-            tint_it == tints.end() ? glm::vec3(255.0F) : game::world::TerrainView::tintFactor(tint_it->second);
+            tint_it == tints.end() ? glm::vec3(255.0F) : mg::world::TerrainView::tintFactor(tint_it->second);
         const float tint_r = tint.r / 255.0F;
         const float tint_g = tint.g / 255.0F;
         const float tint_b = tint.b / 255.0F;
@@ -107,4 +107,4 @@ ImTextureData* buildBlockIconSheet(const mc::GameData& data, int& columns_out, i
     return texture;
 }
 
-}  // namespace game::app
+}  // namespace mg::app

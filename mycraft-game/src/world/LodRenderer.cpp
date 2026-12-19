@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace game::world {
+namespace mg::world {
 namespace {
 
 constexpr int kBuildBudgetPerFrame = 8;  // 每帧最多建几个单元，避免首帧长卡
@@ -39,7 +39,7 @@ bool LodRenderer::initialize(mc::IDevice& device, const mc::GameData& data, std:
     m_atlas = atlas;
     m_layers = std::make_unique<LayerTable>(data);
 
-    m_generator = std::make_unique<game::server::TerrainGenerator>(seed, data);
+    m_generator = std::make_unique<mg::server::TerrainGenerator>(seed, data);
 
     const mc::Backend backend = device.backend();
     m_vertex_shader = mc::loadShader(device, backend, "lod", mc::ShaderStage::Vertex);
@@ -523,4 +523,4 @@ void LodRenderer::buildUnitGeometry(const LodUnitKey& key, std::vector<TerrainVe
     }
 }
 
-}  // namespace game::world
+}  // namespace mg::world

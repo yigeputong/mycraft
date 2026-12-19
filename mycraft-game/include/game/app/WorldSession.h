@@ -16,17 +16,17 @@
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
 
-namespace game::app {
+namespace mg::app {
 
 struct WorldSession {
     mc::IDevice& device;
     const mc::GameData& data;
-    game::ui::State& state;
-    game::world::TerrainView& terrain;
-    game::world::TerrainWorld& terrain_world;
-    game::world::LodRenderer& lod;
-    game::entity::EntityWorld& items;
-    game::entity::PigWorld& pigs;
+    mg::ui::State& state;
+    mg::world::TerrainView& terrain;
+    mg::world::TerrainWorld& terrain_world;
+    mg::world::LodRenderer& lod;
+    mg::entity::EntityWorld& items;
+    mg::entity::PigWorld& pigs;
     const std::vector<mc::BlockId>& palette;
     bool net_connected;
     float model_animation;
@@ -35,10 +35,10 @@ struct WorldSession {
     std::string& current_world_dir;
     bool& world_active;
     std::uint64_t& last_saved_revision;
-    game::player::State& player;
+    mg::player::State& player;
 };
 
 // 调用前必须没有帧在录制（启动时天然满足；主循环里的调用在 beginFrame 之前）。
 bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii);
 
-}  // namespace game::app
+}  // namespace mg::app

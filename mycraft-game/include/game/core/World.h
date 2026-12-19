@@ -5,7 +5,7 @@
 #include "game/core/BlockRegistry.h"
 #include "game/core/Blocks.h"
 
-namespace game {
+namespace mg {
 
 constexpr int CHUNK_SIZE_X = 16;
 constexpr int CHUNK_SIZE_Y = 256;  // 世界高度
@@ -70,4 +70,4 @@ constexpr int WorldToLocalZ(int wz) {
     return wz & 15;
 }
 
-}  // namespace game
+}  // namespace mg

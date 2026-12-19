@@ -1,6 +1,6 @@
 // 地形顶点着色器。
 //
-// 输入来自 game::world::TerrainVertex（56 字节，location 0..5），输出送到片元
+// 输入来自 mg::world::TerrainVertex（56 字节，location 0..5），输出送到片元
 // 着色器的是 uv / layer / 法线 / AO / 世界坐标。
 //
 // push constant 比地形需要的多一个 float4：地形本身不需要时间（顶点全在世界空间，

@@ -23,7 +23,7 @@
 
 #include "game/world/TerrainWorld.h"
 
-namespace game::world {
+namespace mg::world {
 
 namespace {
 
@@ -708,4 +708,4 @@ void TerrainView::shutdown() {
     m_ready = false;
 }
 
-}  // namespace game::world
+}  // namespace mg::world

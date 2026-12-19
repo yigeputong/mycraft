@@ -14,11 +14,11 @@
 
 // AppSettings.cpp 会同时定义 UI 日志等重依赖，不适合拖进单测；这里只补 WorldStore
 // 用到的可写目录解析，行为与 AppSettings.cpp 的实现一致。
-namespace game::app {
+namespace mg::app {
 [[nodiscard]] std::string resolveWritable(std::string_view relative) {
     return mc::pathJoin(mc::executableDirectory(), relative);
 }
-}  // namespace game::app
+}  // namespace mg::app
 
 TEST_CASE("world store 列出并递归删除 saves 下的世界目录") {
     const std::string id = "mc_test_world_" + std::to_string(SDL_GetPerformanceCounter());
@@ -32,14 +32,14 @@ TEST_CASE("world store 列出并递归删除 saves 下的世界目录") {
     meta["lastPlayed"] = 0;
     REQUIRE(mc::writeFileText(mc::pathJoin(directory, "level.json"), meta.dump(2)));
 
-    const std::vector<game::ui::WorldEntry> worlds = game::app::scanWorlds();
+    const std::vector<mg::ui::WorldEntry> worlds = mg::app::scanWorlds();
     const auto found = std::find_if(worlds.begin(), worlds.end(), [&](const auto& entry) { return entry.id == id; });
     REQUIRE(found != worlds.end());
     CHECK(found->name == "directory list regression");
     CHECK(found->seed == 42U);
 
-    CHECK(game::app::deleteWorld(id));
+    CHECK(mg::app::deleteWorld(id));
     CHECK_FALSE(mc::directoryExists(directory));
-    const std::vector<game::ui::WorldEntry> after = game::app::scanWorlds();
+    const std::vector<mg::ui::WorldEntry> after = mg::app::scanWorlds();
     CHECK(std::none_of(after.begin(), after.end(), [&](const auto& entry) { return entry.id == id; }));
 }

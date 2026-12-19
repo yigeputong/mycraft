@@ -36,7 +36,7 @@
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
 
-namespace game::app {
+namespace mg::app {
 
 // 远端玩家插值：网络 20Hz，直接画会抖。每次收到新状态把 from 推到"此刻正在
 // 显示的点"，再用 0.1 秒线性追 target。
@@ -134,30 +134,30 @@ private:
     mc::Clock m_clock;
     mc::GameData m_data;
 
-    game::ui::State m_state;
-    game::ui::Frame m_frame;
+    mg::ui::State m_state;
+    mg::ui::Frame m_frame;
     mc::SceneFrame m_scene;
     // 每帧重建的渲染中间数据：方块类掉落物的小立方体与纯物品的染色彩块。
-    std::vector<game::world::TerrainView::ItemBox> m_item_boxes;
+    std::vector<mg::world::TerrainView::ItemBox> m_item_boxes;
     std::vector<glm::vec3> m_pure_drop_positions;
     std::vector<glm::vec4> m_pure_drop_tints;
     mc::ImGuiRenderer m_ui;
     // 当前生效的键位表（动作名 → Key），由 settings.bindings 覆盖默认表得到。
     std::unordered_map<std::string, mc::Key> m_keys;
 
-    game::world::TerrainView m_terrain;
-    game::world::TerrainWorld m_terrain_world;
-    game::world::SkyRenderer m_sky;
-    game::world::LodRenderer m_lod_renderer;
-    game::world::ModelRenderer m_pig_renderer;
-    game::world::PlayerRenderer m_player_renderer;
-    game::world::ItemDropRenderer m_item_renderer;
+    mg::world::TerrainView m_terrain;
+    mg::world::TerrainWorld m_terrain_world;
+    mg::world::SkyRenderer m_sky;
+    mg::world::LodRenderer m_lod_renderer;
+    mg::world::ModelRenderer m_pig_renderer;
+    mg::world::PlayerRenderer m_player_renderer;
+    mg::world::ItemDropRenderer m_item_renderer;
 
     std::shared_ptr<mc::GltfModel> m_pig_model;
     mc::GltfAnimation m_pig_animation;
 
-    game::entity::EntityWorld m_entity_world;
-    game::entity::PigWorld m_pig_world;
+    mg::entity::EntityWorld m_entity_world;
+    mg::entity::PigWorld m_pig_world;
 
     // ---- 当前世界 ----
     std::string m_current_world_id;  // 空 = 临时世界（不读不写档案）
@@ -179,8 +179,8 @@ private:
     float m_net_state_timer = 0.0F;
 
     // ---- 玩家与输入 ----
-    game::player::State m_player;
-    game::player::Input m_player_input;
+    mg::player::State m_player;
+    mg::player::Input m_player_input;
     std::vector<mc::BlockId> m_palette;
     float m_hand_swing = 0.0F;
 
@@ -199,16 +199,16 @@ private:
     bool m_key_sprint = false;
 
     // ---- 联机 ----
-    game::net::NetClient m_net_client;
-    std::unique_ptr<game::net::NetServer> m_net_server;
+    mg::net::NetClient m_net_client;
+    std::unique_ptr<mg::net::NetServer> m_net_server;
     // 连接时拿到的种子与出生点：客户端必须用服务器的种子生成同一张地图。
     std::uint32_t m_connected_seed = 0U;
     glm::vec3 m_connected_spawn{8.5F, 0.0F, 8.5F};
     std::uint16_t m_local_player_id = 0U;
-    std::unordered_map<std::uint16_t, game::net::RemotePlayerState> m_remote_players;
+    std::unordered_map<std::uint16_t, mg::net::RemotePlayerState> m_remote_players;
     std::unordered_map<std::uint16_t, RemotePlayerView> m_remote_views;
     std::unordered_map<std::uint16_t, std::string> m_player_names;
-    std::vector<game::net::BlockEdit> m_pending_edits;
+    std::vector<mg::net::BlockEdit> m_pending_edits;
     std::unordered_set<std::uint16_t> m_pending_pickups;
     std::unordered_map<std::uint16_t, RemotePigView> m_remote_pigs;
     std::unordered_set<std::uint16_t> m_announced_pigs;
@@ -217,7 +217,7 @@ private:
     bool m_show_player_list = false;
 
     // ---- UI 动作（表单回调，主要捕获 this 的成员） ----
-    game::ui::Actions m_actions;
+    mg::ui::Actions m_actions;
 
     // ---- 画质/窗口设置的运行时镜像 ----
     bool m_applied_vsync = false;
@@ -238,4 +238,4 @@ private:
     std::uint32_t m_random_state = 0U;
 };
 
-}  // namespace game::app
+}  // namespace mg::app

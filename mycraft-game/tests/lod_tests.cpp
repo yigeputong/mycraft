@@ -13,12 +13,12 @@
 
 #include "game/world/LodMath.h"
 
-using game::world::lodFloorDiv;
-using game::world::lodLevelCount;
-using game::world::lodSampleStep;
-using game::world::lodUnitChunkWidth;
-using game::world::LodUnitKey;
-using game::world::lodWantedUnits;
+using mg::world::lodFloorDiv;
+using mg::world::lodLevelCount;
+using mg::world::lodSampleStep;
+using mg::world::lodUnitChunkWidth;
+using mg::world::LodUnitKey;
+using mg::world::lodWantedUnits;
 
 TEST_CASE("LOD 单元宽度随级数翻倍") {
     CHECK(lodSampleStep(1) == 2);

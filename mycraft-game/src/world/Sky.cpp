@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace game::world {
+namespace mg::world {
 namespace {
 
 constexpr float kTwoPi = 6.28318530717958647692F;
@@ -41,4 +41,4 @@ float advanceTimeOfDay(float time_of_day, float delta_seconds) noexcept {
     return next;
 }
 
-}  // namespace game::world
+}  // namespace mg::world

@@ -16,7 +16,7 @@
 
 #include "game/world/TerrainWorld.h"
 
-namespace game::world {
+namespace mg::world {
 namespace {
 
 constexpr float kInfinity = std::numeric_limits<float>::infinity();
@@ -109,4 +109,4 @@ RayHit raycastBlocks(const TerrainWorld& world, const glm::vec3& origin, const g
     return result;
 }
 
-}  // namespace game::world
+}  // namespace mg::world

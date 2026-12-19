@@ -7,7 +7,7 @@
 #include "game/app/Pigs.h"
 #include "game/app/WorldStore.h"
 
-namespace game::app {
+namespace mg::app {
 
 namespace {
 const mc::Logger g_log{"app"};
@@ -51,7 +51,7 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
         // 第一次进这个世界（或旧客户端建的目录）：脚底高度以地形为准，
         // level.json 里的 spawnY 只是记录用的参考值。背包/快捷栏也清空，
         // 免得把上一个世界的背包带进来再写进这个世界的 player.json。
-        session.player = game::player::State{};
+        session.player = mg::player::State{};
         session.state.inventory.fill(mc::ItemStack{});
         // 新世界发一套创造模式快捷栏：否则 HUD 是空的、E 打开的背包里
         // 也没东西可放。读到的存档永远优先，这里只在"第一次进"时灌。
@@ -65,17 +65,17 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
         session.state.hotbar_index = 0;
         const int spawn_x = static_cast<int>(std::floor(meta->spawn.x));
         const int spawn_z = static_cast<int>(std::floor(meta->spawn.z));
-        session.terrain_world.ensureAround(game::world::worldToChunk(spawn_x, game::CHUNK_SIZE_X),
-                                           game::world::worldToChunk(spawn_z, game::CHUNK_SIZE_Z), 0);
+        session.terrain_world.ensureAround(mg::world::worldToChunk(spawn_x, mg::CHUNK_SIZE_X),
+                                           mg::world::worldToChunk(spawn_z, mg::CHUNK_SIZE_Z), 0);
         session.player.position = glm::vec3(static_cast<float>(spawn_x) + 0.5F,
                                             static_cast<float>(session.terrain_world.surfaceY(spawn_x, spawn_z) + 1),
                                             static_cast<float>(spawn_z) + 0.5F);
     }
 
     const int chunk_x =
-        game::world::worldToChunk(static_cast<int>(std::floor(session.player.position.x)), game::CHUNK_SIZE_X);
+        mg::world::worldToChunk(static_cast<int>(std::floor(session.player.position.x)), mg::CHUNK_SIZE_X);
     const int chunk_z =
-        game::world::worldToChunk(static_cast<int>(std::floor(session.player.position.z)), game::CHUNK_SIZE_Z);
+        mg::world::worldToChunk(static_cast<int>(std::floor(session.player.position.z)), mg::CHUNK_SIZE_Z);
     session.terrain_world.ensureAround(chunk_x, chunk_z, radii.stream);
     session.terrain.sync(session.device, session.terrain_world);
     // 初始半径同步补齐；跑图改为后台生成，主线程只负责并入与建网格。
@@ -100,4 +100,4 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
     return true;
 }
 
-}  // namespace game::app
+}  // namespace mg::app

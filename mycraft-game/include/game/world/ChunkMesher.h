@@ -34,7 +34,7 @@
 #include "game/core/World.h"
 #include "game/world/TerrainVertex.h"
 
-namespace game::world {
+namespace mg::world {
 
 /**
  * 贴图名到图集层号的映射。
@@ -104,4 +104,4 @@ using SkyAt = std::function<int(int world_x, int world_y, int world_z)>;
 [[nodiscard]] ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const LayerTable& layers,
                                        const SkyAt& sky, const SkyAt& block_light, const BlockAt& at);
 
-}  // namespace game::world
+}  // namespace mg::world

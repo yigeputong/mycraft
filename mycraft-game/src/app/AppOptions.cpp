@@ -48,7 +48,7 @@
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
 
-namespace game::app {
+namespace mg::app {
 
 const mc::Logger g_log{"app"};
 
@@ -259,4 +259,4 @@ bool savePng(const std::string& path, const std::vector<std::byte>& rgba, std::u
     return true;
 }
 
-}  // namespace game::app
+}  // namespace mg::app

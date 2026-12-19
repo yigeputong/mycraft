@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace game::world {
+namespace mg::world {
 
 /**
  * 远景 LOD 的纯几何规划。
@@ -149,4 +149,4 @@ inline void lodRingChunks(int render_distance, int lod_distance, int level, int&
     return wanted;
 }
 
-}  // namespace game::world
+}  // namespace mg::world

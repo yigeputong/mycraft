@@ -19,7 +19,7 @@
 
 #include "game/world/TerrainWorld.h"
 
-namespace game::entity {
+namespace mg::entity {
 namespace {
 
 /**
@@ -28,7 +28,7 @@ namespace {
  * 逐格遍历而不是只查中心一格：0.25 见方的物品刚好能卡在两个方块之间，
  * 只查中心会让它悬空。
  */
-bool overlapsSolid(const game::world::TerrainWorld& terrain, const glm::vec3& position) {
+bool overlapsSolid(const mg::world::TerrainWorld& terrain, const glm::vec3& position) {
     const float min_x = position.x - EntityWorld::kHalfExtent;
     const float min_y = position.y;
     const float min_z = position.z - EntityWorld::kHalfExtent;
@@ -61,7 +61,7 @@ bool overlapsSolid(const game::world::TerrainWorld& terrain, const glm::vec3& po
  * 先整步移动，重叠时退回并清掉该轴速度。步长小于 0.25 时不会穿过一格，
  * 对掉落物够用（玩家移动用的是另一套逐格推进）。
  */
-void moveAxis(DroppedItem& item, int axis, float delta, const game::world::TerrainWorld& terrain) {
+void moveAxis(DroppedItem& item, int axis, float delta, const mg::world::TerrainWorld& terrain) {
     if (delta == 0.0F) {
         return;
     }
@@ -182,7 +182,7 @@ bool EntityWorld::giveItem(std::uint16_t id, mc::ItemStack* slots, std::size_t s
     return false;
 }
 
-void EntityWorld::update(float dt, const game::world::TerrainWorld& terrain) {
+void EntityWorld::update(float dt, const mg::world::TerrainWorld& terrain) {
     for (auto& item : m_items) {
         item.age += dt;
         // 空气阻力很弱：主要是让被方块挤出来的物品横向速度尽快停下。
@@ -241,4 +241,4 @@ std::size_t EntityWorld::pickupInto(const glm::vec3& eye, mc::ItemStack* slots, 
     return picked;
 }
 
-}  // namespace game::entity
+}  // namespace mg::entity

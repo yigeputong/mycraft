@@ -5,9 +5,9 @@
 
 struct ImTextureData;
 
-namespace game::app {
+namespace mg::app {
 
 // 返回的 texture 已注册进 ImGui（WantCreate），由 ImGuiRenderer 负责上传。
 [[nodiscard]] ImTextureData* buildBlockIconSheet(const mc::GameData& data, int& columns_out, int& rows_out);
 
-}  // namespace game::app
+}  // namespace mg::app

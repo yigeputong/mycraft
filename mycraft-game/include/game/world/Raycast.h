@@ -25,7 +25,7 @@
 
 #include <glm/glm.hpp>
 
-namespace game::world {
+namespace mg::world {
 
 class TerrainWorld;
 
@@ -48,4 +48,4 @@ struct RayHit {
 [[nodiscard]] RayHit raycastBlocks(const TerrainWorld& world, const glm::vec3& origin, const glm::vec3& direction,
                                    float max_distance);
 
-}  // namespace game::world
+}  // namespace mg::world

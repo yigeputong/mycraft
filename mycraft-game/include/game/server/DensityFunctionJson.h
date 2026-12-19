@@ -3,7 +3,7 @@
 
 #include "game/server/DensityFunction.h"
 
-namespace game::server {
+namespace mg::server {
 
 // 从 JSON 递归构造密度节点树
 // 支持的节点：constant / add / mul / clamp / noise / spline
@@ -13,4 +13,4 @@ public:
     static DFPtr Create(const nlohmann::json& j, const PerlinNoise& noise);
 };
 
-}  // namespace game::server
+}  // namespace mg::server

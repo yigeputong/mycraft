@@ -34,7 +34,7 @@
 
 #include "game/world/ChunkMesher.h"
 
-namespace game::world {
+namespace mg::world {
 
 class TerrainWorld;
 
@@ -262,4 +262,4 @@ private:
     bool m_ready = false;
 };
 
-}  // namespace game::world
+}  // namespace mg::world

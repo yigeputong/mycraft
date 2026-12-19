@@ -16,7 +16,7 @@
 #include "game/world/LodMath.h"
 #include "game/world/TerrainVertex.h"
 
-namespace game::world {
+namespace mg::world {
 
 /**
  * 远景 LOD 渲染器：把原生视距之外的地形用粗网格补上。
@@ -96,7 +96,7 @@ private:
     void resetCpuGeometry();
 
     mc::IDevice* m_device = nullptr;
-    std::unique_ptr<game::server::TerrainGenerator> m_generator;
+    std::unique_ptr<mg::server::TerrainGenerator> m_generator;
     std::unique_ptr<LayerTable> m_layers;
     mc::TextureHandle m_atlas{};
 
@@ -128,4 +128,4 @@ private:
     bool m_ready = false;
 };
 
-}  // namespace game::world
+}  // namespace mg::world

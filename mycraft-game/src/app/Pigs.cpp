@@ -5,14 +5,14 @@
 #include "game/net/NetSession.h"
 #include "game/net/Protocol.h"
 
-namespace game::app {
+namespace mg::app {
 
 namespace {
 const mc::Logger g_log{"app"};
 }  // namespace
 
-bool damagePig(game::entity::PigWorld& pigs, game::entity::EntityWorld& items, const mc::GameData& data,
-               game::net::NetServer* server, std::unordered_set<std::uint16_t>& announced, std::size_t index,
+bool damagePig(mg::entity::PigWorld& pigs, mg::entity::EntityWorld& items, const mc::GameData& data,
+               mg::net::NetServer* server, std::unordered_set<std::uint16_t>& announced, std::size_t index,
                const glm::vec3& direction) {
     if (index >= pigs.pigs().size()) {
         return false;
@@ -26,7 +26,7 @@ bool damagePig(game::entity::PigWorld& pigs, game::entity::EntityWorld& items, c
             const mc::ItemStack stack = mc::MakeItemStack(data, pork->id, 1);
             const std::uint16_t id = items.spawnItem(center, stack);
             if (server && server->running() && id != 0U) {
-                server->broadcast(game::net::encodeItemSpawn(id, center.x, center.y, center.z, stack.type,
+                server->broadcast(mg::net::encodeItemSpawn(id, center.x, center.y, center.z, stack.type,
                                                              static_cast<std::uint16_t>(stack.count)));
             }
             g_log.info("猪被击杀：掉落 {}（场上 {} 件掉落物）", data.DisplayNameForItem(pork->id),
@@ -37,7 +37,7 @@ bool damagePig(game::entity::PigWorld& pigs, game::entity::EntityWorld& items, c
         pigs.erase(index);
         if (server && server->running() && net_id != 0U) {
             announced.erase(net_id);
-            server->broadcast(game::net::encodePigDespawn(net_id));
+            server->broadcast(mg::net::encodePigDespawn(net_id));
         }
     } else {
         g_log.info("猪受击：剩 {} 血，闪红 {:.2f}s", pigs.pigs()[index].health, pigs.pigs()[index].flash_seconds);
@@ -45,7 +45,7 @@ bool damagePig(game::entity::PigWorld& pigs, game::entity::EntityWorld& items, c
     return died;
 }
 
-void spawnPigs(game::entity::PigWorld& pigs, game::world::TerrainWorld& terrain, bool net_connected,
+void spawnPigs(mg::entity::PigWorld& pigs, mg::world::TerrainWorld& terrain, bool net_connected,
                std::uint32_t world_seed, float animation_base, const glm::vec3& spawn_center) {
     pigs.clear();
     // 联机客户端不生成本地猪：AI 只在 host 上跑，客户端靠 PigSpawn 镜像。
@@ -61,4 +61,4 @@ void spawnPigs(game::entity::PigWorld& pigs, game::world::TerrainWorld& terrain,
     g_log.info("pig     : 生成 {}/3 只（出生点附近）", pigs.pigs().size());
 }
 
-}  // namespace game::app
+}  // namespace mg::app

@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace game::app {
+namespace mg::app {
 
 // 设置面板里能改、并且值得存档的那几项。字段名与旧 settings.json 保持兼容。
 struct Settings {
@@ -33,7 +33,7 @@ struct Settings {
 // 边缘时脚下也必须还有地面（未加载区块按空气算，人会掉下去）。
 constexpr int kStreamMargin = 2;
 
-// 没有 LOD 时每个区块都是全精度数据（`game::Chunk` 约 384 KiB）和全精度网格，
+// 没有 LOD 时每个区块都是全精度数据（`mg::Chunk` 约 384 KiB）和全精度网格，
 // 半径不能无限开：流式 10 圈算上 trim 多留的一圈是 23x23 块，约 200 MiB 数据。
 constexpr int kMaxStreamRadius = 10;
 
@@ -54,4 +54,4 @@ void saveSettings(const Settings& settings);
 [[nodiscard]] std::string resolveWritable(std::string_view relative);
 [[nodiscard]] std::string resolveAssetsRoot(std::string_view configured);
 
-}  // namespace game::app
+}  // namespace mg::app

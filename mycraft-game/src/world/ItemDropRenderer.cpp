@@ -19,7 +19,7 @@
 
 #include "game/world/TerrainVertex.h"
 
-namespace game::world {
+namespace mg::world {
 namespace {
 
 const mc::Logger log{"itemdrop"};
@@ -177,4 +177,4 @@ void ItemDropRenderer::shutdown() {
     m_ready = false;
 }
 
-}  // namespace game::world
+}  // namespace mg::world

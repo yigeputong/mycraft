@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace game::server {
+namespace mg::server {
 
 namespace {
 
@@ -109,4 +109,4 @@ DFPtr DensityJsonFactory::Create(const nlohmann::json& j, const PerlinNoise& noi
     return ParseNode(j, noise);
 }
 
-}  // namespace game::server
+}  // namespace mg::server

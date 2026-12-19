@@ -48,7 +48,7 @@
 #include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
 
-namespace game::app {
+namespace mg::app {
 
 const mc::Logger g_log{"app"};
 
@@ -219,4 +219,4 @@ void saveSettings(const Settings& settings) {
     return mc::Key::Unknown;
 }
 
-}  // namespace game::app
+}  // namespace mg::app

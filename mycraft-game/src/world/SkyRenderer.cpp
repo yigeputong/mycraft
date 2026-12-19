@@ -5,7 +5,7 @@
 #include <cstring>
 #include <span>
 
-namespace game::world {
+namespace mg::world {
 namespace {
 
 constexpr mc::Logger log{"sky"};
@@ -117,4 +117,4 @@ void SkyRenderer::shutdown() {
     m_device = nullptr;
 }
 
-}  // namespace game::world
+}  // namespace mg::world

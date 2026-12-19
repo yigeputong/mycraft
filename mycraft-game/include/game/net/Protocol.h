@@ -38,7 +38,7 @@
 #include <string_view>
 #include <vector>
 
-namespace game::net {
+namespace mg::net {
 
 // 引擎的错误类型在 mc 命名空间；协议解析直接复用。
 using mc::Expected;
@@ -634,4 +634,4 @@ inline Expected<PigState> decodePigState(std::span<const std::byte> payload) {
     return state;
 }
 
-}  // namespace game::net
+}  // namespace mg::net

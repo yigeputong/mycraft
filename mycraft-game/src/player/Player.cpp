@@ -16,7 +16,7 @@
 
 #include "game/world/TerrainWorld.h"
 
-namespace game::player {
+namespace mg::player {
 
 namespace {
 
@@ -180,4 +180,4 @@ bool overlapsBlock(const State& state, const glm::ivec3& block) {
     return overlap_x && overlap_y && overlap_z;
 }
 
-}  // namespace game::player
+}  // namespace mg::player

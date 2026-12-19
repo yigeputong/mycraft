@@ -12,7 +12,7 @@
 
 #include "MyCraft/core.hpp"
 
-namespace game::server {
+namespace mg::server {
 
 // ============================================================
 // 原版气候参数精确常量与查表矩阵 (基于 OverworldBiomeBuilder 26.2)
@@ -1143,4 +1143,4 @@ void TerrainGenerator::GenerateTreesForChunk(Chunk& chunk, const std::array<std:
     }
 }
 
-}  // namespace game::server
+}  // namespace mg::server

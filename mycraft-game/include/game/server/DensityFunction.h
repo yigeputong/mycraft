@@ -8,7 +8,7 @@
 #include <memory>
 #include <vector>
 
-namespace game::server {
+namespace mg::server {
 
 // ==============================================================================
 // Minecraft 主世界地形魔数常量提取 (基于 26.2 官方数据包)
@@ -291,4 +291,4 @@ public:
     float Compute(float x, float y, float z) const override { return m_func(x, y, z); }
 };
 
-}  // namespace game::server
+}  // namespace mg::server

@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <array>
 
-namespace game::world {
+namespace mg::world {
 
 namespace {
 
@@ -409,4 +409,4 @@ ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const Lay
     return mesh;
 }
 
-}  // namespace game::world
+}  // namespace mg::world

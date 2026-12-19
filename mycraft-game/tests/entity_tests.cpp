@@ -33,7 +33,7 @@ namespace {
     return mc::MakeItemStack(data, item, count);
 }
 
-void step(game::entity::EntityWorld& entities, const game::world::TerrainWorld& world, float seconds) {
+void step(mg::entity::EntityWorld& entities, const mg::world::TerrainWorld& world, float seconds) {
     constexpr float kStep = 0.05F;
     while (seconds > 0.0F) {
         const float dt = seconds < kStep ? seconds : kStep;
@@ -45,14 +45,14 @@ void step(game::entity::EntityWorld& entities, const game::world::TerrainWorld& 
 }  // namespace
 
 TEST_CASE("空物品不会生成掉落物") {
-    game::entity::EntityWorld entities;
+    mg::entity::EntityWorld entities;
     entities.spawnItem(glm::vec3(0.0F, 80.0F, 0.0F), mc::ItemStack{});
     CHECK(entities.items().empty());
 }
 
 TEST_CASE("掉落物受重力落在地面上") {
     mc::GameData data = loadGameData();
-    game::world::TerrainWorld world;
+    mg::world::TerrainWorld world;
     REQUIRE(world.initialize(data, 114514U));
     world.ensureAround(0, 0, 1);
 
@@ -61,7 +61,7 @@ TEST_CASE("掉落物受重力落在地面上") {
     const int surface = world.surfaceY(kX, kZ);
     REQUIRE(surface > 0);
 
-    game::entity::EntityWorld entities;
+    mg::entity::EntityWorld entities;
     entities.spawnItem(
         glm::vec3(static_cast<float>(kX) + 0.5F, static_cast<float>(surface + 3), static_cast<float>(kZ) + 0.5F),
         stoneStack(data, 1));
@@ -69,7 +69,7 @@ TEST_CASE("掉落物受重力落在地面上") {
 
     step(entities, world, 2.0F);
 
-    const game::entity::DroppedItem& item = entities.items().front();
+    const mg::entity::DroppedItem& item = entities.items().front();
     // 落在方块顶面：底心 y 应该贴着 surface+1。
     CHECK(item.position.y >= static_cast<float>(surface));
     CHECK(item.position.y <= static_cast<float>(surface + 2));
@@ -78,12 +78,12 @@ TEST_CASE("掉落物受重力落在地面上") {
 
 TEST_CASE("拾取有延迟，延迟后同类型先叠再占新槽") {
     mc::GameData data = loadGameData();
-    game::world::TerrainWorld world;
+    mg::world::TerrainWorld world;
     REQUIRE(world.initialize(data, 114514U));
     world.ensureAround(0, 0, 1);
 
     const int surface = world.surfaceY(0, 0);
-    game::entity::EntityWorld entities;
+    mg::entity::EntityWorld entities;
     entities.spawnItem(glm::vec3(0.5F, static_cast<float>(surface + 1), 0.5F), stoneStack(data, 10));
 
     std::vector<mc::ItemStack> slots(36);
@@ -104,12 +104,12 @@ TEST_CASE("拾取有延迟，延迟后同类型先叠再占新槽") {
 
 TEST_CASE("背包满时物品留在地上而不是被吞掉") {
     mc::GameData data = loadGameData();
-    game::world::TerrainWorld world;
+    mg::world::TerrainWorld world;
     REQUIRE(world.initialize(data, 114514U));
     world.ensureAround(0, 0, 1);
 
     const int surface = world.surfaceY(0, 0);
-    game::entity::EntityWorld entities;
+    mg::entity::EntityWorld entities;
     entities.spawnItem(glm::vec3(0.5F, static_cast<float>(surface + 1), 0.5F), stoneStack(data, 5));
     step(entities, world, 0.5F);
 
@@ -122,20 +122,20 @@ TEST_CASE("背包满时物品留在地上而不是被吞掉") {
 
 TEST_CASE("超出存活时间的掉落物会被清除") {
     mc::GameData data = loadGameData();
-    game::world::TerrainWorld world;
+    mg::world::TerrainWorld world;
     REQUIRE(world.initialize(data, 114514U));
     world.ensureAround(0, 0, 1);
 
-    game::entity::EntityWorld entities;
+    mg::entity::EntityWorld entities;
     entities.spawnItem(glm::vec3(0.5F, 80.0F, 0.5F), stoneStack(data, 1));
     // 一次推进整段存活时间：清理由 update() 内的 remove_if 完成。
-    entities.update(game::entity::EntityWorld::kDespawnAge + 1.0F, world);
+    entities.update(mg::entity::EntityWorld::kDespawnAge + 1.0F, world);
     CHECK(entities.items().empty());
 }
 
 TEST_CASE("掉落物 id 单调且镜像 id 不会重复") {
     mc::GameData data = loadGameData();
-    game::entity::EntityWorld entities;
+    mg::entity::EntityWorld entities;
 
     const std::uint16_t first = entities.spawnItem(glm::vec3(0.5F, 80.0F, 0.5F), stoneStack(data, 1));
     const std::uint16_t second = entities.spawnItem(glm::vec3(1.5F, 80.0F, 0.5F), stoneStack(data, 1));
@@ -159,7 +159,7 @@ TEST_CASE("掉落物 id 单调且镜像 id 不会重复") {
 
 TEST_CASE("服务端确认拾取时按堆叠规则入包并删实体") {
     mc::GameData data = loadGameData();
-    game::entity::EntityWorld entities;
+    mg::entity::EntityWorld entities;
 
     std::vector<mc::ItemStack> slots(36);
     slots[0] = stoneStack(data, 60);

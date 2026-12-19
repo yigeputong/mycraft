@@ -20,7 +20,7 @@
 
 #include "MyCraft/asset.hpp"
 
-namespace game::world {
+namespace mg::world {
 namespace {
 
 // push constant 上限见 scene.hpp 的 kMaxPushConstantBytes（已放宽到 160 字节）：
@@ -362,4 +362,4 @@ void ModelRenderer::shutdown() {
     m_ready = false;
 }
 
-}  // namespace game::world
+}  // namespace mg::world

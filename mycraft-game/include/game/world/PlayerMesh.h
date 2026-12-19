@@ -26,7 +26,7 @@
 
 #include "game/world/TerrainVertex.h"
 
-namespace game::world {
+namespace mg::world {
 
 /** 一个盒子的顶点（24 个）与索引（36 个，32 位）。 */
 struct PlayerMeshData {
@@ -42,4 +42,4 @@ struct PlayerMeshData {
  */
 PlayerMeshData buildPlayerMesh();
 
-}  // namespace game::world
+}  // namespace mg::world

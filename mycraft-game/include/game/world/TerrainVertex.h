@@ -40,7 +40,7 @@
 #include <span>
 #include <vector>
 
-namespace game::world {
+namespace mg::world {
 
 /**
  * 一个地形顶点。56 字节，可以直接整块拷给 GPU。
@@ -107,4 +107,4 @@ struct TerrainVertex {
     return std::vector<std::byte>(first, first + (indices.size() * sizeof(std::uint32_t)));
 }
 
-}  // namespace game::world
+}  // namespace mg::world
