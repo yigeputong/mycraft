@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "game/app/AppOptions.h"
-#include "game/client/ClientRenderer.h"
+#include "game/client/Renderer.h"
 #include "game/entity/EntityWorld.h"
 #include "game/entity/PigWorld.h"
 #include "game/player/Player.h"
@@ -21,7 +21,7 @@ struct WorldSession {
     mc::IDevice& device;
     const mc::GameData& data;
     mg::ui::State& state;
-    mg::client::ClientRenderer& renderer;
+    mg::client::Renderer& renderer;
     mg::world::TerrainWorld& terrain_world;
     mg::entity::EntityWorld& items;
     mg::entity::PigWorld& pigs;

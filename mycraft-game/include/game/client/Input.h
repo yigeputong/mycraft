@@ -34,13 +34,13 @@ struct InputCommand {
     int hotbar_step = 0;
 };
 
-class ClientInput {
+class Input {
 public:
-    ClientInput() = default;
-    ~ClientInput() = default;
+    Input() = default;
+    ~Input() = default;
 
-    ClientInput(const ClientInput&) = delete;
-    ClientInput& operator=(const ClientInput&) = delete;
+    Input(const Input&) = delete;
+    Input& operator=(const Input&) = delete;
 
     // 只替换一个动作的绑定；动作名与键位字符串的解析由调用方负责。
     void setBinding(std::string_view action, mc::Key key);

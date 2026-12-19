@@ -20,9 +20,9 @@
 
 #include "game/app/AppOptions.h"
 #include "game/app/AppSettings.h"
-#include "game/client/ClientInput.h"
-#include "game/client/ClientRenderer.h"
-#include "game/client/ClientUi.h"
+#include "game/client/Input.h"
+#include "game/client/Renderer.h"
+#include "game/client/Ui.h"
 #include "game/entity/EntityWorld.h"
 #include "game/entity/PigWorld.h"
 #include "game/net/NetSession.h"
@@ -116,13 +116,13 @@ private:
     mc::GameData m_data;
 
     mc::SceneFrame m_scene;
-    // UI 状态、帧数据、回调表及其 ImGui 资源统一由 ClientUi 持有。
-    mg::client::ClientUi m_ui;
-    // 键位表、按住状态、视角累计与玩家输入快照统一由 ClientInput 持有。
-    mg::client::ClientInput m_input;
+    // UI 状态、帧数据、回调表及其 ImGui 资源统一由 Ui 持有。
+    mg::client::Ui m_ui;
+    // 键位表、按住状态、视角累计与玩家输入快照统一由 Input 持有。
+    mg::client::Input m_input;
 
     mg::world::TerrainWorld m_terrain_world;
-    mg::client::ClientRenderer m_renderer;
+    mg::client::Renderer m_renderer;
 
     mg::entity::EntityWorld m_entity_world;
     mg::entity::PigWorld m_pig_world;

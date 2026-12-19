@@ -12,19 +12,19 @@
 #include <cstdint>
 #include <optional>
 
-#include "game/client/ClientInput.h"
+#include "game/client/Input.h"
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
 namespace {
 
-using mg::client::ClientInput;
+using mg::client::Input;
 using mg::client::InputCommand;
 using Kind = InputCommand::Kind;
 
 // 与 GameApp 一样由外层解析默认表/用户覆盖后写入；输入层本身不认识动作名常量。
-void bindDefaults(ClientInput& input) {
+void bindDefaults(Input& input) {
     input.setBinding("MoveForward", mc::Key::W);
     input.setBinding("MoveBack", mc::Key::S);
     input.setBinding("MoveLeft", mc::Key::A);
@@ -39,8 +39,8 @@ void bindDefaults(ClientInput& input) {
 
 }  // namespace
 
-TEST_CASE("ClientInput：默认绑定可查，重绑后旧键失效新键生效") {
-    ClientInput input;
+TEST_CASE("Input：默认绑定可查，重绑后旧键失效新键生效") {
+    Input input;
     bindDefaults(input);
     CHECK(input.keyFor("MoveForward") == mc::Key::W);
     CHECK(input.keyFor("NotAnAction") == mc::Key::Unknown);
@@ -66,7 +66,7 @@ TEST_CASE("ClientInput：默认绑定可查，重绑后旧键失效新键生效"
     CHECK_FALSE(input.playerInput().forward);
 }
 
-TEST_CASE("ClientInput：七个按住键按下置位、松开清除且只影响对应快照字段") {
+TEST_CASE("Input：七个按住键按下置位、松开清除且只影响对应快照字段") {
     struct HeldCase {
         const char* action;
         mc::Key key;
@@ -79,7 +79,7 @@ TEST_CASE("ClientInput：七个按住键按下置位、松开清除且只影响�
         {"Sprint", mc::Key::V, &mg::player::Input::sprint},
     };
     for (const HeldCase& held : cases) {
-        ClientInput input;
+        Input input;
         bindDefaults(input);
         const auto press = input.onKey(held.key, true, false, false);
         CHECK_FALSE(press.has_value());
@@ -98,8 +98,8 @@ TEST_CASE("ClientInput：七个按住键按下置位、松开清除且只影响�
     }
 }
 
-TEST_CASE("ClientInput：walk_override 只加前进，地面 Shift 疾跑、飞行 Shift 下降且不疾跑") {
-    ClientInput input;
+TEST_CASE("Input：walk_override 只加前进，地面 Shift 疾跑、飞行 Shift 下降且不疾跑") {
+    Input input;
     bindDefaults(input);
     input.updatePlayerInput(true, false);
     CHECK(input.playerInput().forward);
@@ -130,8 +130,8 @@ TEST_CASE("ClientInput：walk_override 只加前进，地面 Shift 疾跑、飞�
     CHECK_FALSE(input.playerInput().sprint);
 }
 
-TEST_CASE("ClientInput：look 累计进快照，clearLook 只清视角不动按住状态") {
-    ClientInput input;
+TEST_CASE("Input：look 累计进快照，clearLook 只清视角不动按住状态") {
+    Input input;
     bindDefaults(input);
     CHECK_FALSE(input.onKey(mc::Key::W, true, false, false).has_value());
     input.addLook(3.5F, -2.25F);
@@ -166,7 +166,7 @@ TEST_CASE("ClientInput：look 累计进快照，clearLook 只清视角不动按�
     CHECK(input.playerInput().look_dy == doctest::Approx(6.0F));
 }
 
-TEST_CASE("ClientInput：可绑定动作只在按下时产一次对应命令，松开不产命令") {
+TEST_CASE("Input：可绑定动作只在按下时产一次对应命令，松开不产命令") {
     struct CommandCase {
         const char* action;
         mc::Key key;
@@ -178,22 +178,22 @@ TEST_CASE("ClientInput：可绑定动作只在按下时产一次对应命令，�
         {"Drop", mc::Key::Q, Kind::Drop},
     };
     for (const CommandCase& item : cases) {
-        ClientInput input;
+        Input input;
         bindDefaults(input);
         const auto press = input.onKey(item.key, true, false, false);
         REQUIRE(press.has_value());
         CHECK(press->kind == item.kind);
         CHECK_FALSE(input.onKey(item.key, false, false, false).has_value());
     }
-    ClientInput input;
+    Input input;
     bindDefaults(input);
     CHECK_FALSE(input.onKey(mc::Key::F, true, false, false).has_value());
     CHECK_FALSE(input.onKey(mc::Key::Unknown, true, false, false).has_value());
     CHECK_FALSE(input.onKey(mc::Key::Unknown, false, false, false).has_value());
 }
 
-TEST_CASE("ClientInput：Drop 的 drop_all 取 shift 或 ctrl，松开与无修饰键组合不误置") {
-    ClientInput input;
+TEST_CASE("Input：Drop 的 drop_all 取 shift 或 ctrl，松开与无修饰键组合不误置") {
+    Input input;
     bindDefaults(input);
     struct ModifierCase {
         bool shift;
@@ -219,8 +219,8 @@ TEST_CASE("ClientInput：Drop 的 drop_all 取 shift 或 ctrl，松开与无修�
     CHECK_FALSE(plain_toggle->drop_all);
 }
 
-TEST_CASE("ClientInput：Num1..Num9 固定键只在按下时产 SelectHotbar，索引 0..8") {
-    ClientInput input;
+TEST_CASE("Input：Num1..Num9 固定键只在按下时产 SelectHotbar，索引 0..8") {
+    Input input;
     bindDefaults(input);
     for (std::uint16_t i = 0U; i < 9U; ++i) {
         const mc::Key key = static_cast<mc::Key>(static_cast<std::uint16_t>(mc::Key::Num1) + i);
@@ -232,8 +232,8 @@ TEST_CASE("ClientInput：Num1..Num9 固定键只在按下时产 SelectHotbar，�
     }
 }
 
-TEST_CASE("ClientInput：Escape、Tab、F3、F11 是固定命令键且仅按下触发") {
-    ClientInput input;
+TEST_CASE("Input：Escape、Tab、F3、F11 是固定命令键且仅按下触发") {
+    Input input;
     bindDefaults(input);
     struct FixedCase {
         mc::Key key;
@@ -253,8 +253,8 @@ TEST_CASE("ClientInput：Escape、Tab、F3、F11 是固定命令键且仅按下�
     }
 }
 
-TEST_CASE("ClientInput：滚轮上滚 -1、下滚 +1、零不产命令") {
-    ClientInput input;
+TEST_CASE("Input：滚轮上滚 -1、下滚 +1、零不产命令") {
+    Input input;
     const auto up = input.onWheel(0.25F);
     REQUIRE(up.has_value());
     CHECK(up->kind == Kind::HotbarStep);
@@ -266,8 +266,8 @@ TEST_CASE("ClientInput：滚轮上滚 -1、下滚 +1、零不产命令") {
     CHECK_FALSE(input.onWheel(0.0F).has_value());
 }
 
-TEST_CASE("ClientInput：鼠标左键按下 Break、右键按下 Place，松开与中键不产命令") {
-    ClientInput input;
+TEST_CASE("Input：鼠标左键按下 Break、右键按下 Place，松开与中键不产命令") {
+    Input input;
     const auto left = input.onMouseButton(mc::MouseButton::Left, true);
     REQUIRE(left.has_value());
     CHECK(left->kind == Kind::Break);
@@ -283,8 +283,8 @@ TEST_CASE("ClientInput：鼠标左键按下 Break、右键按下 Place，松开�
     CHECK_FALSE(input.onMouseButton(mc::MouseButton::X1, true).has_value());
 }
 
-TEST_CASE("ClientInput：重复绑定时只走匹配顺序里的第一个动作") {
-    ClientInput movement_wins;
+TEST_CASE("Input：重复绑定时只走匹配顺序里的第一个动作") {
+    Input movement_wins;
     bindDefaults(movement_wins);
     movement_wins.setBinding("ToggleFly", mc::Key::W);
     movement_wins.setBinding("OpenBackpack", mc::Key::W);
@@ -295,14 +295,14 @@ TEST_CASE("ClientInput：重复绑定时只走匹配顺序里的第一个动作"
     movement_wins.updatePlayerInput(false, true);
     CHECK_FALSE(movement_wins.playerInput().forward);
 
-    ClientInput early_command_wins;
+    Input early_command_wins;
     bindDefaults(early_command_wins);
     early_command_wins.setBinding("OpenBackpack", mc::Key::G);
     const auto command = early_command_wins.onKey(mc::Key::G, true, false, false);
     REQUIRE(command.has_value());
     CHECK(command->kind == Kind::ToggleFly);
 
-    ClientInput binding_before_number;
+    Input binding_before_number;
     bindDefaults(binding_before_number);
     binding_before_number.setBinding("OpenBackpack", mc::Key::Num1);
     const auto number = binding_before_number.onKey(mc::Key::Num1, true, false, false);

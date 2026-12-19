@@ -1,5 +1,5 @@
-// ClientUi 的生命周期：只包装 ImGui 后端、图标纹理与跨帧 UI 数据，不承载业务回调。
-#include "game/client/ClientUi.h"
+// Ui 的生命周期：只包装 ImGui 后端、图标纹理与跨帧 UI 数据，不承载业务回调。
+#include "game/client/Ui.h"
 
 #include <MyCraft/imgui.hpp>
 #include <MyCraft/platform.hpp>
@@ -7,7 +7,7 @@
 
 namespace mg::client {
 
-void ClientUi::initialize(mc::Window& window, mc::IDevice& device) {
+void Ui::initialize(mc::Window& window, mc::IDevice& device) {
     // 用资产里的轮廓字体，别用 ImGui 自带的 13px 点阵字体——放大成标题会发虚。
     (void)mc::imgui::init(window, mc::imgui::Config{
                                       .font_size = 16.0F,
@@ -18,7 +18,7 @@ void ClientUi::initialize(mc::Window& window, mc::IDevice& device) {
     m_shutdown = false;
 }
 
-void ClientUi::shutdown() {
+void Ui::shutdown() {
     if (m_shutdown) {
         return;
     }
@@ -34,15 +34,15 @@ void ClientUi::shutdown() {
     mc::imgui::shutdown();
 }
 
-void ClientUi::beginFrame() {
+void Ui::beginFrame() {
     mc::imgui::newFrame();
 }
 
-void ClientUi::draw() {
+void Ui::draw() {
     mg::ui::draw(m_state, m_actions, m_frame);
 }
 
-bool ClientUi::addPass(mc::SceneFrame& frame, std::uint32_t width, std::uint32_t height) {
+bool Ui::addPass(mc::SceneFrame& frame, std::uint32_t width, std::uint32_t height) {
     return m_renderer.addPass(frame, width, height);
 }
 

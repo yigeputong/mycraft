@@ -16,9 +16,9 @@
         add_executable(mycraft
             ${CMAKE_CURRENT_SOURCE_DIR}/src/clientMain.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/MyCraftClient.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ClientRenderer.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ClientUi.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ClientInput.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Renderer.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Ui.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Input.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/GameRun.cpp
@@ -210,7 +210,7 @@ endif()
     # 客户端输入前端：键位匹配、按住状态、视角累计与命令生成（纯 CPU，不建窗口）。
     add_executable(mc-test-client-input
         tests/client_input_tests.cpp
-        src/client/ClientInput.cpp
+        src/client/Input.cpp
     )
     target_include_directories(mc-test-client-input PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(mc-test-client-input PRIVATE

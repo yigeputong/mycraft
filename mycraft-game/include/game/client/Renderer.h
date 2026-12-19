@@ -53,7 +53,7 @@ struct RemotePigView {
     float animation_seconds = 0.0F;
 };
 
-// 一帧只读渲染输入。只借用本帧仍然有效的状态；ClientRenderer 不缓存任何引用。
+// 一帧只读渲染输入。只借用本帧仍然有效的状态；Renderer 不缓存任何引用。
 struct WorldRenderView {
     const mc::GameData& data;
     const mg::world::TerrainWorld& terrain_world;
@@ -79,13 +79,13 @@ struct WorldRenderView {
 };
 
 // 渲染器资源按世界存活；设备只在调用期间借用，初始化、同步、绘制与释放都由这里负责。
-class ClientRenderer {
+class Renderer {
 public:
-    ClientRenderer() = default;
-    ~ClientRenderer() = default;
+    Renderer() = default;
+    ~Renderer() = default;
 
-    ClientRenderer(const ClientRenderer&) = delete;
-    ClientRenderer& operator=(const ClientRenderer&) = delete;
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
 
     [[nodiscard]] bool initializeTerrain(mc::IDevice& device, const mc::GameData& data,
                                          const mg::world::TerrainViewSettings& settings);

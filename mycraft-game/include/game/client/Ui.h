@@ -13,12 +13,12 @@ class Window;
 namespace mg::client {
 
 // 把 ImGui 的 GPU 资源与跨帧 UI 数据放在一起，让 GameApp 只负责编排生命周期和接入业务回调。
-class ClientUi {
+class Ui {
 public:
-    ClientUi() = default;
-    ~ClientUi() = default;
-    ClientUi(const ClientUi&) = delete;
-    ClientUi& operator=(const ClientUi&) = delete;
+    Ui() = default;
+    ~Ui() = default;
+    Ui(const Ui&) = delete;
+    Ui& operator=(const Ui&) = delete;
 
     // window/device 只在初始化时借用：ImGui 后端自己保存所需的引擎指针。
     void initialize(mc::Window& window, mc::IDevice& device);

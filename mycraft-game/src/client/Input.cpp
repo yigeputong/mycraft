@@ -1,20 +1,20 @@
 // 键位匹配顺序与原输入分支一致，早匹配的动作会截断后面的动作。
-#include "game/client/ClientInput.h"
+#include "game/client/Input.h"
 
 #include <cstddef>
 
 namespace mg::client {
 
-void ClientInput::setBinding(std::string_view action, mc::Key key) {
+void Input::setBinding(std::string_view action, mc::Key key) {
     m_bindings[std::string(action)] = key;
 }
 
-mc::Key ClientInput::keyFor(std::string_view action) const {
+mc::Key Input::keyFor(std::string_view action) const {
     const auto it = m_bindings.find(std::string(action));
     return it != m_bindings.end() ? it->second : mc::Key::Unknown;
 }
 
-std::optional<InputCommand> ClientInput::onKey(mc::Key key, bool down, bool shift, bool ctrl) {
+std::optional<InputCommand> Input::onKey(mc::Key key, bool down, bool shift, bool ctrl) {
     if (key == mc::Key::Unknown) {
         return std::nullopt;
     }
@@ -99,7 +99,7 @@ std::optional<InputCommand> ClientInput::onKey(mc::Key key, bool down, bool shif
     }
 }
 
-std::optional<InputCommand> ClientInput::onWheel(float wheel_y) const {
+std::optional<InputCommand> Input::onWheel(float wheel_y) const {
     if (wheel_y > 0.0F) {
         return InputCommand{.kind = InputCommand::Kind::HotbarStep, .hotbar_step = -1};
     }
@@ -109,7 +109,7 @@ std::optional<InputCommand> ClientInput::onWheel(float wheel_y) const {
     return std::nullopt;
 }
 
-std::optional<InputCommand> ClientInput::onMouseButton(mc::MouseButton button, bool pressed) const {
+std::optional<InputCommand> Input::onMouseButton(mc::MouseButton button, bool pressed) const {
     if (!pressed) {
         return std::nullopt;
     }
@@ -122,12 +122,12 @@ std::optional<InputCommand> ClientInput::onMouseButton(mc::MouseButton button, b
     return std::nullopt;
 }
 
-void ClientInput::addLook(float dx, float dy) {
+void Input::addLook(float dx, float dy) {
     m_look_dx += dx;
     m_look_dy += dy;
 }
 
-void ClientInput::updatePlayerInput(bool walk_override, bool flying) {
+void Input::updatePlayerInput(bool walk_override, bool flying) {
     m_player_input.forward = m_forward || walk_override;
     m_player_input.back = m_back;
     m_player_input.left = m_left;
@@ -140,7 +140,7 @@ void ClientInput::updatePlayerInput(bool walk_override, bool flying) {
     m_player_input.look_dy = m_look_dy;
 }
 
-void ClientInput::clearLook() {
+void Input::clearLook() {
     m_look_dx = 0.0F;
     m_look_dy = 0.0F;
     // playerInput() 是对外快照，立刻与累计值一致，而不是等下一帧再刷新。

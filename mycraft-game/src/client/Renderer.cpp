@@ -1,4 +1,4 @@
-#include "game/client/ClientRenderer.h"
+#include "game/client/Renderer.h"
 
 #include <MyCraft/core.hpp>
 #include <MyCraft/platform.hpp>
@@ -22,12 +22,12 @@ namespace {
 const mc::Logger g_log{"app"};
 }  // namespace
 
-bool ClientRenderer::initializeTerrain(mc::IDevice& device, const mc::GameData& data,
+bool Renderer::initializeTerrain(mc::IDevice& device, const mc::GameData& data,
                                        const mg::world::TerrainViewSettings& settings) {
     return m_terrain.initialize(device, data, settings);
 }
 
-void ClientRenderer::initializeWorldRenderers(mc::IDevice& device, const mc::GameData& data, std::uint32_t world_seed,
+void Renderer::initializeWorldRenderers(mc::IDevice& device, const mc::GameData& data, std::uint32_t world_seed,
                                               int render_distance) {
     // 天空只是背景层：初始化失败就退回纯色清屏，不影响地形/交互。
     if (!m_sky.initialize(device)) {
@@ -67,33 +67,33 @@ void ClientRenderer::initializeWorldRenderers(mc::IDevice& device, const mc::Gam
     }
 }
 
-void ClientRenderer::clearTerrainChunks() {
+void Renderer::clearTerrainChunks() {
     m_terrain.clearChunks();
 }
 
-void ClientRenderer::syncTerrain(mc::IDevice& device, const mg::world::TerrainWorld& terrain_world) {
+void Renderer::syncTerrain(mc::IDevice& device, const mg::world::TerrainWorld& terrain_world) {
     m_terrain.sync(device, terrain_world);
 }
 
-bool ClientRenderer::rebuildLod(mc::IDevice& device, const mc::GameData& data, std::uint32_t world_seed) {
+bool Renderer::rebuildLod(mc::IDevice& device, const mc::GameData& data, std::uint32_t world_seed) {
     m_lod_renderer.shutdown();
     return m_lod_renderer.initialize(device, data, world_seed, m_terrain.atlasTexture());
 }
 
-void ClientRenderer::updateLod(mc::IDevice& device, const glm::vec3& camera_position, int render_distance,
+void Renderer::updateLod(mc::IDevice& device, const glm::vec3& camera_position, int render_distance,
                                int lod_distance) {
     m_lod_renderer.update(device, camera_position, render_distance, lod_distance);
 }
 
-void ClientRenderer::applyTerrainAoStrength(float strength) noexcept {
+void Renderer::applyTerrainAoStrength(float strength) noexcept {
     m_terrain.setAoStrength(strength);
 }
 
-bool ClientRenderer::applyTerrainAtlasSampling(mc::IDevice& device, std::uint32_t mipmap_levels, float anisotropy) {
+bool Renderer::applyTerrainAtlasSampling(mc::IDevice& device, std::uint32_t mipmap_levels, float anisotropy) {
     return m_terrain.setAtlasSampling(device, mipmap_levels, anisotropy);
 }
 
-void ClientRenderer::addWorldPasses(mc::SceneFrame& scene, mc::IDevice& device, const WorldRenderView& view) {
+void Renderer::addWorldPasses(mc::SceneFrame& scene, mc::IDevice& device, const WorldRenderView& view) {
     const auto width = static_cast<float>(view.width);
     const auto height = static_cast<float>(view.height);
     const float aspect = height > 0.0F ? width / height : 1.0F;
@@ -235,7 +235,7 @@ void ClientRenderer::addWorldPasses(mc::SceneFrame& scene, mc::IDevice& device, 
     }
 }
 
-void ClientRenderer::shutdown() {
+void Renderer::shutdown() {
     if (m_shutdown) {
         return;
     }

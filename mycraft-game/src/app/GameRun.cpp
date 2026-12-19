@@ -11,7 +11,7 @@
 #include "game/app/Pigs.h"
 #include "game/app/WorldSession.h"
 #include "game/app/WorldStore.h"
-#include "game/client/ClientRenderer.h"
+#include "game/client/Renderer.h"
 #include "game/world/Raycast.h"
 #include "game/world/Sky.h"
 
