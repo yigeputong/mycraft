@@ -8,12 +8,11 @@
 #include <vector>
 
 #include "game/app/AppOptions.h"
+#include "game/client/ClientRenderer.h"
 #include "game/entity/EntityWorld.h"
 #include "game/entity/PigWorld.h"
 #include "game/player/Player.h"
 #include "game/ui/Ui.h"
-#include "game/world/LodRenderer.h"
-#include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
 
 namespace mg::app {
@@ -22,9 +21,8 @@ struct WorldSession {
     mc::IDevice& device;
     const mc::GameData& data;
     mg::ui::State& state;
-    mg::world::TerrainView& terrain;
+    mg::client::ClientRenderer& renderer;
     mg::world::TerrainWorld& terrain_world;
-    mg::world::LodRenderer& lod;
     mg::entity::EntityWorld& items;
     mg::entity::PigWorld& pigs;
     const std::vector<mc::BlockId>& palette;

@@ -16,6 +16,7 @@
         add_executable(mycraft
             ${CMAKE_CURRENT_SOURCE_DIR}/src/clientMain.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/MyCraftClient.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ClientRenderer.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/GameRun.cpp

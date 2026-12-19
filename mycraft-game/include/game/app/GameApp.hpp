@@ -3,7 +3,6 @@
 
 #include <MyCraft/core.hpp>
 #include <MyCraft/data.hpp>
-#include <MyCraft/gltf.hpp>
 #include <MyCraft/imgui.hpp>
 #include <MyCraft/imgui_renderer.hpp>
 #include <MyCraft/platform.hpp>
@@ -23,38 +22,19 @@
 
 #include "game/app/AppOptions.h"
 #include "game/app/AppSettings.h"
+#include "game/client/ClientRenderer.h"
 #include "game/entity/EntityWorld.h"
 #include "game/entity/PigWorld.h"
 #include "game/net/NetSession.h"
 #include "game/player/Player.h"
 #include "game/ui/Ui.h"
-#include "game/world/ItemDropRenderer.h"
-#include "game/world/LodRenderer.h"
-#include "game/world/ModelRenderer.h"
-#include "game/world/PlayerRenderer.h"
-#include "game/world/SkyRenderer.h"
-#include "game/world/TerrainView.h"
 #include "game/world/TerrainWorld.h"
 
 namespace mg::app {
 
-// 远端玩家插值：网络 20Hz，直接画会抖。每次收到新状态把 from 推到"此刻正在
-// 显示的点"，再用 0.1 秒线性追 target。
-struct RemotePlayerView {
-    bool has_position = false;
-    glm::vec3 from{0.0F};
-    glm::vec3 to{0.0F};
-    float from_yaw = 0.0F;
-    float to_yaw = 0.0F;
-    float t = 1.0F;
-};
-
-// 联机猪：host 分配 net_id 并广播，客户端只镜像位置/朝向；AI 只在 host 上跑。
-struct RemotePigView {
-    glm::vec3 position{0.0F};
-    float yaw_degrees = 0.0F;
-    float animation_seconds = 0.0F;
-};
+// 这两个值类型归渲染侧定义，联机状态仍由游戏侧维护。
+using RemotePlayerView = mg::client::RemotePlayerView;
+using RemotePigView = mg::client::RemotePigView;
 
 // 流式区块耗时：均值和峰值写进心跳行，用来发现"跑图卡一下"。
 struct StreamStats {
@@ -137,24 +117,12 @@ private:
     mg::ui::State m_state;
     mg::ui::Frame m_frame;
     mc::SceneFrame m_scene;
-    // 每帧重建的渲染中间数据：方块类掉落物的小立方体与纯物品的染色彩块。
-    std::vector<mg::world::TerrainView::ItemBox> m_item_boxes;
-    std::vector<glm::vec3> m_pure_drop_positions;
-    std::vector<glm::vec4> m_pure_drop_tints;
     mc::ImGuiRenderer m_ui;
     // 当前生效的键位表（动作名 → Key），由 settings.bindings 覆盖默认表得到。
     std::unordered_map<std::string, mc::Key> m_keys;
 
-    mg::world::TerrainView m_terrain;
     mg::world::TerrainWorld m_terrain_world;
-    mg::world::SkyRenderer m_sky;
-    mg::world::LodRenderer m_lod_renderer;
-    mg::world::ModelRenderer m_pig_renderer;
-    mg::world::PlayerRenderer m_player_renderer;
-    mg::world::ItemDropRenderer m_item_renderer;
-
-    std::shared_ptr<mc::GltfModel> m_pig_model;
-    mc::GltfAnimation m_pig_animation;
+    mg::client::ClientRenderer m_renderer;
 
     mg::entity::EntityWorld m_entity_world;
     mg::entity::PigWorld m_pig_world;

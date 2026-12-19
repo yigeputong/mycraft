@@ -25,7 +25,7 @@ private:
     void shutdown();
 
     std::unique_ptr<mg::app::GameApp> m_app;
-    bool m_is_running = false;
+    bool m_running = false;
 };
 
 }  // namespace mg

@@ -20,7 +20,7 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
         return false;
     }
     // 区块键只由坐标决定：先清数据、再清 GPU 网格，两个世界才不会拼在一起。
-    session.terrain.clearChunks();
+    session.renderer.clearTerrainChunks();
     session.terrain_world.reset();
     if (!session.terrain_world.initialize(session.data, meta->seed)) {
         g_log.error("world   : {} 地形初始化失败", id);
@@ -77,7 +77,7 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
     const int chunk_z =
         mg::world::worldToChunk(static_cast<int>(std::floor(session.player.position.z)), mg::CHUNK_SIZE_Z);
     session.terrain_world.ensureAround(chunk_x, chunk_z, radii.stream);
-    session.terrain.sync(session.device, session.terrain_world);
+    session.renderer.syncTerrain(session.device, session.terrain_world);
     // 初始半径同步补齐；跑图改为后台生成，主线程只负责并入与建网格。
     session.terrain_world.setAsyncGeneration(true);
 
@@ -88,9 +88,8 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
               session.player.position);
     // LOD 的单元缓存与生成器都绑定种子：换世界整块重建（图集/管线复用）。
     // 启动时 TerrainView 还没初始化（没有图集），等下面初始化完再建一次。
-    if (session.terrain.ready()) {
-        session.lod.shutdown();
-        if (!session.lod.initialize(session.device, session.data, session.world_seed, session.terrain.atlasTexture())) {
+    if (session.renderer.terrainReady()) {
+        if (!session.renderer.rebuildLod(session.device, session.data, session.world_seed)) {
             g_log.warn("lod     : 初始化失败，远景 LOD 关闭");
         }
     }

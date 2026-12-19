@@ -19,7 +19,7 @@ int MyCraftClient::run(int argc, char* argv[]) {
         return 1;
     }
 
-    while (m_is_running) {
+    while (m_running) {
         update();
         render();
     }
@@ -57,7 +57,7 @@ bool MyCraftClient::start(int argc, char* argv[]) {
         return false;
     }
 
-    m_is_running = true;
+    m_running = true;
     return true;
 }
 
@@ -70,7 +70,7 @@ void MyCraftClient::render() {
     m_app->render();
     // 与原来的 while (app->isRunning()) 等价：退出信号可能来自本帧的
     // pollEvents/update，也可能来自 render 里的 UI 退出按钮。
-    m_is_running = m_app->isRunning();
+    m_running = m_app->isRunning();
 }
 
 void MyCraftClient::shutdown() {
@@ -78,7 +78,7 @@ void MyCraftClient::shutdown() {
         m_app->saveAndShutdown();
         m_app.reset();
     }
-    m_is_running = false;
+    m_running = false;
 }
 
 }  // namespace mg

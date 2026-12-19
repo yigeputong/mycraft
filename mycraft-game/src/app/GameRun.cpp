@@ -12,6 +12,7 @@
 #include "game/app/Pigs.h"
 #include "game/app/WorldSession.h"
 #include "game/app/WorldStore.h"
+#include "game/client/ClientRenderer.h"
 #include "game/world/Raycast.h"
 #include "game/world/Sky.h"
 
@@ -198,7 +199,7 @@ bool GameApp::initializeWorldAndPlayer() {
                                       static_cast<float>(m_terrain_world.surfaceY(spawn_x, spawn_z) + 1),
                                       static_cast<float>(spawn_z) + 0.5F);
         m_terrain_world.ensureAround(chunk_x, chunk_z, initial_radii.stream);
-        m_terrain.sync(*m_device, m_terrain_world);
+        m_renderer.syncTerrain(*m_device, m_terrain_world);
         m_terrain_world.setAsyncGeneration(true);
         m_state.world_seed = m_world_seed;
         // 临时世界同样发一套创造模式快捷栏（不落盘，只影响本次运行）。
@@ -235,7 +236,7 @@ bool GameApp::initializeWorldAndPlayer() {
     terrain_settings.mipmap_levels = static_cast<std::uint32_t>(std::clamp(m_settings.mipmap_levels, 0, 4)) + 1U;
     terrain_settings.anisotropy = m_settings.anisotropic ? std::max(m_settings.max_anisotropy, 1.0F) : 1.0F;
     terrain_settings.ao_strength = m_settings.ao_strength;
-    if (!m_terrain.initialize(*m_device, m_data, terrain_settings)) {
+    if (!m_renderer.initializeTerrain(*m_device, m_data, terrain_settings)) {
         g_log.error("terrain  : 渲染初始化失败");
         return false;
     }
@@ -245,42 +246,7 @@ bool GameApp::initializeWorldAndPlayer() {
 }
 
 bool GameApp::initializeRenderersAndUi() {
-    // 天空只是背景层：初始化失败就退回纯色清屏，不影响地形/交互。
-    if (!m_sky.initialize(*m_device)) {
-        g_log.warn("sky     : 天空初始化失败，退回纯色背景");
-    }
-    // 纯物品掉落物（猪排/木棍）用白贴图小立方体画，初始化失败只是看不见掉落物。
-    if (!m_item_renderer.initialize(*m_device)) {
-        g_log.warn("items   : 掉落物渲染初始化失败，纯物品不显示");
-    }
-    // 猪模型：旧客户端用 glTF 加载，这里复用新的 glTF 解析器；模型留着给动画采样用。
-    auto loaded = mc::loadGltf(mc::assetPath("models/pig.glb"));
-    if (!loaded.has_value()) {
-        g_log.warn("pig     : 模型加载失败：{}", loaded.error().message);
-    } else {
-        m_pig_model = std::make_shared<mc::GltfModel>(std::move(*loaded));
-        m_pig_animation = mc::mergeAnimations(*m_pig_model);
-        if (m_pig_animation.channels.empty()) {
-            g_log.warn("pig     : 动画通道为空，按静态摆放");
-        }
-        if (!m_pig_renderer.initialize(*m_device, *m_pig_model, mc::assetPath("textures/entity/pig_temperature.png"))) {
-            g_log.warn("pig     : 模型渲染器初始化失败");
-        } else {
-            g_log.info("pig     : {} 条动画通道（{} 秒循环），AI 在 PigWorld", m_pig_animation.channels.size(),
-                       m_pig_animation.duration);
-        }
-    }
-    // 远景 LOD：图集在 TerrainView 里，初始化顺序必须排在其后。
-    if (!m_lod_renderer.initialize(*m_device, m_data, m_world_seed, m_terrain.atlasTexture())) {
-        g_log.warn("lod     : 初始化失败，远景 LOD 关闭");
-    } else {
-        g_log.info("lod     : 远景 LOD 就绪（单元 {} 区块，采样 {} 级）", mg::world::kLodUnitCells,
-                   mg::world::lodLevelCount(std::max(m_state.render_distance, 1), 64));
-    }
-    // 远端玩家：盒子皮肤 + 模型管线，与猪共用 model 着色器。
-    if (!m_player_renderer.initialize(*m_device, mc::assetPath("textures/entity/player.png"))) {
-        g_log.warn("player  : 玩家皮肤渲染初始化失败，远端玩家不显示");
-    }
+    m_renderer.initializeWorldRenderers(*m_device, m_data, m_world_seed, m_state.render_distance);
 
     // 设置里存过语言就沿用；没存过就用数据层挑的默认（通常是系统语言）。
     if (!m_settings.language.empty() && !m_data.SetLanguage(m_settings.language)) {
@@ -423,9 +389,8 @@ bool GameApp::enterWorld(std::string_view id, const Radii& radii) {
     mg::app::WorldSession session{*m_device,
                                     m_data,
                                     m_state,
-                                    m_terrain,
+                                    m_renderer,
                                     m_terrain_world,
-                                    m_lod_renderer,
                                     m_entity_world,
                                     m_pig_world,
                                     m_palette,
@@ -457,12 +422,7 @@ void GameApp::saveAndShutdown() {
     if (m_device) {
         m_device->waitIdle();
     }
-    m_sky.shutdown();
-    m_lod_renderer.shutdown();
-    m_player_renderer.shutdown();
-    m_pig_renderer.shutdown();
-    m_terrain.shutdown();
-    m_item_renderer.shutdown();
+    m_renderer.shutdown();
     // ImGui 渲染器持有字体图集等 GPU 资源，必须在设备还活着时先释放。
     m_ui.shutdown();
     if (m_frame.icon_sheet != nullptr) {
@@ -687,11 +647,11 @@ void GameApp::applyPendingSettings() {
     if (m_pending_quality) {
         m_pending_quality = false;
         // AO 只改 push constant；mipmap/各向异性要重建图集纹理（16px 图集最多 5 级）。
-        m_terrain.setAoStrength(m_frame.render.m_aoStrength);
+        m_renderer.applyTerrainAoStrength(m_frame.render.m_aoStrength);
         const auto quality_mips = static_cast<std::uint32_t>(std::clamp(m_frame.render.mipmapLevels, 0, 4)) + 1U;
         const float quality_aniso =
             m_frame.render.enableAnisotropic ? std::max(m_frame.render.maxAnisotropy, 1.0F) : 1.0F;
-        if (!m_terrain.setAtlasSampling(*m_device, quality_mips, quality_aniso)) {
+        if (!m_renderer.applyTerrainAtlasSampling(*m_device, quality_mips, quality_aniso)) {
             g_log.warn("terrain  : 图集采样重建失败（mip {}，各向异性 {}×）", quality_mips, quality_aniso);
         }
     }
@@ -836,10 +796,10 @@ void GameApp::updateTerrain(float dt) {
     m_stream_stats.ms_max = std::max(m_stream_stats.ms_max, static_cast<float>(stream_ms));
     ++m_stream_stats.frames;
     // 远景 LOD 在主线程按帧预算补单元；关掉开关时传 0（已建好的保留，不主动删）。
-    if (m_lod_renderer.ready()) {
+    if (m_renderer.lodReady()) {
         const int lod_distance =
             m_state.enable_lod ? std::clamp(m_state.lod_render_distance, std::max(m_radii.view, 1), 64) : 0;
-        m_lod_renderer.update(*m_device, m_player.position, m_radii.view, lod_distance);
+        m_renderer.updateLod(*m_device, m_player.position, m_radii.view, lod_distance);
     }
     // 流式半径与可视半径分开之后，这两个数字不再相等，值得在启动日志里留痕。
     if (m_radii.view != m_last_view_radius || m_radii.stream != m_last_stream_radius) {
@@ -848,7 +808,7 @@ void GameApp::updateTerrain(float dt) {
         g_log.info("view    : 可见 {} 区块 / 流式 {} 区块（内存 {} 块；设置请求 {}）", m_radii.view, m_radii.stream,
                    m_terrain_world.chunks().size(), m_state.render_distance);
     }
-    m_terrain.sync(*m_device, m_terrain_world);
+    m_renderer.syncTerrain(*m_device, m_terrain_world);
     m_terrain_world.clearDirty();
     m_state.world_chunk_count = static_cast<int>(m_terrain_world.chunks().size());
 
@@ -1170,7 +1130,7 @@ void GameApp::updateEntities(float dt) {
     // 开销最多 6 格体素，比让 UI 自己持有世界引用干净。
     m_state.has_local_player = true;
     m_state.world_chunk_count = static_cast<int>(m_terrain_world.chunks().size());
-    m_state.lod_unit_count = m_lod_renderer.unitCount();
+    m_state.lod_unit_count = m_renderer.lodUnitCount();
     const mg::world::RayHit hud_hit =
         mg::world::raycastBlocks(m_terrain_world, eye, mg::player::forward(m_player), kReachDistance);
     m_state.ray_hit.hit = hud_hit.hit;
@@ -1493,149 +1453,34 @@ void GameApp::render() {
 }
 void GameApp::buildScene() {
     m_scene.begin();
-    const auto width = static_cast<float>(m_device->frameWidth());
-    const auto height = static_cast<float>(m_device->frameHeight());
-    m_scene.setTargetExtent(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
+    const std::uint32_t width = m_device->frameWidth();
+    const std::uint32_t height = m_device->frameHeight();
+    m_scene.setTargetExtent(width, height);
 
-    const float aspect = height > 0.0F ? width / height : 1.0F;
-    const glm::mat4 projection = mc::makePerspective(glm::radians(m_frame.render.fov), aspect, 0.1F, 600.0F);
-    const glm::vec3 eye = mg::player::eye(m_player);
-    const glm::vec3 forward = mg::player::forward(m_player);
-    const glm::mat4 view = glm::lookAt(eye, eye + forward, glm::vec3(0.0F, 1.0F, 0.0F));
-
-    const mc::TextureHandle depth_target =
-        m_options.no_depth
-            ? mc::TextureHandle{}
-            : m_terrain.depthTarget(*m_device, static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
-    m_sky.addPass(m_scene, view, projection, m_state.time_of_day, eye, depth_target);
-
-    mc::RenderPass& world = m_scene.addPass("world", {}, depth_target);
-    if (!m_sky.ready()) {
-        world.setClearColor(0.42F, 0.66F, 0.92F, 1.0F);
-    }
-
-    // 远景在近景之前提交，近景后画会盖住接缝。
-    if (m_lod_renderer.ready()) {
-        m_lod_renderer.addPackets(world, projection * view, m_state.time_of_day);
-    }
-    const mg::world::ViewCull cull{m_player_chunk_x, m_player_chunk_z, m_radii.view};
-    m_terrain.addPackets(world, projection * view, m_animation_time_seconds, cull);
-
-    // 掉落物：方块类走图集小立方体，纯物品（猪排/木棍）走染色立方体。
-    m_item_boxes.clear();
-    m_pure_drop_positions.clear();
-    m_pure_drop_tints.clear();
-    for (const mg::entity::DroppedItem& item : m_entity_world.items()) {
-        const mc::ItemDefinition& def = m_data.GetItem(item.stack.type);
-        if (def.placeBlock != mc::AIR_ID) {
-            const mc::BlockDefinition& block = m_data.Get(def.placeBlock);
-            const int layer = m_terrain.tileLayer(block.render.ForTop().tile);
-            if (layer < 0) {
-                continue;
-            }
-            const int bx = static_cast<int>(std::floor(item.position.x));
-            const int by = static_cast<int>(std::floor(item.position.y));
-            const int bz = static_cast<int>(std::floor(item.position.z));
-            const int block_light = static_cast<int>(m_terrain_world.blockLightAt(bx, by, bz));
-            mg::world::TerrainView::ItemBox box;
-            box.transform = glm::translate(glm::mat4(1.0F), item.position + glm::vec3(0.0F, 0.125F, 0.0F)) *
-                            glm::scale(glm::mat4(1.0F), glm::vec3(0.25F));
-            box.layer = layer;
-            box.light = glm::vec4(static_cast<float>(m_terrain_world.skyAt(bx, by, bz)),
-                                  static_cast<float>(block_light), 0.0F, 0.0F);
-            m_item_boxes.push_back(box);
-            continue;
-        }
-        glm::vec3 tint(0.80F, 0.80F, 0.85F);
-        if (m_data.DisplayNameForItem(item.stack.type) == "Porkchop") {
-            tint = glm::vec3(0.88F, 0.42F, 0.38F);
-        } else if (m_data.DisplayNameForItem(item.stack.type) == "Stick") {
-            tint = glm::vec3(0.55F, 0.40F, 0.20F);
-        }
-        m_pure_drop_positions.push_back(item.position + glm::vec3(0.0F, 0.125F, 0.0F));
-        m_pure_drop_tints.push_back(glm::vec4(tint, 1.0F));
-    }
-    if (!m_item_boxes.empty()) {
-        m_terrain.addItemBoxes(world, projection * view, m_animation_time_seconds, m_item_boxes);
-    }
-    if (!m_pure_drop_positions.empty() && m_item_renderer.ready()) {
-        m_item_renderer.addDrops(world, projection * view, m_pure_drop_positions, m_pure_drop_tints, 0.16F);
-    }
-
-    // 猪：每只相位不同，逐只采样、逐只提交；联机时渲染镜像，单机渲染本地。
-    if (m_pig_renderer.ready() && m_pig_model) {
-        const auto render_pig = [&](glm::vec3 position, float yaw_degrees, float animation_seconds, glm::vec4 tint) {
-            glm::mat4 model(1.0F);
-            model = glm::translate(model, position);
-            model = glm::rotate(model, glm::radians(yaw_degrees), glm::vec3(0.0F, 1.0F, 0.0F));
-            const std::span<const glm::mat4> transform(&model, 1);
-            if (m_pig_animation.channels.empty() || m_pig_animation.duration <= 0.0F) {
-                m_pig_renderer.addInstances(world, projection * view, transform, tint);
-                return;
-            }
-            const float loop_time = std::fmod(animation_seconds, m_pig_animation.duration);
-            const std::vector<glm::mat4> node_locals = mc::sampleAnimation(*m_pig_model, m_pig_animation, loop_time);
-            m_pig_renderer.addAnimatedInstances(world, projection * view, transform, node_locals, tint);
-        };
-        if (m_net_client.connected()) {
-            for (const auto& [id, view] : m_remote_pigs) {
-                (void)id;
-                render_pig(view.position, view.yaw_degrees, view.animation_seconds, glm::vec4(1.0F));
-            }
-        } else {
-            for (const mg::entity::PigWorld::Pig& pig : m_pig_world.pigs()) {
-                const glm::vec4 tint = pig.flash_seconds > 0.0F ? glm::vec4(1.9F, 0.45F, 0.45F, 1.0F) : glm::vec4(1.0F);
-                render_pig(pig.position, pig.yaw_degrees, pig.animation_seconds, tint);
-            }
-        }
-    }
-
-    // 远端玩家：插值后的位置/朝向；本地 id 不画。
-    if (m_player_renderer.ready() && !m_remote_views.empty()) {
-        std::vector<mg::net::RemotePlayerState> remotes;
-        remotes.reserve(m_remote_views.size());
-        for (const auto& [id, view] : m_remote_views) {
-            if (id == m_local_player_id || !view.has_position) {
-                continue;
-            }
-            const glm::vec3 position = glm::mix(view.from, view.to, view.t);
-            mg::net::RemotePlayerState remote;
-            remote.id = id;
-            remote.x = position.x;
-            remote.y = position.y;
-            remote.z = position.z;
-            remote.yaw_degrees = view.from_yaw + (view.to_yaw - view.from_yaw) * view.t;
-            remotes.push_back(remote);
-        }
-        if (!remotes.empty()) {
-            m_player_renderer.addPlayers(world, projection * view, remotes, m_local_player_id);
-        }
-    }
-
-    // 手持方块：模型矩阵先乘投影、push 用单位矩阵，等于钉在相机空间里。
-    {
-        const mc::ItemStack& held = m_state.inventory[static_cast<std::size_t>(m_state.hotbar_index)];
-        const mc::BlockId hand_block = held.isEmpty() ? mc::AIR_ID : m_data.GetItem(held.type).placeBlock;
-        if (hand_block != mc::AIR_ID && hand_block != mc::UNKNOWN_ID) {
-            const int layer = m_terrain.tileLayer(m_data.Get(hand_block).render.ForTop().tile);
-            if (layer >= 0) {
-                const float swing = std::sin((1.0F - m_hand_swing) * 3.14159265F) * m_hand_swing * 0.12F;
-                glm::mat4 hand(1.0F);
-                hand = glm::translate(hand, glm::vec3(0.45F, -0.30F - swing, -0.85F - swing * 0.5F));
-                hand = glm::rotate(hand, glm::radians(35.0F), glm::vec3(0.0F, 1.0F, 0.0F));
-                hand = glm::rotate(hand, glm::radians(20.0F), glm::vec3(1.0F, 0.0F, 0.0F));
-                hand = glm::scale(hand, glm::vec3(0.3F));
-                const std::array<mg::world::TerrainView::ItemBox, 1> hand_boxes{
-                    mg::world::TerrainView::ItemBox{
-                        .transform = projection * hand,
-                        .layer = layer,
-                        .light = glm::vec4(15.0F, 0.0F, 0.0F, 0.0F),
-                    },
-                };
-                m_terrain.addItemBoxes(world, glm::mat4(1.0F), m_animation_time_seconds, hand_boxes);
-            }
-        }
-    }
+    const mg::client::WorldRenderView view{
+        .data = m_data,
+        .terrain_world = m_terrain_world,
+        .entity_world = m_entity_world,
+        .pig_world = m_pig_world,
+        .player = m_player,
+        .remote_player_views = m_remote_views,
+        .remote_pigs = m_remote_pigs,
+        .inventory = std::span<const mc::ItemStack>(m_state.inventory),
+        .width = width,
+        .height = height,
+        .fov_degrees = m_frame.render.fov,
+        .time_of_day = m_state.time_of_day,
+        .animation_seconds = m_animation_time_seconds,
+        .hand_swing = m_hand_swing,
+        .hotbar_index = m_state.hotbar_index,
+        .local_player_id = m_local_player_id,
+        .network_connected = m_net_client.connected(),
+        .no_depth = m_options.no_depth,
+        .player_chunk_x = m_player_chunk_x,
+        .player_chunk_z = m_player_chunk_z,
+        .view_radius = m_radii.view,
+    };
+    m_renderer.addWorldPasses(m_scene, *m_device, view);
 }
 
 void GameApp::submitRender() {
