@@ -21,15 +21,13 @@
 #include "game/app/AppOptions.h"
 #include "game/app/AppSettings.h"
 #include "game/client/Input.h"
+#include "game/client/Level.h"
 #include "game/client/Renderer.h"
 #include "game/client/ScreenStack.h"
 #include "game/client/Session.h"
 #include "game/client/Ui.h"
-#include "game/entity/EntityWorld.h"
-#include "game/entity/PigWorld.h"
 #include "game/net/NetSession.h"
 #include "game/player/Player.h"
-#include "game/world/TerrainWorld.h"
 
 namespace mg::app {
 
@@ -125,11 +123,9 @@ private:
     // 键位表、按住状态、视角累计与玩家输入快照统一由 Input 持有。
     mg::client::Input m_input;
 
-    mg::world::TerrainWorld m_terrain_world;
+    // 当前世界的地形、掉落物和猪统一由 Level 持有，渲染器紧随其后。
+    mg::client::Level m_level;
     mg::client::Renderer m_renderer;
-
-    mg::entity::EntityWorld m_entity_world;
-    mg::entity::PigWorld m_pig_world;
 
     // ---- 当前世界 ----
     // 世界身份、种子、活动状态、存档进度与切换请求统一由 Session 持有。

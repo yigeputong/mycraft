@@ -20,6 +20,7 @@
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Ui.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Input.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Session.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Level.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ScreenStack.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
@@ -241,6 +242,22 @@ endif()
         mc doctest::doctest project_options project_sanitizer
     )
     add_test(NAME client-screen-stack COMMAND mc-test-client-screen-stack)
+
+    # 当前世界容器：三个容器的所有权、共同可见性与实例隔离（纯 CPU，不建窗口）。
+    add_executable(mc-test-client-level
+        tests/client_level_tests.cpp
+        src/client/Level.cpp
+        src/entity/EntityWorld.cpp
+        src/entity/PigWorld.cpp
+        src/world/TerrainWorld.cpp
+        src/server/WorldGenerator.cpp
+        src/server/DensityFunctionJson.cpp
+    )
+    target_include_directories(mc-test-client-level PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-client-level PRIVATE
+        mc doctest::doctest nlohmann_json::nlohmann_json project_options project_sanitizer
+    )
+    add_test(NAME client-level COMMAND mc-test-client-level)
 endif()
 
 # 专用服务端：桌面端才构建（服务端不建窗口、不渲染，但依赖 SDL 的网络层）。

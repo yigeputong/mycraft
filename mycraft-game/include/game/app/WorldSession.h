@@ -8,13 +8,11 @@
 #include <vector>
 
 #include "game/app/AppOptions.h"
+#include "game/client/Level.h"
 #include "game/client/Renderer.h"
 #include "game/client/Session.h"
-#include "game/entity/EntityWorld.h"
-#include "game/entity/PigWorld.h"
 #include "game/player/Player.h"
 #include "game/ui/Ui.h"
-#include "game/world/TerrainWorld.h"
 
 namespace mg::app {
 
@@ -23,9 +21,7 @@ struct WorldSession {
     const mc::GameData& data;
     mg::ui::State& state;
     mg::client::Renderer& renderer;
-    mg::world::TerrainWorld& terrain_world;
-    mg::entity::EntityWorld& items;
-    mg::entity::PigWorld& pigs;
+    mg::client::Level& level;
     const std::vector<mc::BlockId>& palette;
     bool net_connected;
     float model_animation;

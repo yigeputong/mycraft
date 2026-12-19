@@ -21,8 +21,8 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
     }
     // 区块键只由坐标决定：先清数据、再清 GPU 网格，两个世界才不会拼在一起。
     session.renderer.clearTerrainChunks();
-    session.terrain_world.reset();
-    if (!session.terrain_world.initialize(session.data, meta->seed)) {
+    session.level.terrain().reset();
+    if (!session.level.terrain().initialize(session.data, meta->seed)) {
         g_log.error("world   : {} 地形初始化失败", id);
         return false;
     }
@@ -30,16 +30,16 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
     // 覆盖层要在任何 ensureAround() 之前装好：区块生成完就立刻算光照，
     // 晚一步的话挖开的洞穴会按原始地形算光，画面要等下一次重建才正确。
     BlockEditsLoad loaded_blocks = loadBlocks(session.client_session.currentWorldDir());
-    session.terrain_world.setEdits(loaded_blocks.edits);
-    session.client_session.setLastSavedRevision(session.terrain_world.revision());
+    session.level.terrain().setEdits(loaded_blocks.edits);
+    session.client_session.setLastSavedRevision(session.level.terrain().revision());
     // 旧存档（changes.json）导入成功后立刻落一份 blocks.bin，下次直接读新格式。
     if (loaded_blocks.migrated_from_legacy) {
-        saveBlocks(session.client_session.currentWorldDir(), session.terrain_world);
-        g_log.info("blocks  : 迁移完成（{} 格写入 blocks.bin）", session.terrain_world.edits().size());
+        saveBlocks(session.client_session.currentWorldDir(), session.level.terrain());
+        g_log.info("blocks  : 迁移完成（{} 格写入 blocks.bin）", session.level.terrain().edits().size());
     }
     session.client_session.setActive(false);
     // 上一个世界的掉落物不属于这里，进世界先清空。
-    session.items.clear();
+    session.level.items().clear();
 
     if (const auto saved = loadPlayer(session.client_session.currentWorldDir(), session.data)) {
         session.player = saved->player;
@@ -63,10 +63,10 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
         session.state.hotbar_index = 0;
         const int spawn_x = static_cast<int>(std::floor(meta->spawn.x));
         const int spawn_z = static_cast<int>(std::floor(meta->spawn.z));
-        session.terrain_world.ensureAround(mg::world::worldToChunk(spawn_x, mg::CHUNK_SIZE_X),
-                                           mg::world::worldToChunk(spawn_z, mg::CHUNK_SIZE_Z), 0);
+        session.level.terrain().ensureAround(mg::world::worldToChunk(spawn_x, mg::CHUNK_SIZE_X),
+                                             mg::world::worldToChunk(spawn_z, mg::CHUNK_SIZE_Z), 0);
         session.player.position = glm::vec3(static_cast<float>(spawn_x) + 0.5F,
-                                            static_cast<float>(session.terrain_world.surfaceY(spawn_x, spawn_z) + 1),
+                                            static_cast<float>(session.level.terrain().surfaceY(spawn_x, spawn_z) + 1),
                                             static_cast<float>(spawn_z) + 0.5F);
     }
 
@@ -74,15 +74,15 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
         mg::world::worldToChunk(static_cast<int>(std::floor(session.player.position.x)), mg::CHUNK_SIZE_X);
     const int chunk_z =
         mg::world::worldToChunk(static_cast<int>(std::floor(session.player.position.z)), mg::CHUNK_SIZE_Z);
-    session.terrain_world.ensureAround(chunk_x, chunk_z, radii.stream);
-    session.renderer.syncTerrain(session.device, session.terrain_world);
+    session.level.terrain().ensureAround(chunk_x, chunk_z, radii.stream);
+    session.renderer.syncTerrain(session.device, session.level.terrain());
     // 初始半径同步补齐；跑图改为后台生成，主线程只负责并入与建网格。
-    session.terrain_world.setAsyncGeneration(true);
+    session.level.terrain().setAsyncGeneration(true);
 
     session.state.world_seed = session.client_session.worldSeed();
     session.state.selected_world_id = session.client_session.currentWorldId();
     session.client_session.setActive(!session.client_session.currentWorldDir().empty());
-    spawnPigs(session.pigs, session.terrain_world, session.net_connected, session.client_session.worldSeed(),
+    spawnPigs(session.level.pigs(), session.level.terrain(), session.net_connected, session.client_session.worldSeed(),
               session.model_animation, session.player.position);
     // LOD 的单元缓存与生成器都绑定种子：换世界整块重建（图集/管线复用）。
     // 启动时 TerrainView 还没初始化（没有图集），等下面初始化完再建一次。
@@ -93,7 +93,7 @@ bool enterWorld(WorldSession& session, std::string_view id, const Radii& radii) 
     }
     g_log.info("world   : {}（种子 {}；玩家 {:.1f}, {:.1f}, {:.1f}；方块改动 {} 处）",
                session.client_session.currentWorldId(), session.client_session.worldSeed(), session.player.position.x,
-               session.player.position.y, session.player.position.z, session.terrain_world.edits().size());
+               session.player.position.y, session.player.position.z, session.level.terrain().edits().size());
     return true;
 }
 
