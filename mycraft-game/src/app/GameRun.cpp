@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <imgui.h>
 #include <utility>
 
 #include "game/app/GameApp.hpp"
@@ -91,11 +90,11 @@ bool GameApp::initializeWindowAndDevice() {
     g_log.info("api     : {}.{} ({})", info.api_major, info.api_minor, info.shading_language);
     g_log.info("vsync   : {}", m_settings.vsync ? "on" : "off");
 
-    m_state.device_info.backend = (backend == mc::Backend::Vulkan) ? "Vulkan" : "OpenGL";
-    m_state.device_info.device_name = info.name;
-    m_state.device_info.api_version = std::to_string(info.api_major) + "." + std::to_string(info.api_minor);
-    m_state.device_info.driver_version = info.driver;
-    m_state.device_info.shading_language = info.shading_language;
+    m_ui.state().device_info.backend = (backend == mc::Backend::Vulkan) ? "Vulkan" : "OpenGL";
+    m_ui.state().device_info.device_name = info.name;
+    m_ui.state().device_info.api_version = std::to_string(info.api_major) + "." + std::to_string(info.api_minor);
+    m_ui.state().device_info.driver_version = info.driver;
+    m_ui.state().device_info.shading_language = info.shading_language;
     m_applied_vsync = m_settings.vsync;
     m_applied_fullscreen = m_settings.fullscreen && !m_options.headless;
     return true;
@@ -128,14 +127,14 @@ bool GameApp::initializeDataAndNetwork() {
     }
 
     // ---- UI 状态 ----
-    m_state.registry = &m_data;
-    m_state.state = m_options.play ? mg::ui::GameState::Playing : mg::ui::GameState::MainMenu;
-    m_state.render_distance = m_settings.render_distance;
-    m_state.lod_render_distance = m_settings.lod_render_distance;
-    m_state.enable_lod = m_settings.enable_lod;
-    m_state.saved_worlds = scanWorlds();
-    m_state.languages = m_data.AvailableLanguages();
-    m_state.language = m_data.Language();
+    m_ui.state().registry = &m_data;
+    m_ui.state().state = m_options.play ? mg::ui::GameState::Playing : mg::ui::GameState::MainMenu;
+    m_ui.state().render_distance = m_settings.render_distance;
+    m_ui.state().lod_render_distance = m_settings.lod_render_distance;
+    m_ui.state().enable_lod = m_settings.enable_lod;
+    m_ui.state().saved_worlds = scanWorlds();
+    m_ui.state().languages = m_data.AvailableLanguages();
+    m_ui.state().language = m_data.Language();
 
     // 键位：默认表被 settings.json 的 bindings 覆盖，UI 列表按同一顺序展开。
     for (const auto& [action, default_key] : defaultBindingList()) {
@@ -144,7 +143,7 @@ bool GameApp::initializeDataAndNetwork() {
     for (const auto& [action, default_key] : defaultBindingList()) {
         const auto it = m_settings.bindings.find(action);
         const std::string name = it != m_settings.bindings.end() ? it->second : default_key;
-        m_state.key_bindings.emplace_back(action, name);
+        m_ui.state().key_bindings.emplace_back(action, name);
         const mc::Key key = keyFromName(name);
         if (key != mc::Key::Unknown) {
             m_keys[action] = key;
@@ -155,12 +154,12 @@ bool GameApp::initializeDataAndNetwork() {
                    keyName(m_keys["Jump"]), keyName(m_keys["Sprint"]), keyName(m_keys["OpenBackpack"]),
                    keyName(m_keys["Drop"]));
     }
-    if (!m_state.saved_worlds.empty()) {
-        m_state.selected_world_id = m_state.saved_worlds.front().id;
+    if (!m_ui.state().saved_worlds.empty()) {
+        m_ui.state().selected_world_id = m_ui.state().saved_worlds.front().id;
     }
     // 调试开关：headless 下按不了键，用启动状态让两个面板出现在截图里。
-    m_state.menu_open = m_options.start_paused;
-    m_state.inventory_open = m_options.start_inventory;
+    m_ui.state().menu_open = m_options.start_paused;
+    m_ui.state().inventory_open = m_options.start_inventory;
     return true;
 }
 
@@ -201,14 +200,14 @@ bool GameApp::initializeWorldAndPlayer() {
         m_terrain_world.ensureAround(chunk_x, chunk_z, initial_radii.stream);
         m_renderer.syncTerrain(*m_device, m_terrain_world);
         m_terrain_world.setAsyncGeneration(true);
-        m_state.world_seed = m_world_seed;
+        m_ui.state().world_seed = m_world_seed;
         // 临时世界同样发一套创造模式快捷栏（不落盘，只影响本次运行）。
         for (std::size_t i = 0; i < m_palette.size(); ++i) {
             const mc::ItemId item = m_data.GetItemForBlock(m_palette[i]);
             if (item == mc::NO_ITEM) {
                 continue;
             }
-            m_state.inventory[i] = mc::MakeItemStack(m_data, item, m_data.GetItem(item).maxStackSize);
+            m_ui.state().inventory[i] = mc::MakeItemStack(m_data, item, m_data.GetItem(item).maxStackSize);
         }
         mg::app::spawnPigs(m_pig_world, m_terrain_world, m_net_client.connected(), m_world_seed,
                              m_options.model_animation, m_player.position);
@@ -227,7 +226,7 @@ bool GameApp::initializeWorldAndPlayer() {
                    m_world_seed, m_player.position.x, m_player.position.y, m_player.position.z);
     }
     // 只是把世界"选进菜单"（没带 --play）不算玩过，退出时不要凭空写档案。
-    if (m_state.state != mg::ui::GameState::Playing) {
+    if (m_ui.state().state != mg::ui::GameState::Playing) {
         m_world_active = false;
     }
 
@@ -246,77 +245,70 @@ bool GameApp::initializeWorldAndPlayer() {
 }
 
 bool GameApp::initializeRenderersAndUi() {
-    m_renderer.initializeWorldRenderers(*m_device, m_data, m_world_seed, m_state.render_distance);
+    m_renderer.initializeWorldRenderers(*m_device, m_data, m_world_seed, m_ui.state().render_distance);
 
     // 设置里存过语言就沿用；没存过就用数据层挑的默认（通常是系统语言）。
     if (!m_settings.language.empty() && !m_data.SetLanguage(m_settings.language)) {
         g_log.warn("settings: unknown language '{}', using '{}'", m_settings.language, m_data.Language());
     }
-    // ---- ImGui ----
-    // 用资产里的轮廓字体，别用 ImGui 自带的 13px 点阵字体——后者放大成标题会发虚。
-    (void)mc::imgui::init(*m_window, mc::imgui::Config{
-                                         .font_size = 16.0F,
-                                         .font_path = mc::assetPath("fonts/unifont-18.0.01.otf"),
-                                     });
-    (void)m_ui.initialize(*m_device,
-                          m_device->info().backend == mc::Backend::Vulkan ? mc::Backend::Vulkan : mc::Backend::OpenGL);
+    m_ui.initialize(*m_window, *m_device);
 
     // 进游戏内就把光标锁进窗口：第一人称视角靠相对位移，光标不锁的话
     // 会贴着屏幕边缘、而且一点击就点到别的窗口上。退回菜单时再放开。
-    if (m_state.state == mg::ui::GameState::Playing) {
+    if (m_ui.state().state == mg::ui::GameState::Playing) {
         m_window->setRelativeMouse(true);
     }
 
     // Frame 必须跨帧存活：设置面板直接改 frame.render / frame.window。
-    m_frame.width = static_cast<int>(m_device->frameWidth());
-    m_frame.height = static_cast<int>(m_device->frameHeight());
-    m_frame.render.fov = m_settings.fov;
-    m_frame.render.m_aoStrength = m_settings.ao_strength;
-    m_frame.render.mipmapLevels = m_settings.mipmap_levels;
-    m_frame.render.enableAnisotropic = m_settings.anisotropic;
-    m_frame.render.maxAnisotropy = m_settings.max_anisotropy;
-    m_frame.window.vsync = m_settings.vsync;
-    m_frame.window.fullscreen = m_settings.fullscreen;
-    m_frame.window.apitype = static_cast<mg::ui::RenderApi>(m_settings.api);
-    m_frame.icon_sheet = buildBlockIconSheet(m_data, m_frame.icon_columns, m_frame.icon_rows);
-    g_log.info("ui      : 物品图标 {}×{} 格", m_frame.icon_columns * 16, m_frame.icon_rows * 16);
+    m_ui.frame().width = static_cast<int>(m_device->frameWidth());
+    m_ui.frame().height = static_cast<int>(m_device->frameHeight());
+    m_ui.frame().render.fov = m_settings.fov;
+    m_ui.frame().render.m_aoStrength = m_settings.ao_strength;
+    m_ui.frame().render.mipmapLevels = m_settings.mipmap_levels;
+    m_ui.frame().render.enableAnisotropic = m_settings.anisotropic;
+    m_ui.frame().render.maxAnisotropy = m_settings.max_anisotropy;
+    m_ui.frame().window.vsync = m_settings.vsync;
+    m_ui.frame().window.fullscreen = m_settings.fullscreen;
+    m_ui.frame().window.apitype = static_cast<mg::ui::RenderApi>(m_settings.api);
+    m_ui.frame().icon_sheet = buildBlockIconSheet(m_data, m_ui.frame().icon_columns, m_ui.frame().icon_rows);
+    g_log.info("ui      : 物品图标 {}×{} 格", m_ui.frame().icon_columns * 16, m_ui.frame().icon_rows * 16);
 
     // ---- 动作 ----
-    m_actions.refresh_worlds = [this]() { m_state.saved_worlds = scanWorlds(); };
-    m_actions.set_language = [this](std::string_view code) -> bool {
+    m_ui.actions().refresh_worlds = [this]() { m_ui.state().saved_worlds = scanWorlds(); };
+    m_ui.actions().set_language = [this](std::string_view code) -> bool {
         if (!m_data.SetLanguage(code)) {
             return false;
         }
-        m_state.language = m_data.Language();
+        m_ui.state().language = m_data.Language();
         // 立刻落盘：语言是"下次启动要沿用"的设置，不该等玩家点保存。
-        if (m_actions.save_settings) {
-            m_actions.save_settings();
+        if (m_ui.actions().save_settings) {
+            m_ui.actions().save_settings();
         }
         return true;
     };
-    m_actions.create_world = [](std::string_view name, std::string_view seed) -> std::string {
+    m_ui.actions().create_world = [](std::string_view name, std::string_view seed) -> std::string {
         return createWorld(name, seed);
     };
-    m_actions.delete_world = [](std::string_view id) -> bool { return deleteWorld(id); };
-    m_actions.play_world = [this](std::string_view id) -> bool {
+    m_ui.actions().delete_world = [](std::string_view id) -> bool { return deleteWorld(id); };
+    m_ui.actions().play_world = [this](std::string_view id) -> bool {
         // 真正切换要清区块、重建网格，只能在帧边界做；这里只校验并登记。
         if (!loadWorldMeta(id).has_value()) {
-            m_state.status_text = "world not found: " + std::string(id);
+            m_ui.state().status_text = "world not found: " + std::string(id);
             return false;
         }
         m_pending_world_id = std::string(id);
         return true;
     };
-    m_actions.connect = [this](std::string_view host, std::uint16_t port) -> bool {
+    m_ui.actions().connect = [this](std::string_view host, std::uint16_t port) -> bool {
         auto welcome = m_net_client.connect(host, port, m_options.player_name);
         if (!welcome) {
-            m_state.status_text = mc::errorText(welcome.error());
-            g_log.warn("net     : {}", m_state.status_text);
+            m_ui.state().status_text = mc::errorText(welcome.error());
+            g_log.warn("net     : {}", m_ui.state().status_text);
             return false;
         }
         const std::string id = createNetworkWorld(welcome->seed, welcome->spawn_x, welcome->spawn_z);
         if (id.empty()) {
-            m_state.status_text = "failed to stage network world";
+            m_ui.state().status_text = "failed to stage network world";
             return false;
         }
         m_local_player_id = welcome->player_id;
@@ -328,8 +320,8 @@ bool GameApp::initializeRenderersAndUi() {
                    welcome->seed, id);
         return true;
     };
-    m_actions.enter_game = [this]() { m_state.state = mg::ui::GameState::Playing; };
-    m_actions.back_to_menu = [this]() {
+    m_ui.actions().enter_game = [this]() { m_ui.state().state = mg::ui::GameState::Playing; };
+    m_ui.actions().back_to_menu = [this]() {
         // 联机时回菜单等同断开：服务器那边会收到 PlayerLeft。
         if (m_net_server != nullptr) {
             m_net_server->close();
@@ -341,54 +333,54 @@ bool GameApp::initializeRenderersAndUi() {
         // 先落盘再回菜单：返回菜单后 UI 里的玩家状态会被清掉，晚了就没得存。
         if (m_world_active && !m_current_world_dir.empty()) {
             saveBlocks(m_current_world_dir, m_terrain_world);
-            savePlayer(m_current_world_dir, m_player, m_state);
+            savePlayer(m_current_world_dir, m_player, m_ui.state());
             touchWorld(m_current_world_dir);
             m_world_active = false;
         }
         m_entity_world.clear();
-        m_state.ray_hit = decltype(m_state.ray_hit){};
-        m_state.has_local_player = false;
-        m_state.inventory.fill(mc::ItemStack{});
-        m_state.held_item_stack = mc::ItemStack{};
-        m_state.hotbar_index = 0;
+        m_ui.state().ray_hit = decltype(m_ui.state().ray_hit){};
+        m_ui.state().has_local_player = false;
+        m_ui.state().inventory.fill(mc::ItemStack{});
+        m_ui.state().held_item_stack = mc::ItemStack{};
+        m_ui.state().hotbar_index = 0;
         // 回菜单时把游戏内面板全部收掉，免得下次进世界带着暂停/背包状态。
-        m_state.inventory_open = false;
-        m_state.return_to_menu_pending = false;
-        m_state.state = mg::ui::GameState::MainMenu;
-        m_state.menu_open = false;
+        m_ui.state().inventory_open = false;
+        m_ui.state().return_to_menu_pending = false;
+        m_ui.state().state = mg::ui::GameState::MainMenu;
+        m_ui.state().menu_open = false;
     };
-    m_actions.save_settings = [this]() {
+    m_ui.actions().save_settings = [this]() {
         Settings next;
-        next.render_distance = m_state.render_distance;
-        next.lod_render_distance = m_state.lod_render_distance;
-        next.enable_lod = m_state.enable_lod;
-        next.fov = m_frame.render.fov;
-        next.ao_strength = m_frame.render.m_aoStrength;
-        next.mipmap_levels = m_frame.render.mipmapLevels;
-        next.anisotropic = m_frame.render.enableAnisotropic;
-        next.max_anisotropy = m_frame.render.maxAnisotropy;
-        next.vsync = m_frame.window.vsync;
-        next.fullscreen = m_frame.window.fullscreen;
-        next.api = static_cast<int>(m_frame.window.apitype);
-        next.language = m_state.language;
+        next.render_distance = m_ui.state().render_distance;
+        next.lod_render_distance = m_ui.state().lod_render_distance;
+        next.enable_lod = m_ui.state().enable_lod;
+        next.fov = m_ui.frame().render.fov;
+        next.ao_strength = m_ui.frame().render.m_aoStrength;
+        next.mipmap_levels = m_ui.frame().render.mipmapLevels;
+        next.anisotropic = m_ui.frame().render.enableAnisotropic;
+        next.max_anisotropy = m_ui.frame().render.maxAnisotropy;
+        next.vsync = m_ui.frame().window.vsync;
+        next.fullscreen = m_ui.frame().window.fullscreen;
+        next.api = static_cast<int>(m_ui.frame().window.apitype);
+        next.language = m_ui.state().language;
         // 键位以 UI 列表为准（它已经包含默认值与用户改动）。
-        for (const auto& [action, name] : m_state.key_bindings) {
+        for (const auto& [action, name] : m_ui.state().key_bindings) {
             next.bindings[action] = name;
         }
         saveSettings(next);
     };
-    m_actions.set_fullscreen = [this](bool fullscreen) {
+    m_ui.actions().set_fullscreen = [this](bool fullscreen) {
         SDL_SetWindowFullscreen(m_window->nativeHandle(), fullscreen);
         m_applied_fullscreen = fullscreen;
     };
-    m_actions.set_player_fly_mode = [this](bool enabled) { m_state.player_fly_mode = enabled; };
+    m_ui.actions().set_player_fly_mode = [this](bool enabled) { m_ui.state().player_fly_mode = enabled; };
     return true;
 }
 
 bool GameApp::enterWorld(std::string_view id, const Radii& radii) {
     mg::app::WorldSession session{*m_device,
                                     m_data,
-                                    m_state,
+                                    m_ui.state(),
                                     m_renderer,
                                     m_terrain_world,
                                     m_entity_world,
@@ -408,7 +400,7 @@ bool GameApp::enterWorld(std::string_view id, const Radii& radii) {
 void GameApp::saveAndShutdown() {
     if (m_world_active && !m_current_world_dir.empty()) {
         saveBlocks(m_current_world_dir, m_terrain_world);
-        savePlayer(m_current_world_dir, m_player, m_state);
+        savePlayer(m_current_world_dir, m_player, m_ui.state());
         touchWorld(m_current_world_dir);
         m_world_active = false;
     }
@@ -423,15 +415,7 @@ void GameApp::saveAndShutdown() {
         m_device->waitIdle();
     }
     m_renderer.shutdown();
-    // ImGui 渲染器持有字体图集等 GPU 资源，必须在设备还活着时先释放。
     m_ui.shutdown();
-    if (m_frame.icon_sheet != nullptr) {
-        // 先注销再从 ImGui 的纹理表里摘掉，否则 imgui::shutdown 会访问已释放的表项。
-        mc::imgui::unregisterUserTexture(m_frame.icon_sheet);
-        IM_DELETE(m_frame.icon_sheet);
-        m_frame.icon_sheet = nullptr;
-    }
-    mc::imgui::shutdown();
     // 区块工作线程必须在设备/窗口之前停掉，避免它在退出过程中还在读世界。
     m_terrain_world.reset();
     if (m_device) {
@@ -466,8 +450,8 @@ void GameApp::onEvent(const mc::Event& event) {
         case mc::Event::Type::MouseWheel:
             if (m_window->relativeMouse() && event.wheel_y != 0.0F) {
                 const int delta = event.wheel_y > 0.0F ? -1 : 1;
-                m_state.hotbar_index = static_cast<std::uint8_t>(
-                    (static_cast<int>(m_state.hotbar_index) + delta + mg::ui::kHotbarSize) % mg::ui::kHotbarSize);
+                m_ui.state().hotbar_index = static_cast<std::uint8_t>(
+                    (static_cast<int>(m_ui.state().hotbar_index) + delta + mg::ui::kHotbarSize) % mg::ui::kHotbarSize);
             }
             break;
         case mc::Event::Type::MouseButtonPressed:
@@ -482,18 +466,18 @@ void GameApp::onEvent(const mc::Event& event) {
 
 void GameApp::handleKeyPressed(mc::Key key, bool down, bool shift, bool ctrl, bool) {
     // 设置页正在等新键：吞掉这次按键，写进绑定列表并标记待保存。
-    if (down && !m_state.rebinding_action.empty()) {
+    if (down && !m_ui.state().rebinding_action.empty()) {
         if (key != mc::Key::Escape) {
-            for (auto& [action, name] : m_state.key_bindings) {
-                if (action == m_state.rebinding_action) {
+            for (auto& [action, name] : m_ui.state().key_bindings) {
+                if (action == m_ui.state().rebinding_action) {
                     name = keyName(key);
-                    m_state.bindings_dirty = true;
-                    m_state.apply_pending = true;
+                    m_ui.state().bindings_dirty = true;
+                    m_ui.state().apply_pending = true;
                     break;
                 }
             }
         }
-        m_state.rebinding_action.clear();
+        m_ui.state().rebinding_action.clear();
         return;
     }
 
@@ -534,8 +518,8 @@ void GameApp::handleKeyPressed(mc::Key key, bool down, bool shift, bool ctrl, bo
     }
     if (key == m_keys["OpenBackpack"]) {
         if (down) {
-            m_state.inventory_open = !m_state.inventory_open;
-            m_state.menu_open = false;
+            m_ui.state().inventory_open = !m_ui.state().inventory_open;
+            m_ui.state().menu_open = false;
         }
         return;
     }
@@ -558,19 +542,19 @@ void GameApp::handleKeyPressed(mc::Key key, bool down, bool shift, bool ctrl, bo
         case mc::Key::Num8:
         case mc::Key::Num9:
             if (down) {
-                m_state.hotbar_index =
+                m_ui.state().hotbar_index =
                     static_cast<std::uint8_t>(static_cast<std::size_t>(key) - static_cast<std::size_t>(mc::Key::Num1));
-                const mc::ItemStack& stack = m_state.inventory[static_cast<std::size_t>(m_state.hotbar_index)];
-                g_log.info("选中快捷栏 {}：{}", static_cast<int>(m_state.hotbar_index) + 1,
+                const mc::ItemStack& stack = m_ui.state().inventory[static_cast<std::size_t>(m_ui.state().hotbar_index)];
+                g_log.info("选中快捷栏 {}：{}", static_cast<int>(m_ui.state().hotbar_index) + 1,
                            stack.isEmpty() ? "（空）" : m_data.DisplayNameForItem(stack.type));
             }
             return;
         case mc::Key::Escape:
             if (down) {
-                if (m_state.inventory_open) {
-                    m_state.inventory_open = false;
-                } else if (m_state.state == mg::ui::GameState::Playing) {
-                    m_state.menu_open = !m_state.menu_open;
+                if (m_ui.state().inventory_open) {
+                    m_ui.state().inventory_open = false;
+                } else if (m_ui.state().state == mg::ui::GameState::Playing) {
+                    m_ui.state().menu_open = !m_ui.state().menu_open;
                 }
             }
             return;
@@ -582,14 +566,14 @@ void GameApp::handleKeyPressed(mc::Key key, bool down, bool shift, bool ctrl, bo
             return;
         case mc::Key::F3:
             if (down) {
-                m_state.show_debug = !m_state.show_debug;
+                m_ui.state().show_debug = !m_ui.state().show_debug;
             }
             return;
         case mc::Key::F11:
             if (down) {
                 const bool fullscreen = (SDL_GetWindowFlags(m_window->nativeHandle()) & SDL_WINDOW_FULLSCREEN) != 0;
                 SDL_SetWindowFullscreen(m_window->nativeHandle(), !fullscreen);
-                m_frame.window.fullscreen = !fullscreen;
+                m_ui.frame().window.fullscreen = !fullscreen;
                 m_applied_fullscreen = !fullscreen;
             }
             return;
@@ -599,7 +583,7 @@ void GameApp::handleKeyPressed(mc::Key key, bool down, bool shift, bool ctrl, bo
 }
 
 void GameApp::handleMouseMoved(float dx, float dy) {
-    if (m_state.menu_open || m_state.inventory_open) {
+    if (m_ui.state().menu_open || m_ui.state().inventory_open) {
         return;
     }
     m_player_input.look_dx += dx;
@@ -620,25 +604,25 @@ void GameApp::handleMouseButton(mc::MouseButton button, bool pressed) {
 void GameApp::updateWorldSwitching() {
     // 游戏内"保存并退出"按钮只置了标志（Ui 不直接回调），在这里统一收口：
     // 先写盘再切状态，避免菜单页把玩家数据清掉之后才去存。
-    if (m_state.return_to_menu_pending) {
-        m_state.return_to_menu_pending = false;
-        m_actions.back_to_menu();
+    if (m_ui.state().return_to_menu_pending) {
+        m_ui.state().return_to_menu_pending = false;
+        m_ui.actions().back_to_menu();
     }
     // 菜单里点了"进入世界"：在帧边界一次换完。清区块 + 重建网格要等上一帧
     // 提交完（waitIdle），否则被释放的顶点缓冲可能还挂在 in-flight 命令里。
     if (!m_pending_world_id.empty()) {
         if (m_world_active && !m_current_world_dir.empty()) {
             saveBlocks(m_current_world_dir, m_terrain_world);
-            savePlayer(m_current_world_dir, m_player, m_state);
+            savePlayer(m_current_world_dir, m_player, m_ui.state());
             touchWorld(m_current_world_dir);
         }
         const std::string next = m_pending_world_id;
         m_pending_world_id.clear();
         m_device->waitIdle();
-        if (!enterWorld(next, makeRadii(m_options, m_state.render_distance))) {
+        if (!enterWorld(next, makeRadii(m_options, m_ui.state().render_distance))) {
             // 打开失败就退回菜单，别让玩家停在"点了没反应"。
-            m_state.state = mg::ui::GameState::MainMenu;
-            m_state.status_text = "failed to open world: " + next;
+            m_ui.state().state = mg::ui::GameState::MainMenu;
+            m_ui.state().status_text = "failed to open world: " + next;
         }
     }
 }
@@ -647,10 +631,10 @@ void GameApp::applyPendingSettings() {
     if (m_pending_quality) {
         m_pending_quality = false;
         // AO 只改 push constant；mipmap/各向异性要重建图集纹理（16px 图集最多 5 级）。
-        m_renderer.applyTerrainAoStrength(m_frame.render.m_aoStrength);
-        const auto quality_mips = static_cast<std::uint32_t>(std::clamp(m_frame.render.mipmapLevels, 0, 4)) + 1U;
+        m_renderer.applyTerrainAoStrength(m_ui.frame().render.m_aoStrength);
+        const auto quality_mips = static_cast<std::uint32_t>(std::clamp(m_ui.frame().render.mipmapLevels, 0, 4)) + 1U;
         const float quality_aniso =
-            m_frame.render.enableAnisotropic ? std::max(m_frame.render.maxAnisotropy, 1.0F) : 1.0F;
+            m_ui.frame().render.enableAnisotropic ? std::max(m_ui.frame().render.maxAnisotropy, 1.0F) : 1.0F;
         if (!m_renderer.applyTerrainAtlasSampling(*m_device, quality_mips, quality_aniso)) {
             g_log.warn("terrain  : 图集采样重建失败（mip {}，各向异性 {}×）", quality_mips, quality_aniso);
         }
@@ -663,7 +647,7 @@ void GameApp::applyPendingSettings() {
             g_log.info("vsync   : 运行时切换为 {}", want ? "on" : "off");
         } else {
             g_log.warn("vsync   : 运行时切换失败，保持 {}", m_applied_vsync ? "on" : "off");
-            m_frame.window.vsync = m_applied_vsync;
+            m_ui.frame().window.vsync = m_applied_vsync;
         }
     }
 }
@@ -705,26 +689,26 @@ void GameApp::update(float seconds) {
     (void)seconds;
     // 以时钟实测值为准：main 传进来的 deltaTime() 是上一帧结果，第一帧会是 0。
     const float measured = static_cast<float>(m_clock.tick());
-    m_frame.width = static_cast<int>(m_device->frameWidth());
-    m_frame.height = static_cast<int>(m_device->frameHeight());
-    m_state.fps = measured > 0.0F ? static_cast<float>(1.0 / measured) : 0.0F;
-    m_state.frame_ms = measured * 1000.0F;
+    m_ui.frame().width = static_cast<int>(m_device->frameWidth());
+    m_ui.frame().height = static_cast<int>(m_device->frameHeight());
+    m_ui.state().fps = measured > 0.0F ? static_cast<float>(1.0 / measured) : 0.0F;
+    m_ui.state().frame_ms = measured * 1000.0F;
     // 卡顿一帧就把人埋进地里：dt 截断到 100ms，和物理步长无关，但足够稳。
     const float dt = static_cast<float>(std::min(measured, 0.1F));
     m_delta_seconds = dt;
     m_animation_time_seconds += dt;
     // 昼夜循环推进：与水面秒表分开走，--time 和 --tod 互不影响。
     m_time_of_day = mg::world::advanceTimeOfDay(m_time_of_day, dt);
-    m_state.time_of_day = m_time_of_day;
+    m_ui.state().time_of_day = m_time_of_day;
 
     // 设置面板的视距滑块随时可能变：可见半径与流式半径每帧重算一次。
-    m_radii = makeRadii(m_options, m_state.render_distance);
+    m_radii = makeRadii(m_options, m_ui.state().render_distance);
     updateWorldSwitching();
     applyDebugOptions();
 
-    m_playing = m_state.state == mg::ui::GameState::Playing;
+    m_playing = m_ui.state().state == mg::ui::GameState::Playing;
     // 暂停或开背包时把鼠标还给系统：点按钮、拖物品都要真的光标。
-    m_accepts_input = m_playing && !m_state.menu_open && !m_state.inventory_open;
+    m_accepts_input = m_playing && !m_ui.state().menu_open && !m_ui.state().inventory_open;
     if (m_accepts_input != m_window->relativeMouse()) {
         m_window->setRelativeMouse(m_accepts_input);
     }
@@ -775,10 +759,10 @@ void GameApp::updatePlayer(float dt) {
     m_player_chunk_x = mg::world::worldToChunk(static_cast<int>(std::floor(m_player.position.x)), mg::CHUNK_SIZE_X);
     m_player_chunk_z = mg::world::worldToChunk(static_cast<int>(std::floor(m_player.position.z)), mg::CHUNK_SIZE_Z);
 
-    m_state.player_position = m_player.position;
-    m_state.player_yaw = m_player.yaw;
-    m_state.player_pitch = m_player.pitch;
-    m_state.has_local_player = true;
+    m_ui.state().player_position = m_player.position;
+    m_ui.state().player_yaw = m_player.yaw;
+    m_ui.state().player_pitch = m_player.pitch;
+    m_ui.state().has_local_player = true;
 }
 
 void GameApp::updateTerrain(float dt) {
@@ -798,7 +782,7 @@ void GameApp::updateTerrain(float dt) {
     // 远景 LOD 在主线程按帧预算补单元；关掉开关时传 0（已建好的保留，不主动删）。
     if (m_renderer.lodReady()) {
         const int lod_distance =
-            m_state.enable_lod ? std::clamp(m_state.lod_render_distance, std::max(m_radii.view, 1), 64) : 0;
+            m_ui.state().enable_lod ? std::clamp(m_ui.state().lod_render_distance, std::max(m_radii.view, 1), 64) : 0;
         m_renderer.updateLod(*m_device, m_player.position, m_radii.view, lod_distance);
     }
     // 流式半径与可视半径分开之后，这两个数字不再相等，值得在启动日志里留痕。
@@ -806,11 +790,11 @@ void GameApp::updateTerrain(float dt) {
         m_last_view_radius = m_radii.view;
         m_last_stream_radius = m_radii.stream;
         g_log.info("view    : 可见 {} 区块 / 流式 {} 区块（内存 {} 块；设置请求 {}）", m_radii.view, m_radii.stream,
-                   m_terrain_world.chunks().size(), m_state.render_distance);
+                   m_terrain_world.chunks().size(), m_ui.state().render_distance);
     }
     m_renderer.syncTerrain(*m_device, m_terrain_world);
     m_terrain_world.clearDirty();
-    m_state.world_chunk_count = static_cast<int>(m_terrain_world.chunks().size());
+    m_ui.state().world_chunk_count = static_cast<int>(m_terrain_world.chunks().size());
 
     // 自动落盘：挖/放很密集，每帧写盘会拖慢；只在有改动且满 10 秒时写一次。
     m_autosave_timer += dt;
@@ -920,7 +904,7 @@ void GameApp::updateInteraction() {
                 const glm::ivec3 target = hit.block + hit.normal;
                 // 放置的内容来自快捷栏那一格：物品的 placeBlock 才是方块 id。
                 // 这样数字键/滚轮/点快捷栏/背包拖拽最终都走同一个来源。
-                const mc::ItemStack& stack = m_state.inventory[static_cast<std::size_t>(m_state.hotbar_index)];
+                const mc::ItemStack& stack = m_ui.state().inventory[static_cast<std::size_t>(m_ui.state().hotbar_index)];
                 const mc::BlockId place_id = stack.isEmpty() ? mc::AIR_ID : m_data.GetItem(stack.type).placeBlock;
                 // 不能把方块放进自己身体里。
                 const bool blocked = mg::player::overlapsBlock(m_player, target);
@@ -935,7 +919,7 @@ void GameApp::updateInteraction() {
                         recordBlockEdit(target.x, target.y, target.z, place_id, false);
                     }
                 } else if (place_id == mc::AIR_ID) {
-                    g_log.info("放置失败：快捷栏 {} 不是可放置的方块", static_cast<int>(m_state.hotbar_index) + 1);
+                    g_log.info("放置失败：快捷栏 {} 不是可放置的方块", static_cast<int>(m_ui.state().hotbar_index) + 1);
                 } else {
                     g_log.info("放置失败：{}", blocked ? "会和玩家重叠" : "目标格不是空气");
                 }
@@ -949,7 +933,7 @@ void GameApp::updateInteraction() {
     // 这样物品不会贴着脚边卡住。数量按 Shift/Ctrl 决定。
     if (m_request_drop) {
         m_request_drop = false;
-        mc::ItemStack& held = m_state.inventory[static_cast<std::size_t>(m_state.hotbar_index)];
+        mc::ItemStack& held = m_ui.state().inventory[static_cast<std::size_t>(m_ui.state().hotbar_index)];
         if (!held.isEmpty()) {
             const int drop_count = m_request_drop_all ? held.count : 1;
             mc::ItemStack dropped = held;
@@ -974,7 +958,7 @@ void GameApp::updateInteraction() {
                     broadcast(payload);
                 }
                 g_log.info("丢掉 : {} ×{}（快捷栏 {}，剩 {} 件掉落物）", m_data.DisplayNameForItem(dropped.type),
-                           dropped.count, static_cast<int>(m_state.hotbar_index) + 1, m_entity_world.items().size());
+                           dropped.count, static_cast<int>(m_ui.state().hotbar_index) + 1, m_entity_world.items().size());
             }
         }
         m_request_drop_all = false;
@@ -1101,7 +1085,7 @@ void GameApp::updateEntities(float dt) {
             before.push_back(item.id);
         }
         const std::size_t picked =
-            m_entity_world.pickupInto(eye, m_state.inventory.data(), m_state.inventory.size(), m_data);
+            m_entity_world.pickupInto(eye, m_ui.state().inventory.data(), m_ui.state().inventory.size(), m_data);
         if (picked > 0U) {
             for (const std::uint16_t id : before) {
                 if (m_entity_world.findItem(id) == nullptr) {
@@ -1128,24 +1112,24 @@ void GameApp::updateEntities(float dt) {
     // HUD 与准星高亮都从这里的数据源读：has_local_player 不置 true 时 UI 会
     // 一律按 0 画（HUD 的 XYZ/Yaw 就是这么一直显示 0 的）。射线每帧重打一次，
     // 开销最多 6 格体素，比让 UI 自己持有世界引用干净。
-    m_state.has_local_player = true;
-    m_state.world_chunk_count = static_cast<int>(m_terrain_world.chunks().size());
-    m_state.lod_unit_count = m_renderer.lodUnitCount();
+    m_ui.state().has_local_player = true;
+    m_ui.state().world_chunk_count = static_cast<int>(m_terrain_world.chunks().size());
+    m_ui.state().lod_unit_count = m_renderer.lodUnitCount();
     const mg::world::RayHit hud_hit =
         mg::world::raycastBlocks(m_terrain_world, eye, mg::player::forward(m_player), kReachDistance);
-    m_state.ray_hit.hit = hud_hit.hit;
+    m_ui.state().ray_hit.hit = hud_hit.hit;
     if (hud_hit.hit) {
-        m_state.ray_hit.bx = hud_hit.block.x;
-        m_state.ray_hit.by = hud_hit.block.y;
-        m_state.ray_hit.bz = hud_hit.block.z;
-        m_state.ray_hit.nx = hud_hit.normal.x;
-        m_state.ray_hit.ny = hud_hit.normal.y;
-        m_state.ray_hit.nz = hud_hit.normal.z;
-        m_state.ray_hit.dist = glm::length(glm::vec3(hud_hit.block) - eye);
-        m_state.ray_target_block = m_terrain_world.blockAt(hud_hit.block.x, hud_hit.block.y, hud_hit.block.z);
+        m_ui.state().ray_hit.bx = hud_hit.block.x;
+        m_ui.state().ray_hit.by = hud_hit.block.y;
+        m_ui.state().ray_hit.bz = hud_hit.block.z;
+        m_ui.state().ray_hit.nx = hud_hit.normal.x;
+        m_ui.state().ray_hit.ny = hud_hit.normal.y;
+        m_ui.state().ray_hit.nz = hud_hit.normal.z;
+        m_ui.state().ray_hit.dist = glm::length(glm::vec3(hud_hit.block) - eye);
+        m_ui.state().ray_target_block = m_terrain_world.blockAt(hud_hit.block.x, hud_hit.block.y, hud_hit.block.z);
     } else {
-        m_state.ray_hit = decltype(m_state.ray_hit){};
-        m_state.ray_target_block = mc::AIR_ID;
+        m_ui.state().ray_hit = decltype(m_ui.state().ray_hit){};
+        m_ui.state().ray_target_block = mc::AIR_ID;
     }
 }
 
@@ -1352,21 +1336,21 @@ void GameApp::syncNetwork(float dt) {
         }
         for (const mg::net::ItemTaken& taken : events.item_taken) {
             m_pending_pickups.erase(taken.id);
-            if (m_entity_world.giveItem(taken.id, m_state.inventory.data(), m_state.inventory.size(), m_data)) {
+            if (m_entity_world.giveItem(taken.id, m_ui.state().inventory.data(), m_ui.state().inventory.size(), m_data)) {
                 g_log.info("pickup  : 收到 {} ×{} 入包（剩 {} 件掉落物）", m_data.DisplayNameForItem(taken.type),
                            taken.count, m_entity_world.items().size());
             } else {
                 // 本地没有这件镜像（或背包满）：兜底补进背包，避免物品凭空消失。
                 const mc::ItemStack stack = mc::MakeItemStack(m_data, taken.type, taken.count);
-                std::size_t slot = m_state.inventory.size();
-                for (std::size_t i = 0; i < m_state.inventory.size(); ++i) {
-                    if (m_state.inventory[i].isEmpty()) {
+                std::size_t slot = m_ui.state().inventory.size();
+                for (std::size_t i = 0; i < m_ui.state().inventory.size(); ++i) {
+                    if (m_ui.state().inventory[i].isEmpty()) {
                         slot = i;
                         break;
                     }
                 }
-                if (slot < m_state.inventory.size()) {
-                    m_state.inventory[slot] = stack;
+                if (slot < m_ui.state().inventory.size()) {
+                    m_ui.state().inventory[slot] = stack;
                     g_log.info("pickup  : 兜底入包 {} ×{}", m_data.DisplayNameForItem(taken.type), taken.count);
                 }
             }
@@ -1407,13 +1391,13 @@ void GameApp::syncNetwork(float dt) {
         }
     }
     // Tab 名单：自己 + 服务器上的其他人。
-    m_state.show_player_list = m_show_player_list;
+    m_ui.state().show_player_list = m_show_player_list;
     if (m_show_player_list) {
-        m_state.online_players.clear();
-        m_state.online_players.push_back(m_options.player_name);
+        m_ui.state().online_players.clear();
+        m_ui.state().online_players.push_back(m_options.player_name);
         for (const auto& [id, name] : m_player_names) {
             if (id != m_local_player_id) {
-                m_state.online_players.push_back(name);
+                m_ui.state().online_players.push_back(name);
             }
         }
     }
@@ -1465,14 +1449,14 @@ void GameApp::buildScene() {
         .player = m_player,
         .remote_player_views = m_remote_views,
         .remote_pigs = m_remote_pigs,
-        .inventory = std::span<const mc::ItemStack>(m_state.inventory),
+        .inventory = std::span<const mc::ItemStack>(m_ui.state().inventory),
         .width = width,
         .height = height,
-        .fov_degrees = m_frame.render.fov,
-        .time_of_day = m_state.time_of_day,
+        .fov_degrees = m_ui.frame().render.fov,
+        .time_of_day = m_ui.state().time_of_day,
         .animation_seconds = m_animation_time_seconds,
         .hand_swing = m_hand_swing,
-        .hotbar_index = m_state.hotbar_index,
+        .hotbar_index = m_ui.state().hotbar_index,
         .local_player_id = m_local_player_id,
         .network_connected = m_net_client.connected(),
         .no_depth = m_options.no_depth,
@@ -1484,16 +1468,16 @@ void GameApp::buildScene() {
 }
 
 void GameApp::submitRender() {
-    mc::imgui::newFrame();
-    mg::ui::draw(m_state, m_actions, m_frame);
-    if (m_state.should_quit) {
+    m_ui.beginFrame();
+    m_ui.draw();
+    if (m_ui.state().should_quit) {
         m_running = false;
     }
-    if (m_state.apply_pending) {
-        m_state.apply_pending = false;
-        if (m_state.bindings_dirty) {
-            m_state.bindings_dirty = false;
-            for (const auto& [action, name] : m_state.key_bindings) {
+    if (m_ui.state().apply_pending) {
+        m_ui.state().apply_pending = false;
+        if (m_ui.state().bindings_dirty) {
+            m_ui.state().bindings_dirty = false;
+            for (const auto& [action, name] : m_ui.state().key_bindings) {
                 const mc::Key key = keyFromName(name);
                 if (key != mc::Key::Unknown) {
                     m_keys[action] = key;
@@ -1501,15 +1485,15 @@ void GameApp::submitRender() {
             }
         }
         m_pending_quality = true;
-        if (m_frame.window.vsync != m_applied_vsync) {
-            m_pending_vsync = m_frame.window.vsync;
+        if (m_ui.frame().window.vsync != m_applied_vsync) {
+            m_pending_vsync = m_ui.frame().window.vsync;
         }
-        if (!m_options.headless && m_frame.window.fullscreen != m_applied_fullscreen) {
-            SDL_SetWindowFullscreen(m_window->nativeHandle(), m_frame.window.fullscreen);
-            m_applied_fullscreen = m_frame.window.fullscreen;
+        if (!m_options.headless && m_ui.frame().window.fullscreen != m_applied_fullscreen) {
+            SDL_SetWindowFullscreen(m_window->nativeHandle(), m_ui.frame().window.fullscreen);
+            m_applied_fullscreen = m_ui.frame().window.fullscreen;
         }
-        if (m_actions.save_settings) {
-            m_actions.save_settings();
+        if (m_ui.actions().save_settings) {
+            m_ui.actions().save_settings();
         }
     }
 

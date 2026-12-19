@@ -3,8 +3,6 @@
 
 #include <MyCraft/core.hpp>
 #include <MyCraft/data.hpp>
-#include <MyCraft/imgui.hpp>
-#include <MyCraft/imgui_renderer.hpp>
 #include <MyCraft/platform.hpp>
 #include <MyCraft/rhi.hpp>
 #include <MyCraft/scene.hpp>
@@ -23,11 +21,11 @@
 #include "game/app/AppOptions.h"
 #include "game/app/AppSettings.h"
 #include "game/client/ClientRenderer.h"
+#include "game/client/ClientUi.h"
 #include "game/entity/EntityWorld.h"
 #include "game/entity/PigWorld.h"
 #include "game/net/NetSession.h"
 #include "game/player/Player.h"
-#include "game/ui/Ui.h"
 #include "game/world/TerrainWorld.h"
 
 namespace mg::app {
@@ -114,10 +112,9 @@ private:
     mc::Clock m_clock;
     mc::GameData m_data;
 
-    mg::ui::State m_state;
-    mg::ui::Frame m_frame;
     mc::SceneFrame m_scene;
-    mc::ImGuiRenderer m_ui;
+    // UI 状态、帧数据、回调表及其 ImGui 资源统一由 ClientUi 持有。
+    mg::client::ClientUi m_ui;
     // 当前生效的键位表（动作名 → Key），由 settings.bindings 覆盖默认表得到。
     std::unordered_map<std::string, mc::Key> m_keys;
 
@@ -183,9 +180,6 @@ private:
     std::uint16_t m_next_pig_id = 1U;
     float m_pig_state_timer = 0.0F;
     bool m_show_player_list = false;
-
-    // ---- UI 动作（表单回调，主要捕获 this 的成员） ----
-    mg::ui::Actions m_actions;
 
     // ---- 画质/窗口设置的运行时镜像 ----
     bool m_applied_vsync = false;
