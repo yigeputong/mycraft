@@ -20,6 +20,7 @@
 
 #include "game/app/AppOptions.h"
 #include "game/app/AppSettings.h"
+#include "game/client/ClientInput.h"
 #include "game/client/ClientRenderer.h"
 #include "game/client/ClientUi.h"
 #include "game/entity/EntityWorld.h"
@@ -74,6 +75,8 @@ private:
     void handleKeyPressed(mc::Key key, bool down, bool shift, bool ctrl, bool alt);
     void handleMouseMoved(float dx, float dy);
     void handleMouseButton(mc::MouseButton button, bool pressed);
+    // 输入层只产命令；窗口、玩家、UI 与玩法请求的修改留在 GameApp。
+    void applyInputCommand(const mg::client::InputCommand& command);
 
     // 更新：再按领域拆。
     void updatePlayer(float dt);
@@ -115,8 +118,8 @@ private:
     mc::SceneFrame m_scene;
     // UI 状态、帧数据、回调表及其 ImGui 资源统一由 ClientUi 持有。
     mg::client::ClientUi m_ui;
-    // 当前生效的键位表（动作名 → Key），由 settings.bindings 覆盖默认表得到。
-    std::unordered_map<std::string, mc::Key> m_keys;
+    // 键位表、按住状态、视角累计与玩家输入快照统一由 ClientInput 持有。
+    mg::client::ClientInput m_input;
 
     mg::world::TerrainWorld m_terrain_world;
     mg::client::ClientRenderer m_renderer;
@@ -145,7 +148,6 @@ private:
 
     // ---- 玩家与输入 ----
     mg::player::State m_player;
-    mg::player::Input m_player_input;
     std::vector<mc::BlockId> m_palette;
     float m_hand_swing = 0.0F;
 
@@ -153,15 +155,6 @@ private:
     bool m_request_place = false;
     bool m_request_drop = false;
     bool m_request_drop_all = false;
-
-    // 键盘按住状态：按事件维护，而不是每帧查 SDL 键盘（那样会把 ImGui 抢走的按键也算进来）。
-    bool m_key_forward = false;
-    bool m_key_back = false;
-    bool m_key_left = false;
-    bool m_key_right = false;
-    bool m_key_jump = false;
-    bool m_key_crouch = false;
-    bool m_key_sprint = false;
 
     // ---- 联机 ----
     mg::net::NetClient m_net_client;

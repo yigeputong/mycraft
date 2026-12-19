@@ -138,7 +138,10 @@ bool GameApp::initializeDataAndNetwork() {
 
     // 键位：默认表被 settings.json 的 bindings 覆盖，UI 列表按同一顺序展开。
     for (const auto& [action, default_key] : defaultBindingList()) {
-        m_keys[action] = keyFromName(default_key);
+        const mc::Key key = keyFromName(default_key);
+        if (key != mc::Key::Unknown) {
+            m_input.setBinding(action, key);
+        }
     }
     for (const auto& [action, default_key] : defaultBindingList()) {
         const auto it = m_settings.bindings.find(action);
@@ -146,13 +149,14 @@ bool GameApp::initializeDataAndNetwork() {
         m_ui.state().key_bindings.emplace_back(action, name);
         const mc::Key key = keyFromName(name);
         if (key != mc::Key::Unknown) {
-            m_keys[action] = key;
+            m_input.setBinding(action, key);
         }
     }
     if (m_options.log_frames) {
-        g_log.info("keys    : MoveForward={} Jump={} Sprint={} OpenBackpack={} Drop={}", keyName(m_keys["MoveForward"]),
-                   keyName(m_keys["Jump"]), keyName(m_keys["Sprint"]), keyName(m_keys["OpenBackpack"]),
-                   keyName(m_keys["Drop"]));
+        g_log.info("keys    : MoveForward={} Jump={} Sprint={} OpenBackpack={} Drop={}",
+                   keyName(m_input.keyFor("MoveForward")), keyName(m_input.keyFor("Jump")),
+                   keyName(m_input.keyFor("Sprint")), keyName(m_input.keyFor("OpenBackpack")),
+                   keyName(m_input.keyFor("Drop")));
     }
     if (!m_ui.state().saved_worlds.empty()) {
         m_ui.state().selected_world_id = m_ui.state().saved_worlds.front().id;
@@ -449,9 +453,9 @@ void GameApp::onEvent(const mc::Event& event) {
             break;
         case mc::Event::Type::MouseWheel:
             if (m_window->relativeMouse() && event.wheel_y != 0.0F) {
-                const int delta = event.wheel_y > 0.0F ? -1 : 1;
-                m_ui.state().hotbar_index = static_cast<std::uint8_t>(
-                    (static_cast<int>(m_ui.state().hotbar_index) + delta + mg::ui::kHotbarSize) % mg::ui::kHotbarSize);
+                if (const auto command = m_input.onWheel(event.wheel_y)) {
+                    applyInputCommand(*command);
+                }
             }
             break;
         case mc::Event::Type::MouseButtonPressed:
@@ -481,104 +485,65 @@ void GameApp::handleKeyPressed(mc::Key key, bool down, bool shift, bool ctrl, bo
         return;
     }
 
-    if (key == m_keys["MoveForward"]) {
-        m_key_forward = down;
-        return;
+    if (const auto command = m_input.onKey(key, down, shift, ctrl)) {
+        applyInputCommand(*command);
     }
-    if (key == m_keys["MoveBack"]) {
-        m_key_back = down;
-        return;
-    }
-    if (key == m_keys["MoveLeft"]) {
-        m_key_left = down;
-        return;
-    }
-    if (key == m_keys["MoveRight"]) {
-        m_key_right = down;
-        return;
-    }
-    if (key == m_keys["Jump"]) {
-        m_key_jump = down;
-        return;
-    }
-    if (key == m_keys["Sneak"]) {
-        m_key_crouch = down;
-        return;
-    }
-    if (key == m_keys["Sprint"]) {
-        m_key_sprint = down;
-        return;
-    }
-    if (key == m_keys["ToggleFly"]) {
-        if (down) {
+}
+
+void GameApp::applyInputCommand(const mg::client::InputCommand& command) {
+    using Kind = mg::client::InputCommand::Kind;
+    switch (command.kind) {
+        case Kind::ToggleFly:
             m_player.flying = !m_player.flying;
             m_player.velocity = glm::vec3(0.0F);
-        }
-        return;
-    }
-    if (key == m_keys["OpenBackpack"]) {
-        if (down) {
+            break;
+        case Kind::ToggleInventory:
             m_ui.state().inventory_open = !m_ui.state().inventory_open;
             m_ui.state().menu_open = false;
-        }
-        return;
-    }
-    if (key == m_keys["Drop"]) {
-        if (down) {
+            break;
+        case Kind::Drop:
             m_request_drop = true;
-            m_request_drop_all = shift || ctrl;
+            m_request_drop_all = command.drop_all;
+            break;
+        case Kind::SelectHotbar: {
+            m_ui.state().hotbar_index = command.hotbar_index;
+            const mc::ItemStack& stack = m_ui.state().inventory[static_cast<std::size_t>(m_ui.state().hotbar_index)];
+            g_log.info("选中快捷栏 {}：{}", static_cast<int>(m_ui.state().hotbar_index) + 1,
+                       stack.isEmpty() ? "（空）" : m_data.DisplayNameForItem(stack.type));
+            break;
         }
-        return;
-    }
-
-    switch (key) {
-        case mc::Key::Num1:
-        case mc::Key::Num2:
-        case mc::Key::Num3:
-        case mc::Key::Num4:
-        case mc::Key::Num5:
-        case mc::Key::Num6:
-        case mc::Key::Num7:
-        case mc::Key::Num8:
-        case mc::Key::Num9:
-            if (down) {
-                m_ui.state().hotbar_index =
-                    static_cast<std::uint8_t>(static_cast<std::size_t>(key) - static_cast<std::size_t>(mc::Key::Num1));
-                const mc::ItemStack& stack = m_ui.state().inventory[static_cast<std::size_t>(m_ui.state().hotbar_index)];
-                g_log.info("选中快捷栏 {}：{}", static_cast<int>(m_ui.state().hotbar_index) + 1,
-                           stack.isEmpty() ? "（空）" : m_data.DisplayNameForItem(stack.type));
+        case Kind::HotbarStep:
+            m_ui.state().hotbar_index = static_cast<std::uint8_t>(
+                (static_cast<int>(m_ui.state().hotbar_index) + command.hotbar_step + mg::ui::kHotbarSize) %
+                mg::ui::kHotbarSize);
+            break;
+        case Kind::Escape:
+            if (m_ui.state().inventory_open) {
+                m_ui.state().inventory_open = false;
+            } else if (m_ui.state().state == mg::ui::GameState::Playing) {
+                m_ui.state().menu_open = !m_ui.state().menu_open;
             }
-            return;
-        case mc::Key::Escape:
-            if (down) {
-                if (m_ui.state().inventory_open) {
-                    m_ui.state().inventory_open = false;
-                } else if (m_ui.state().state == mg::ui::GameState::Playing) {
-                    m_ui.state().menu_open = !m_ui.state().menu_open;
-                }
-            }
-            return;
-        case mc::Key::Tab:
+            break;
+        case Kind::TogglePlayerList:
             // Tab 开关在线玩家列表（联机时看名单，单机只有自己）。
-            if (down) {
-                m_show_player_list = !m_show_player_list;
-            }
-            return;
-        case mc::Key::F3:
-            if (down) {
-                m_ui.state().show_debug = !m_ui.state().show_debug;
-            }
-            return;
-        case mc::Key::F11:
-            if (down) {
-                const bool fullscreen = (SDL_GetWindowFlags(m_window->nativeHandle()) & SDL_WINDOW_FULLSCREEN) != 0;
-                SDL_SetWindowFullscreen(m_window->nativeHandle(), !fullscreen);
-                m_ui.frame().window.fullscreen = !fullscreen;
-                m_applied_fullscreen = !fullscreen;
-            }
-            return;
-        default:
-            return;
+            m_show_player_list = !m_show_player_list;
+            break;
+        case Kind::ToggleDebug:
+            m_ui.state().show_debug = !m_ui.state().show_debug;
+            break;
+        case Kind::ToggleFullscreen: {
+            const bool fullscreen = (SDL_GetWindowFlags(m_window->nativeHandle()) & SDL_WINDOW_FULLSCREEN) != 0;
+            SDL_SetWindowFullscreen(m_window->nativeHandle(), !fullscreen);
+            m_ui.frame().window.fullscreen = !fullscreen;
+            m_applied_fullscreen = !fullscreen;
+            break;
+        }
+        case Kind::Break:
+            m_request_break = true;
+            break;
+        case Kind::Place:
+            m_request_place = true;
+            break;
     }
 }
 
@@ -586,18 +551,12 @@ void GameApp::handleMouseMoved(float dx, float dy) {
     if (m_ui.state().menu_open || m_ui.state().inventory_open) {
         return;
     }
-    m_player_input.look_dx += dx;
-    m_player_input.look_dy += dy;
+    m_input.addLook(dx, dy);
 }
 
 void GameApp::handleMouseButton(mc::MouseButton button, bool pressed) {
-    if (!pressed) {
-        return;
-    }
-    if (button == mc::MouseButton::Left) {
-        m_request_break = true;
-    } else if (button == mc::MouseButton::Right) {
-        m_request_place = true;
+    if (const auto command = m_input.onMouseButton(button, pressed)) {
+        applyInputCommand(*command);
     }
 }
 
@@ -736,14 +695,7 @@ void GameApp::updatePlayer(float dt) {
     if (m_options.spin_degrees != 0.0F) {
         m_player.yaw += glm::radians(m_options.spin_degrees) * dt * 60.0F;
     }
-    m_player_input.forward = m_key_forward || (m_options.walk && m_options.headless);
-    m_player_input.back = m_key_back;
-    m_player_input.left = m_key_left;
-    m_player_input.right = m_key_right;
-    m_player_input.jump = m_key_jump;
-    // 飞行时 Shift 就是"下降"（MC 创造模式的习惯），步行时它是疾跑。
-    m_player_input.crouch = m_key_crouch || (m_player.flying && m_key_sprint);
-    m_player_input.sprint = m_key_sprint && !m_player.flying;
+    m_input.updatePlayerInput(m_options.walk && m_options.headless, m_player.flying);
 
     if (!m_terrain_world.ready()) {
         return;
@@ -751,10 +703,9 @@ void GameApp::updatePlayer(float dt) {
     // 暂停或开背包时冻结玩家（否则暂停着还会被重力往下拽），但流式加载照旧，
     // 这样恢复时脚下方块已经就位。点击请求也要丢，不能在恢复后补放。
     if (m_accepts_input) {
-        mg::player::update(m_player, m_player_input, dt, m_terrain_world);
+        mg::player::update(m_player, m_input.playerInput(), dt, m_terrain_world);
     }
-    m_player_input.look_dx = 0.0F;
-    m_player_input.look_dy = 0.0F;
+    m_input.clearLook();
 
     m_player_chunk_x = mg::world::worldToChunk(static_cast<int>(std::floor(m_player.position.x)), mg::CHUNK_SIZE_X);
     m_player_chunk_z = mg::world::worldToChunk(static_cast<int>(std::floor(m_player.position.z)), mg::CHUNK_SIZE_Z);
@@ -1416,7 +1367,8 @@ void GameApp::syncNetwork(float dt) {
             local_state.pitch_degrees = glm::degrees(m_player.pitch);
             local_state.flags = static_cast<std::uint8_t>(
                 (m_player.flying ? mg::net::kStateFlagFlying : 0U) |
-                (m_player_input.forward || m_player_input.back || m_player_input.left || m_player_input.right
+                (m_input.playerInput().forward || m_input.playerInput().back || m_input.playerInput().left ||
+                         m_input.playerInput().right
                      ? mg::net::kStateFlagWalking
                      : 0U));
             if (m_net_server != nullptr && m_net_server->running()) {
@@ -1480,7 +1432,7 @@ void GameApp::submitRender() {
             for (const auto& [action, name] : m_ui.state().key_bindings) {
                 const mc::Key key = keyFromName(name);
                 if (key != mc::Key::Unknown) {
-                    m_keys[action] = key;
+                    m_input.setBinding(action, key);
                 }
             }
         }

@@ -18,6 +18,7 @@
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/MyCraftClient.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ClientRenderer.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ClientUi.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ClientInput.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/GameRun.cpp
@@ -205,6 +206,17 @@ endif()
         doctest::doctest project_options project_sanitizer
     )
     add_test(NAME lod COMMAND mc-test-lod)
+
+    # 客户端输入前端：键位匹配、按住状态、视角累计与命令生成（纯 CPU，不建窗口）。
+    add_executable(mc-test-client-input
+        tests/client_input_tests.cpp
+        src/client/ClientInput.cpp
+    )
+    target_include_directories(mc-test-client-input PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-client-input PRIVATE
+        mc doctest::doctest project_options project_sanitizer
+    )
+    add_test(NAME client-input COMMAND mc-test-client-input)
 endif()
 
 # 专用服务端：桌面端才构建（服务端不建窗口、不渲染，但依赖 SDL 的网络层）。
