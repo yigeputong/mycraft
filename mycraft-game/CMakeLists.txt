@@ -24,6 +24,7 @@
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/LocalPlayer.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/Replication.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/ScreenStack.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/client/FrameProfiler.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/GameRun.cpp
@@ -282,6 +283,17 @@ endif()
         mc doctest::doctest project_options project_sanitizer
     )
     add_test(NAME client-replication COMMAND mc-test-client-replication)
+
+    # 帧耗时分段统计：窗口、均值/最大值、残窗与非法样本（纯 CPU，不建窗口）。
+    add_executable(mc-test-client-frame-profiler
+        tests/client_frame_profiler_tests.cpp
+        src/client/FrameProfiler.cpp
+    )
+    target_include_directories(mc-test-client-frame-profiler PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-client-frame-profiler PRIVATE
+        mc doctest::doctest project_options project_sanitizer
+    )
+    add_test(NAME client-frame-profiler COMMAND mc-test-client-frame-profiler)
 endif()
 
 # 专用服务端：桌面端才构建（服务端不建窗口、不渲染，但依赖 SDL 的网络层）。

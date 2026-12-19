@@ -20,6 +20,7 @@
 
 #include "game/app/AppOptions.h"
 #include "game/app/AppSettings.h"
+#include "game/client/FrameProfiler.h"
 #include "game/client/Input.h"
 #include "game/client/Level.h"
 #include "game/client/LocalPlayer.h"
@@ -114,6 +115,10 @@ private:
     std::unique_ptr<mc::Window> m_window;
     std::shared_ptr<mc::IDevice> m_device;
     mc::Clock m_clock;
+    // 分段计时的开关跟随后端无关；关闭时作用域计时器不读时钟。
+    mg::client::FrameProfiler m_frame_profiler;
+    // update 实测的未截断帧毫秒，留给本帧 render 收尾时并入统计窗。
+    double m_profiled_frame_ms = 0.0;
     mc::GameData m_data;
 
     mc::SceneFrame m_scene;

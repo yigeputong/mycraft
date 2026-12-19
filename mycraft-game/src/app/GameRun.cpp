@@ -38,20 +38,37 @@ GameApp::~GameApp() = default;
 
 bool GameApp::initialize(const Options& options) {
     m_options = options;
+    m_frame_profiler.setEnabled(options.profile);
     m_assets_root = resolveAssetsRoot(options.assets_root);
     // 设置要先于窗口/设备读出来：vsync 是建交换链时决定的，启动全屏也是建窗后立刻要用的。
     m_settings = loadSettings();
-    if (!initializeWindowAndDevice()) {
-        return false;
+    {
+        mg::client::FrameProfiler::InitScope scope(m_frame_profiler,
+                                                   mg::client::FrameProfiler::InitStage::WindowDevice);
+        if (!initializeWindowAndDevice()) {
+            return false;
+        }
     }
-    if (!initializeDataAndNetwork()) {
-        return false;
+    {
+        mg::client::FrameProfiler::InitScope scope(m_frame_profiler, mg::client::FrameProfiler::InitStage::DataNetwork);
+        if (!initializeDataAndNetwork()) {
+            return false;
+        }
     }
-    if (!initializeWorldAndPlayer()) {
-        return false;
+    {
+        mg::client::FrameProfiler::InitScope scope(m_frame_profiler, mg::client::FrameProfiler::InitStage::WorldPlayer);
+        if (!initializeWorldAndPlayer()) {
+            return false;
+        }
     }
-    if (!initializeRenderersAndUi()) {
-        return false;
+    {
+        mg::client::FrameProfiler::InitScope scope(m_frame_profiler, mg::client::FrameProfiler::InitStage::RenderersUi);
+        if (!initializeRenderersAndUi()) {
+            return false;
+        }
+    }
+    if (const auto report = m_frame_profiler.reportInit()) {
+        g_log.info("{}", *report);
     }
     return true;
 }
@@ -399,6 +416,9 @@ bool GameApp::enterWorld(std::string_view id, const Radii& radii) {
 }
 
 void GameApp::saveAndShutdown() {
+    if (const auto report = m_frame_profiler.flush()) {
+        g_log.info("{}", *report);
+    }
     m_session.saveOnLeave();
     if (m_net_server != nullptr) {
         m_net_server->close();
@@ -425,6 +445,7 @@ void GameApp::saveAndShutdown() {
 
 void GameApp::pollEvents() {
     // 引擎会把翻译后的事件分发给注册的处理器（见 initializeWindowAndDevice）。
+    mg::client::FrameProfiler::StageScope scope(m_frame_profiler, mg::client::FrameProfiler::Stage::Poll);
     mc::pollEvents();
 }
 
@@ -552,6 +573,7 @@ void GameApp::handleMouseButton(mc::MouseButton button, bool pressed) {
 }
 
 void GameApp::updateWorldSwitching() {
+    mg::client::FrameProfiler::StageScope scope(m_frame_profiler, mg::client::FrameProfiler::Stage::WorldSwitch);
     // 游戏内"保存并退出"按钮只置了标志（Ui 不直接回调），在这里统一收口：
     // 先写盘再切状态，避免菜单页把玩家数据清掉之后才去存。
     if (m_ui.state().return_to_menu_pending) {
@@ -597,6 +619,7 @@ void GameApp::applyPendingSettings() {
 }
 
 void GameApp::applyDebugOptions() {
+    mg::client::FrameProfiler::StageScope scope(m_frame_profiler, mg::client::FrameProfiler::Stage::Debug);
     // 读帧号而不是按键：headless 下没有人能按键，调试链路必须能被脚本驱动。
     if (m_options.dig && m_options.headless && m_frame_index == 2U) {
         // 低头 83°，一定打脚下方块。
@@ -629,9 +652,11 @@ constexpr float kPigStateIntervalSeconds = 0.1F;
 }  // namespace
 
 void GameApp::update(float seconds) {
+    mg::client::FrameProfiler::StageScope scope(m_frame_profiler, mg::client::FrameProfiler::Stage::Update);
     (void)seconds;
     // 以时钟实测值为准：main 传进来的 deltaTime() 是上一帧结果，第一帧会是 0。
     const float measured = static_cast<float>(m_clock.tick());
+    m_profiled_frame_ms = static_cast<double>(measured) * 1000.0;
     m_ui.frame().width = static_cast<int>(m_device->frameWidth());
     m_ui.frame().height = static_cast<int>(m_device->frameHeight());
     m_ui.state().fps = measured > 0.0F ? static_cast<float>(1.0 / measured) : 0.0F;
@@ -676,6 +701,7 @@ void GameApp::update(float seconds) {
 }
 
 void GameApp::updatePlayer(float dt) {
+    mg::client::FrameProfiler::StageScope scope(m_frame_profiler, mg::client::FrameProfiler::Stage::Player);
     if (m_options.spin_degrees != 0.0F) {
         m_local_player.state().yaw += glm::radians(m_options.spin_degrees) * dt * 60.0F;
     }
@@ -703,6 +729,7 @@ void GameApp::updatePlayer(float dt) {
 }
 
 void GameApp::updateTerrain(float dt) {
+    mg::client::FrameProfiler::StageScope scope(m_frame_profiler, mg::client::FrameProfiler::Stage::Terrain);
     if (!m_level.terrain().ready()) {
         return;
     }
@@ -711,7 +738,10 @@ void GameApp::updateTerrain(float dt) {
     m_level.terrain().trim(m_player_chunk_x, m_player_chunk_z, m_radii.stream + 1);
     // 后台生成的结果在这里并入：套覆盖层、算光照、接边界光，然后交给 sync 建网格。
     const std::uint64_t stream_begin = mc::nowNanoseconds();
-    m_level.terrain().pumpGeneration();
+    {
+        mg::client::FrameProfiler::StageScope stream_scope(m_frame_profiler, mg::client::FrameProfiler::Stage::Stream);
+        m_level.terrain().pumpGeneration();
+    }
     const double stream_ms = static_cast<double>(mc::nowNanoseconds() - stream_begin) / 1.0e6;
     m_stream_stats.ms_sum += stream_ms;
     m_stream_stats.ms_max = std::max(m_stream_stats.ms_max, static_cast<float>(stream_ms));
@@ -720,7 +750,10 @@ void GameApp::updateTerrain(float dt) {
     if (m_renderer.lodReady()) {
         const int lod_distance =
             m_ui.state().enable_lod ? std::clamp(m_ui.state().lod_render_distance, std::max(m_radii.view, 1), 64) : 0;
-        m_renderer.updateLod(*m_device, m_local_player.state().position, m_radii.view, lod_distance);
+        {
+            mg::client::FrameProfiler::StageScope lod_scope(m_frame_profiler, mg::client::FrameProfiler::Stage::Lod);
+            m_renderer.updateLod(*m_device, m_local_player.state().position, m_radii.view, lod_distance);
+        }
     }
     // 流式半径与可视半径分开之后，这两个数字不再相等，值得在启动日志里留痕。
     if (m_radii.view != m_last_view_radius || m_radii.stream != m_last_stream_radius) {
@@ -729,15 +762,24 @@ void GameApp::updateTerrain(float dt) {
         g_log.info("view    : 可见 {} 区块 / 流式 {} 区块（内存 {} 块；设置请求 {}）", m_radii.view, m_radii.stream,
                    m_level.terrain().chunks().size(), m_ui.state().render_distance);
     }
-    m_renderer.syncTerrain(*m_device, m_level.terrain());
-    m_level.terrain().clearDirty();
+    {
+        mg::client::FrameProfiler::StageScope sync_scope(m_frame_profiler,
+                                                         mg::client::FrameProfiler::Stage::SyncTerrain);
+        m_renderer.syncTerrain(*m_device, m_level.terrain());
+        m_level.terrain().clearDirty();
+    }
     m_ui.state().world_chunk_count = static_cast<int>(m_level.terrain().chunks().size());
 
     // 自动落盘：挖/放很密集，每帧写盘会拖慢；只在有改动且满 10 秒时写一次。
-    m_session.updateAutosave(dt, m_level.terrain().revision());
+    {
+        mg::client::FrameProfiler::StageScope autosave_scope(m_frame_profiler,
+                                                             mg::client::FrameProfiler::Stage::Autosave);
+        m_session.updateAutosave(dt, m_level.terrain().revision());
+    }
 }
 
 void GameApp::updateInteraction() {
+    mg::client::FrameProfiler::StageScope scope(m_frame_profiler, mg::client::FrameProfiler::Stage::Interaction);
     if (!m_level.terrain().ready()) {
         return;
     }
@@ -941,6 +983,7 @@ bool GameApp::damagePig(std::size_t index, glm::vec3 direction) {
 }
 
 void GameApp::updateEntities(float dt) {
+    mg::client::FrameProfiler::StageScope scope(m_frame_profiler, mg::client::FrameProfiler::Stage::Entities);
     if (!m_level.terrain().ready()) {
         return;
     }
@@ -1065,6 +1108,7 @@ void GameApp::updateEntities(float dt) {
 }
 
 void GameApp::syncNetwork(float dt) {
+    mg::client::FrameProfiler::StageScope scope(m_frame_profiler, mg::client::FrameProfiler::Stage::Network);
     if (m_net_server != nullptr && m_net_server->running()) {
         mg::net::ServerEvents events;
         m_net_server->pump(dt, events);
@@ -1364,13 +1408,26 @@ void GameApp::syncNetwork(float dt) {
 }
 
 void GameApp::render() {
-    if (!m_device->beginFrame()) {
-        return;
+    {
+        mg::client::FrameProfiler::StageScope render_scope(m_frame_profiler, mg::client::FrameProfiler::Stage::Render);
+        bool begun = false;
+        {
+            mg::client::FrameProfiler::StageScope begin_scope(m_frame_profiler,
+                                                              mg::client::FrameProfiler::Stage::BeginFrame);
+            begun = m_device->beginFrame();
+        }
+        if (begun) {
+            buildScene();
+            submitRender();
+        }
     }
-    buildScene();
-    submitRender();
+    // 外层 Render 已落账，再提交本帧；beginFrame 失败时也要结束这一帧。
+    if (const auto report = m_frame_profiler.endFrame(m_profiled_frame_ms)) {
+        g_log.info("{}", *report);
+    }
 }
 void GameApp::buildScene() {
+    mg::client::FrameProfiler::StageScope scope(m_frame_profiler, mg::client::FrameProfiler::Stage::BuildScene);
     m_scene.begin();
     const std::uint32_t width = m_device->frameWidth();
     const std::uint32_t height = m_device->frameHeight();
@@ -1403,6 +1460,7 @@ void GameApp::buildScene() {
 }
 
 void GameApp::submitRender() {
+    mg::client::FrameProfiler::StageScope scope(m_frame_profiler, mg::client::FrameProfiler::Stage::SubmitRender);
     m_ui.beginFrame();
     m_ui.draw(m_screens);
     if (m_ui.state().should_quit) {

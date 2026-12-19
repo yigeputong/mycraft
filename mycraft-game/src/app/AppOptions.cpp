@@ -60,6 +60,8 @@ const mc::Logger g_log{"app"};
             options.use_vulkan = true;
         } else if (arg == "--rhi-debug") {
             options.rhi_debug = true;
+        } else if (arg == "--profile") {
+            options.profile = true;
         } else if (arg == "--headless") {
             options.headless = true;
         } else if (arg == "--play") {
@@ -173,6 +175,7 @@ void printUsage() {
         "  --screenshot <path>    把画面存成 PNG（默认第 3 帧）\n"
         "  --screenshot-frame N   指定截图帧号\n"
         "  --log-frames           每 30 帧打一次心率日志\n"
+        "  --profile              每 120 帧输出一次分段耗时汇总（退出补报残窗）\n"
         "  --frames N             headless 跑 N 帧后退出（联机联调用）\n"
         "\n"
         "世界与玩家：\n"

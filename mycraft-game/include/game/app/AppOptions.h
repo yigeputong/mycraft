@@ -13,6 +13,8 @@ struct Options {
     bool use_vulkan = false;
     // RHI 调试开关：Vulkan 开校验层 + debug messenger，OpenGL 开 glCheckErr。默认关。
     bool rhi_debug = false;
+    // 帧耗时剖析：启动四段只报一次，之后每 120 帧及退出时的残窗各报一次。默认关。
+    bool profile = false;
     bool headless = false;
     // 调试：跳过主菜单直接进"游戏内"，用来单独看地形（菜单会盖一层不透明底）。
     bool play = false;
