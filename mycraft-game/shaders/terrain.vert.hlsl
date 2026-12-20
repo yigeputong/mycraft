@@ -1,19 +1,15 @@
 // 地形顶点着色器。
 //
-// 输入来自 mg::world::TerrainVertex（56 字节，location 0..5），输出送到片元
-// 着色器的是 uv / layer / 法线 / AO / 世界坐标。
+// 56 字节的 TerrainVertex 走 location 0..5；light.z 携带草侧面覆盖层号+1，
+// 其余方块为 0。与 water.frag 共用 push constant：矩阵、动画时间、AO、相机/日照。
 //
-// push constant 比地形需要的多一个 float4：地形本身不需要时间（顶点全在世界空间，
-// 世界动画靠 UV 做），但 water.frag 复用这个顶点着色器，两个阶段必须用同一个
-// ConstantBuffer 布局，所以时间项要在这里一起声明。
-//
-// 用 float4 而不是 float + 填充，是为了让 HLSL 的 cbuffer 规则和 C++ 的
-// TerrainView::PushConstants 在两套后端（std140 / std430）下都是 80 字节。
+// 所有字段都是 float4，确保 GL 的 std140 与 VK 的 std430 下 C++/shader 偏移一致。
 
 struct PushConstantsData {
     float4x4 view_projection;
     float4 time;    // .x = 秒，水面片元拿它做波纹
-    float4 params;  // .x = AO 强度（片元用），其余留给后续画质项
+    float4 params;  // .x = AO 强度，.y = 世界表面距离雾开关
+    float4 camera;  // .xyz = 相机世界坐标，.w = 日照强度 0..1
 };
 
 #ifdef USE_OPENGL
@@ -39,8 +35,9 @@ struct VSOutput {
     [[vk::location(3)]] float3 normal : NORMAL;
     [[vk::location(4)]] float sky : TEXCOORD3;
     [[vk::location(5)]] float block : TEXCOORD4;
-    // 水面拿世界坐标算波纹相位；片元里没有顶点位置，只能原样传过去。
+    // 水面相位与距离雾都需要顶点位置。
     [[vk::location(6)]] float3 world : TEXCOORD5;
+    [[vk::location(7)]] float overlay : TEXCOORD6;
 };
 
 VSOutput main(VSInput input) {
@@ -53,5 +50,6 @@ VSOutput main(VSInput input) {
     output.sky = input.light.x;
     output.block = input.light.y;
     output.world = input.position;
+    output.overlay = input.light.z;
     return output;
 }

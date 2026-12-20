@@ -1,10 +1,17 @@
-// 远景 LOD 片元着色器：固定方向光 + 顶点 ao。
-//
-// 纹理绑定必须和 terrain.frag 一样落在描述符集 1（space1）：引擎只往 set=1
-// 写纹理描述符，写成 space0 会采样到未初始化的描述符，NVIDIA 上直接挂死。
-//
-// 颜色系数照搬旧 lod.frag：顶面 1.0、底面 0.65、x 面 0.85、z 面 0.92，
-// 叠加上方偏前的方向光；旧实现里 skyLight 恒 1.0，这里等价于环境光。
+// 远景 LOD 片元着色器：与近景一致的面亮度、柔和 AO、日照与距离雾，纹理仍只读 terrain 图集。
+// 纹理必须位于描述符集 1（Vulkan），GL 变体沿用 space0 的绑定规则。
+
+struct PushConstantsData {
+    float4x4 view_projection;
+    float4 time;
+    float4 camera;  // .w = 日照强度
+};
+
+#ifdef USE_OPENGL
+ConstantBuffer<PushConstantsData> push_constants : register(b2, space0);
+#else
+[[vk::push_constant]] ConstantBuffer<PushConstantsData> push_constants;
+#endif
 
 #ifdef USE_OPENGL
 [[vk::binding(0, 0)]] Texture2DArray<float4> texture0 : register(t0);
@@ -19,15 +26,17 @@ struct PSInput {
     [[vk::location(1)]] float layer : TEXCOORD1;
     [[vk::location(2)]] float ao : TEXCOORD2;
     [[vk::location(3)]] float3 normal : NORMAL;
+    [[vk::location(4)]] float fog : TEXCOORD3;
 };
 
 float4 main(PSInput input) : SV_Target {
-    const float3 light_direction = normalize(float3(0.35F, 0.85F, 0.40F));
-    const float lambert = max(dot(normalize(input.normal), light_direction), 0.0F);
-    const float3 ambient = float3(0.35F, 0.35F, 0.36F);
-    const float3 sun = float3(1.0F, 0.98F, 0.90F) * (0.65F * lambert);
-
     const float3 albedo = texture0.Sample(sampler0, float3(input.uv, input.layer)).rgb;
-    const float3 lit = albedo * (ambient + sun) * input.ao;
-    return float4(lit, 1.0F);
+    const float3 n = normalize(input.normal);
+    const float shade = n.y > 0.5F ? 1.0F : (n.y < -0.5F ? 0.52F : (abs(n.x) > abs(n.z) ? 0.65F : 0.82F));
+    const float ao = lerp(0.68F, 1.0F, saturate(input.ao));
+    const float day = saturate(push_constants.camera.w);
+    const float3 light = float3(0.98F, 0.99F, 0.96F) * (0.42F + 0.58F * day) * shade;
+    const float3 rgb = albedo * light * ao;
+    const float3 fog_color = lerp(float3(0.04F, 0.06F, 0.12F), float3(0.70F, 0.82F, 0.94F), day);
+    return float4(lerp(rgb, fog_color, saturate(input.fog)), 1.0F);
 }

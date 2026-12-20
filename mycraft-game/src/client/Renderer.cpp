@@ -23,12 +23,12 @@ const mc::Logger g_log{"app"};
 }  // namespace
 
 bool Renderer::initializeTerrain(mc::IDevice& device, const mc::GameData& data,
-                                       const mg::world::TerrainViewSettings& settings) {
+                                 const mg::world::TerrainViewSettings& settings) {
     return m_terrain.initialize(device, data, settings);
 }
 
 void Renderer::initializeWorldRenderers(mc::IDevice& device, const mc::GameData& data, std::uint32_t world_seed,
-                                              int render_distance) {
+                                        int render_distance) {
     // 天空只是背景层：初始化失败就退回纯色清屏，不影响地形/交互。
     if (!m_sky.initialize(device)) {
         g_log.warn("sky     : 天空初始化失败，退回纯色背景");
@@ -80,8 +80,7 @@ bool Renderer::rebuildLod(mc::IDevice& device, const mc::GameData& data, std::ui
     return m_lod_renderer.initialize(device, data, world_seed, m_terrain.atlasTexture());
 }
 
-void Renderer::updateLod(mc::IDevice& device, const glm::vec3& camera_position, int render_distance,
-                               int lod_distance) {
+void Renderer::updateLod(mc::IDevice& device, const glm::vec3& camera_position, int render_distance, int lod_distance) {
     m_lod_renderer.update(device, camera_position, render_distance, lod_distance);
 }
 
@@ -112,11 +111,16 @@ void Renderer::addWorldPasses(mc::SceneFrame& scene, mc::IDevice& device, const 
     }
 
     // 远景在近景之前提交，近景后画会盖住接缝。
+    // 与 sky.frag 的 sun.y 同式，给水面、雾和远景一个不随平台变化的日照量。
+    const float sun_angle = (view.time_of_day / 24.0F) * 6.2831853F - 1.5707963F;
+    const float sun_y = std::sin(sun_angle) / std::sqrt(std::cos(sun_angle) * std::cos(sun_angle) +
+                                                        std::sin(sun_angle) * std::sin(sun_angle) + 0.09F);
+    const float daylight = std::clamp(sun_y * 2.0F, 0.0F, 1.0F);
     if (m_lod_renderer.ready()) {
-        m_lod_renderer.addPackets(world, projection * view_matrix, view.time_of_day);
+        m_lod_renderer.addPackets(world, projection * view_matrix, eye, daylight);
     }
     const mg::world::ViewCull cull{view.player_chunk_x, view.player_chunk_z, view.view_radius};
-    m_terrain.addPackets(world, projection * view_matrix, view.animation_seconds, cull);
+    m_terrain.addPackets(world, projection * view_matrix, view.animation_seconds, cull, eye, daylight);
 
     // 掉落物：方块类走图集小立方体，纯物品（猪排/木棍）走染色立方体。
     m_item_boxes.clear();
@@ -210,7 +214,7 @@ void Renderer::addWorldPasses(mc::SceneFrame& scene, mc::IDevice& device, const 
     }
 
     // 手持方块：模型矩阵先乘投影、push 用单位矩阵，等于钉在相机空间里。
-    {
+    if (!view.photo) {
         const mc::ItemStack& held = view.inventory[view.hotbar_index];
         const mc::BlockId hand_block = held.isEmpty() ? mc::AIR_ID : view.data.GetItem(held.type).placeBlock;
         if (hand_block != mc::AIR_ID && hand_block != mc::UNKNOWN_ID) {

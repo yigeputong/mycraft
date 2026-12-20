@@ -60,6 +60,10 @@ const mc::Logger g_log{"app"};
             options.use_vulkan = true;
         } else if (arg == "--rhi-debug") {
             options.rhi_debug = true;
+        } else if (arg == "--photo") {
+            options.photo = true;
+        } else if (arg == "--fly") {
+            options.photo_fly = true;
         } else if (arg == "--profile") {
             options.profile = true;
         } else if (arg == "--headless") {
@@ -173,6 +177,7 @@ void printUsage() {
         "  --vulkan               使用 Vulkan 后端\n"
         "  --rhi-debug            开 RHI 调试检查（VK 校验层+debug messenger / GL glCheckErr）\n"
         "  --screenshot <path>    把画面存成 PNG（默认第 3 帧）\n"
+        "  --photo                截图时隐藏 HUD、调试信息和手持方块（纯地形展示）\n"
         "  --screenshot-frame N   指定截图帧号\n"
         "  --log-frames           每 30 帧打一次心率日志\n"
         "  --profile              每 120 帧输出一次分段耗时汇总（退出补报残窗）\n"

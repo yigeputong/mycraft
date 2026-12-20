@@ -58,7 +58,8 @@ public:
     void update(mc::IDevice& device, const glm::vec3& camera_position, int render_distance, int lod_distance);
 
     /** 把全部单元追加进 pass；包围盒交给场景做视锥剔除。 */
-    void addPackets(mc::RenderPass& pass, const glm::mat4& view_projection, float animation_time_seconds) const;
+    void addPackets(mc::RenderPass& pass, const glm::mat4& view_projection, const glm::vec3& camera_position,
+                    float daylight) const;
 
     [[nodiscard]] std::size_t unitCount() const { return m_units.size(); }
     [[nodiscard]] std::size_t pendingCount() const { return m_queue.size(); }

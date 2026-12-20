@@ -51,7 +51,7 @@ struct TerrainVertex {
     glm::vec2 uv{0.0F, 0.0F};                /**< 贴图坐标，0~1。 */
     float layer = 0.0F;                      /**< 图集层号。 */
     float ao = 1.0F;                         /**< 环境光遮蔽，1 表示不受遮挡。 */
-    glm::vec4 light{1.0F, 0.0F, 0.0F, 0.0F}; /**< 预留：天空光 / 方块光。 */
+    glm::vec4 light{1.0F, 0.0F, 0.0F, 0.0F}; /**< x=天光，y=方块光，z=草侧面覆盖层层号+1（0 为无），w 预留。 */
 };
 
 /**

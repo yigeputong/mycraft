@@ -13,6 +13,10 @@ struct Options {
     bool use_vulkan = false;
     // RHI 调试开关：Vulkan 开校验层 + debug messenger，OpenGL 开 glCheckErr。默认关。
     bool rhi_debug = false;
+    // 纯场景截图：只隐藏 HUD/调试信息和手持方块，不改变世界与玩法输入。
+    bool photo = false;
+    // 纯场景取景：photo 模式下不落重力，用于可重复的远景机位；普通游玩忽略。
+    bool photo_fly = false;
     // 帧耗时剖析：启动四段只报一次，之后每 120 帧及退出时的残窗各报一次。默认关。
     bool profile = false;
     bool headless = false;

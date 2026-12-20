@@ -18,6 +18,7 @@
 #include "game/app/WorldSession.h"
 #include "game/app/WorldStore.h"
 #include "game/client/Renderer.h"
+#include "game/server/WorldGenerator.h"
 #include "game/world/Raycast.h"
 #include "game/world/Sky.h"
 
@@ -306,6 +307,178 @@ bool MyCraftClient::initializeWorldAndPlayer() {
         }
         mg::app::spawnPigs(m_level.pigs(), m_level.terrain(), m_net_client.connected(), m_session.worldSeed(),
                            m_options.model_animation, m_local_player.state().position);
+        // 纯场景取景参数只在 photo 下生效，普通游玩仍保持原出生点、朝向和昼夜推进。
+        if (m_options.photo) {
+            // 取景机位可能远离出生点；先停异步生成，让下面的 ensureAround 同步补齐新机位周边。
+            m_level.terrain().setAsyncGeneration(false);
+            m_time_of_day = m_options.start_time_of_day;
+            m_animation_time_seconds = m_options.animation_time;
+            if (m_options.find_water && !m_options.spawn_at.has_value()) {
+                // 只在 photo 下用世界生成器找最近的天然水岸；取景不依赖已加载区块碰巧有水。
+                const mg::server::TerrainGenerator generator(m_session.worldSeed(), m_data);
+                int best_x = 0;
+                int best_z = 0;
+                int best_d2 = 1 << 30;
+                for (int z = -4096; z <= 4096; z += 32) {
+                    for (int x = -4096; x <= 4096; x += 32) {
+                        if (generator.GetSurfaceY(x, z) >= mg::SEA_LEVEL) {
+                            continue;
+                        }
+                        const int d2 = x * x + z * z;
+                        if (d2 < best_d2) {
+                            best_d2 = d2;
+                            best_x = x;
+                            best_z = z;
+                        }
+                    }
+                }
+                if (best_d2 < (1 << 30)) {
+                    constexpr int kDx[4]{1, -1, 0, 0};
+                    constexpr int kDz[4]{0, 0, 1, -1};
+                    int sx = best_x;
+                    int sz = best_z;
+                    int cam_x = best_x;
+                    int cam_z = best_z;
+                    int cam_y = mg::SEA_LEVEL + 6;
+                    bool shore_found = false;
+                    int shore_d2 = 1 << 30;
+                    for (int dz = -64; dz <= 64; ++dz) {
+                        for (int dx = -64; dx <= 64; ++dx) {
+                            const int wx = best_x + dx;
+                            const int wz = best_z + dz;
+                            if (generator.GetSurfaceY(wx, wz) >= mg::SEA_LEVEL) {
+                                continue;
+                            }
+                            const int d2 = (wx - 8) * (wx - 8) + (wz - 8) * (wz - 8);
+                            if (d2 >= shore_d2) {
+                                continue;
+                            }
+                            for (int dir = 0; dir < 4; ++dir) {
+                                for (int back = 1; back <= 4; ++back) {
+                                    const int lx = wx + kDx[dir] * back;
+                                    const int lz = wz + kDz[dir] * back;
+                                    const int sy = generator.GetSurfaceY(lx, lz);
+                                    if (sy < mg::SEA_LEVEL + 1) {
+                                        continue;
+                                    }
+                                    shore_found = true;
+                                    shore_d2 = d2;
+                                    sx = wx;
+                                    sz = wz;
+                                    cam_x = lx;
+                                    cam_z = lz;
+                                    cam_y = sy + 1;
+                                    break;
+                                }
+                                if (shore_found && shore_d2 == d2) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    const float feet_y = static_cast<float>(cam_y) + (shore_found ? 0.05F : 0.0F);
+                    const float target_x = static_cast<float>(sx) + 0.5F;
+                    const float target_z = static_cast<float>(sz) + 0.5F;
+                    const float dx = target_x - (static_cast<float>(cam_x) + 0.5F);
+                    const float dz = target_z - (static_cast<float>(cam_z) + 0.5F);
+                    m_local_player.state().position =
+                        glm::vec3(static_cast<float>(cam_x) + 0.5F, feet_y, static_cast<float>(cam_z) + 0.5F);
+                    m_local_player.state().yaw = std::atan2(-dx, -dz);
+                    m_local_player.state().pitch = std::atan2(
+                        static_cast<float>(mg::SEA_LEVEL) + 0.8F - (feet_y + 1.62F), std::sqrt(dx * dx + dz * dz));
+                    const int pcx = mg::world::worldToChunk(cam_x, mg::CHUNK_SIZE_X);
+                    const int pcz = mg::world::worldToChunk(cam_z, mg::CHUNK_SIZE_Z);
+                    m_level.terrain().ensureAround(pcx, pcz, initial_radii.stream);
+                    m_player_chunk_x = pcx;
+                    m_player_chunk_z = pcz;
+                    g_log.info("photo   : 水块 ({}, {}) 机位 ({:.1f}, {:.1f}, {:.1f}) 朝向 {:.1f} / {:.1f} 度 岸边={}",
+                               sx, sz, static_cast<float>(cam_x) + 0.5F, feet_y, static_cast<float>(cam_z) + 0.5F,
+                               glm::degrees(m_local_player.state().yaw), glm::degrees(m_local_player.state().pitch),
+                               shore_found);
+                } else {
+                    g_log.warn("photo   : 4096 格内没有找到水块");
+                }
+            }
+            if (m_options.spawn_at.has_value()) {
+                const glm::vec3 staged = *m_options.spawn_at;
+                m_local_player.state().position = staged;
+                const int px = static_cast<int>(std::floor(staged.x));
+                const int pz = static_cast<int>(std::floor(staged.z));
+                const int pcx = mg::world::worldToChunk(px, mg::CHUNK_SIZE_X);
+                const int pcz = mg::world::worldToChunk(pz, mg::CHUNK_SIZE_Z);
+                m_level.terrain().ensureAround(pcx, pcz, initial_radii.stream);
+                m_player_chunk_x = pcx;
+                m_player_chunk_z = pcz;
+            }
+            if (m_options.has_look) {
+                m_local_player.state().yaw = glm::radians(m_options.look_yaw_deg);
+                m_local_player.state().pitch = glm::radians(m_options.look_pitch_deg);
+            }
+            if (m_options.photo_fly) {
+                m_local_player.state().flying = true;
+            }
+            if (m_options.dig_pool) {
+                // --pool 只在纯场景取景时施工：世界生成没有天然水，这里在相机前方修一个可重复的沙岸水池。
+                auto& terrain = m_level.terrain();
+                const auto& player = m_local_player.state();
+                const int cx = static_cast<int>(std::floor(player.position.x - std::sin(player.yaw) * 22.0F));
+                const int cz = static_cast<int>(std::floor(player.position.z - std::cos(player.yaw) * 22.0F));
+                const auto topAt = [&](int x, int z) {
+                    for (int y = mg::CHUNK_SIZE_Y - 1; y >= 0; --y) {
+                        if (terrain.blockAt(x, y, z) != mc::AIR_ID) {
+                            return y;
+                        }
+                    }
+                    return 0;
+                };
+                const int water_level = topAt(cx, cz) - 1;
+                const mc::BlockId sand = m_data.Get("mycraft:sand").id;
+                const mc::BlockId water = m_data.Get("mycraft:water").id;
+                constexpr int kRx = 13;
+                constexpr int kRz = 9;
+                for (int dz = -kRz - 6; dz <= kRz + 6; ++dz) {
+                    for (int dx = -kRx - 8; dx <= kRx + 8; ++dx) {
+                        const float r = std::sqrt((static_cast<float>(dx) * dx) / (kRx * kRx) +
+                                                  (static_cast<float>(dz) * dz) / (kRz * kRz));
+                        if (r > 1.52F) {
+                            continue;
+                        }
+                        const int x = cx + dx;
+                        const int z = cz + dz;
+                        const int top = topAt(x, z);
+                        const auto fill = [&](int from, int to, mc::BlockId id) {
+                            for (int y = from; y <= to; ++y) {
+                                terrain.setBlock(x, y, z, id);
+                            }
+                        };
+                        if (r <= 1.0F) {
+                            const int depth = r < 0.45F ? 3 : (r < 0.80F ? 2 : 1);
+                            const int bottom = water_level - depth;
+                            fill(bottom + 1, std::max(top, water_level), mc::AIR_ID);
+                            fill(bottom, bottom, sand);
+                            if (top < bottom) {
+                                fill(top + 1, bottom - 1, sand);
+                            }
+                            fill(bottom + 1, water_level, water);
+                        } else {
+                            const float t = std::clamp((r - 1.0F) / 0.52F, 0.0F, 1.0F);
+                            const float smooth = t * t * (3.0F - 2.0F * t);
+                            const int target =
+                                static_cast<int>(std::lround(static_cast<float>(water_level + 1) * (1.0F - smooth) +
+                                                             static_cast<float>(top) * smooth));
+                            if (target > top) {
+                                fill(top + 1, target, sand);
+                            } else {
+                                fill(target + 1, top, mc::AIR_ID);
+                                terrain.setBlock(x, target, z, sand);
+                            }
+                        }
+                    }
+                }
+                g_log.info("photo   : 沙岸水池中心 ({}, {})，水位 {}", cx, cz, water_level);
+            }
+            m_level.terrain().setAsyncGeneration(true);
+        }
     }
     // --host：世界就绪之后才开监听，Welcome 里要带真实的出生点。
     if (m_options.host) {
@@ -1522,43 +1695,47 @@ void MyCraftClient::buildScene() {
         .player_chunk_x = m_player_chunk_x,
         .player_chunk_z = m_player_chunk_z,
         .view_radius = m_radii.view,
+        .photo = m_options.photo,
     };
     m_renderer.addWorldPasses(m_scene, *m_device, view);
 }
 
 void MyCraftClient::submitRender() {
     mg::client::FrameProfiler::StageScope scope(m_frame_profiler, mg::client::FrameProfiler::Stage::SubmitRender);
-    m_ui.beginFrame();
-    m_ui.draw(m_screens);
-    if (m_ui.state().should_quit) {
-        m_running = false;
-    }
-    if (m_ui.state().apply_pending) {
-        m_ui.state().apply_pending = false;
-        if (m_ui.state().bindings_dirty) {
-            m_ui.state().bindings_dirty = false;
-            for (const auto& [action, name] : m_ui.state().key_bindings) {
-                const mc::Key key = keyFromName(name);
-                if (key != mc::Key::Unknown) {
-                    m_input.setBinding(action, key);
+    // 纯场景截图不跑 UI，也不追加 UI pass；世界与命令缓冲的提交顺序照旧。
+    if (!m_options.photo) {
+        m_ui.beginFrame();
+        m_ui.draw(m_screens);
+        if (m_ui.state().should_quit) {
+            m_running = false;
+        }
+        if (m_ui.state().apply_pending) {
+            m_ui.state().apply_pending = false;
+            if (m_ui.state().bindings_dirty) {
+                m_ui.state().bindings_dirty = false;
+                for (const auto& [action, name] : m_ui.state().key_bindings) {
+                    const mc::Key key = keyFromName(name);
+                    if (key != mc::Key::Unknown) {
+                        m_input.setBinding(action, key);
+                    }
                 }
             }
+            m_pending_quality = true;
+            if (m_ui.frame().window.vsync != m_applied_vsync) {
+                m_pending_vsync = m_ui.frame().window.vsync;
+            }
+            if (!m_options.headless && m_ui.frame().window.fullscreen != m_applied_fullscreen) {
+                SDL_SetWindowFullscreen(m_window->nativeHandle(), m_ui.frame().window.fullscreen);
+                m_applied_fullscreen = m_ui.frame().window.fullscreen;
+            }
+            if (m_ui.actions().save_settings) {
+                m_ui.actions().save_settings();
+            }
         }
-        m_pending_quality = true;
-        if (m_ui.frame().window.vsync != m_applied_vsync) {
-            m_pending_vsync = m_ui.frame().window.vsync;
-        }
-        if (!m_options.headless && m_ui.frame().window.fullscreen != m_applied_fullscreen) {
-            SDL_SetWindowFullscreen(m_window->nativeHandle(), m_ui.frame().window.fullscreen);
-            m_applied_fullscreen = m_ui.frame().window.fullscreen;
-        }
-        if (m_ui.actions().save_settings) {
-            m_ui.actions().save_settings();
-        }
-    }
 
-    const bool ui_added = m_ui.addPass(m_scene, m_device->frameWidth(), m_device->frameHeight());
-    (void)ui_added;
+        const bool ui_added = m_ui.addPass(m_scene, m_device->frameWidth(), m_device->frameHeight());
+        (void)ui_added;
+    }
     mc::ICommandBuffer& commands = m_device->frameCommandBuffer();
     m_scene.record(commands);
     commands.end();

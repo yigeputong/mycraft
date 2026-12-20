@@ -142,7 +142,7 @@ public:
      * \param cull 视距裁剪。网格仍然保持全量缓存，只有提交这一步按距离筛。
      */
     void addPackets(mc::RenderPass& pass, const glm::mat4& view_projection, float animation_time_seconds,
-                    const ViewCull& cull) const;
+                    const ViewCull& cull, const glm::vec3& camera_position, float daylight) const;
 
     /**
      * 一帧里要画的小方块（掉落物）。

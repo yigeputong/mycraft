@@ -1,12 +1,11 @@
-// 地形片元着色器。
-//
-// 现在只做两件事：按 layer 采样图集、按法线打一盏方向光。AO 与方块光已经
-// 从顶点传进来了，但暂时按 1 处理——旧实现里那是一整套光照传播，先让画面出来。
+// 地形片元着色器：图集 + 草侧面覆盖层、方向稳定的面光照、柔和 AO、天光/方块光与距离雾。
+// 左右侧使用同一亮度系数，避免旧版按固定方向光时某一侧明显发黑。
 
 struct PushConstantsData {
     float4x4 view_projection;
     float4 time;
-    float4 params;  // .x = AO 强度
+    float4 params;  // .x = AO 强度，.y = 是否应用世界距离雾
+    float4 camera;  // .xyz = 相机世界坐标，.w = 日照强度
 };
 
 #ifdef USE_OPENGL
@@ -22,6 +21,8 @@ struct PSInput {
     [[vk::location(3)]] float3 normal : NORMAL;
     [[vk::location(4)]] float sky : TEXCOORD3;
     [[vk::location(5)]] float block : TEXCOORD4;
+    [[vk::location(6)]] float3 world : TEXCOORD5;
+    [[vk::location(7)]] float overlay : TEXCOORD6;
 };
 
 #ifdef USE_OPENGL
@@ -33,29 +34,38 @@ struct PSInput {
 #endif
 
 float4 main(PSInput input) : SV_Target {
-    const float4 albedo = texture0.Sample(sampler0, float3(input.uv, input.layer));
-
-    // 十字草/花/火把靠 alpha 裁出形状。整张图集都走这一条，不透明方块的 alpha
-    // 恒为 1，多出来的比较对它们没有影响。
+    float4 albedo = texture0.Sample(sampler0, float3(input.uv, input.layer));
+    // 十字草/花/火把靠 alpha 裁形；整张图集走同一路径，不透明方块 alpha 恒为 1。
     if (albedo.a < 0.5F) {
         discard;
     }
+    // 覆盖层是独立灰阶+alpha 层，在 CPU 侧已乘草色；按 alpha 覆盖底材的草沿。
+    if (input.overlay > 0.5F) {
+        const float4 fringe = texture0.Sample(sampler0, float3(input.uv, input.overlay - 1.0F));
+        albedo.rgb = lerp(albedo.rgb, fringe.rgb, saturate(fringe.a));
+    }
 
-    // 一盏固定的方向光：从上方偏前照下来。法线在顶点里已经是世界空间的。
-    const float3 to_light = normalize(float3(0.35F, 0.90F, 0.25F));
-    const float lambert = saturate(dot(normalize(input.normal), to_light));
-    const float shade = 0.65F + (0.45F * lambert);
-
-    // 顶点遮蔽：角落被挡住时压暗，但不压到全黑（0.55 的下限）。
-    // AO 强度来自设置：0 = 完全关掉，1 = 满强度（0.55 下限）。
+    // 朝上的面最亮，底面最暗；两个水平轴同亮，避免某一侧因朝向发黑。
+    const float3 n = normalize(input.normal);
+    const float shade = n.y > 0.5F ? 1.0F : (n.y < -0.5F ? 0.52F : (abs(n.x) > abs(n.z) ? 0.65F : 0.82F));
     const float ao_strength = saturate(push_constants.params.x);
-    const float occlusion = lerp(1.0F - 0.45F * ao_strength, 1.0F, saturate(input.ao));
-    // 天光：0 是洞里，1 是头顶直通天顶。留 0.15 的下限，否则洞里只剩剪影。
-    const float sky = max(saturate(input.sky), 0.15F);
+    // 保留 0.64 下限的柔和接触阴影；AO=0 时完全关闭，不改几何与可见性。
+    const float occlusion = lerp(1.0F - 0.36F * ao_strength, 1.0F, saturate(input.ao));
+    const float day = saturate(push_constants.camera.w);
+    // 天光仍决定洞穴/遮挡，白天让露天表面更接近原色；夜间只保留柔和环境光。
+    const float sky = max(saturate(input.sky), 0.15F) * (0.42F + 0.58F * day);
     const float block = saturate(input.block);
-    // 方块光带暖色：火把照出来的是橙色，不是更亮的石头。
     const float3 block_tint = float3(1.0F, 0.72F, 0.45F);
-    const float3 lit = max(float3(sky, sky, sky), block_tint * block);
-    const float3 rgb = albedo.rgb * shade * occlusion * lit;
+    const float3 sky_tint = float3(0.94F, 0.98F, 1.0F);
+    const float3 lit = max(sky_tint * sky, block_tint * block);
+    float3 rgb = albedo.rgb * shade * occlusion * lit;
+
+    // 仅世界表面雾化；洞穴里天光为 0 时不把洞壁染成天空色。
+    if (push_constants.params.y > 0.5F) {
+        const float dist = distance(input.world, push_constants.camera.xyz);
+        const float fog = smoothstep(72.0F, 190.0F, dist) * saturate(input.sky * 1.35F);
+        const float3 fog_color = lerp(float3(0.04F, 0.06F, 0.12F), float3(0.70F, 0.82F, 0.94F), day);
+        rgb = lerp(rgb, fog_color, fog);
+    }
     return float4(rgb, 1.0F);
 }

@@ -59,6 +59,7 @@ struct WorldRenderView {
     int player_chunk_x = 0;
     int player_chunk_z = 0;
     int view_radius = -1;
+    bool photo = false;  // 纯场景截图：隐藏 HUD 与手持方块，不改世界与玩法输入。
 };
 
 // 渲染器资源按世界存活；设备只在调用期间借用，初始化、同步、绘制与释放都由这里负责。

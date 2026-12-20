@@ -1,14 +1,11 @@
-// 远景 LOD 顶点着色器。
-//
-// 输入与地形完全相同（TerrainVertex，location 0..5），这样 LOD 网格可以直接
-// 塞进地形的顶点流布局；push constant 也是 80 字节的 {view_projection, time}，
-// 与 TerrainView/water 共用同一套约定。
-//
-// 与地形不同的是片元：LOD 不查方块光，只按固定方向光 + 顶点 ao 上色。
+// 远景 LOD 顶点着色器：输入仍是 TerrainVertex（location 0..5）。
+// push constant = {view_projection,time,camera} 共 96 字节；相机用于与近景一致的距离雾，
+// .w 是日照强度，让 LOD 与地形、天空一起入夜。
 
 struct PushConstantsData {
     float4x4 view_projection;
     float4 time;
+    float4 camera;  // .xyz = 相机世界坐标，.w = 日照强度 0..1
 };
 
 #ifdef USE_OPENGL
@@ -32,6 +29,7 @@ struct VSOutput {
     [[vk::location(1)]] float layer : TEXCOORD1;
     [[vk::location(2)]] float ao : TEXCOORD2;
     [[vk::location(3)]] float3 normal : NORMAL;
+    [[vk::location(4)]] float fog : TEXCOORD3;
 };
 
 VSOutput main(VSInput input) {
@@ -41,5 +39,6 @@ VSOutput main(VSInput input) {
     output.layer = input.layer;
     output.ao = input.ao;
     output.normal = input.normal;
+    output.fog = smoothstep(72.0F, 190.0F, distance(input.position, push_constants.camera.xyz));
     return output;
 }

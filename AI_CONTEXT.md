@@ -88,6 +88,7 @@ ctest --test-dir build\windows -C RelWithDebInfo --output-on-failure  # 必须�
 - **游戏**：`clientMain → MyCraftClient`（`game/client/MyCraftClient.hpp` + `MyCraftClient.cpp`）；`MyCraftClient` 唯一持有引擎生命周期与全部客户端状态，事件/更新/渲染/存档分层；模块 `AppSettings/AppOptions/WorldStore/IconSheet/Pigs/WorldSession` 仍在 `game/app`。
 - **世界/存档**：种子重生成 + 覆盖层 `blocks.bin`（12B 头 +16B/格，原子替换，10s 自动存）；`player.json`；旧 `changes.json` 自动导入；**无区块级持久化**。
 - **联机**：1 字节消息类型 + 小端字段；host 权威（方块、掉落物、猪、玩家状态 20Hz）；加入补发快照；客户端位置插值 + Tab 名单；无聊天。
+- **地形外观**：`TerrainView` 图集按色板调色，`ChunkMesher` 通过顶点 `light.z` 传草侧面叠加层号+1；`terrain/water/lod` 共享 72..190 距离雾，`sky.frag` 与 `Renderer.cpp` 共用日照强度公式；`--photo` 仅用于无 HUD/手持取景，`--pool` 只在临时世界照片模式生成沙岸水池，不写存档、不影响普通游玩。
 - **规范**：平台/模块开关只允许在 `config.hpp`（`kPlatformXxx/kEnableXxx` constexpr）；错误用 `std::expected`；接口 `string_view/span`；`nlohmann::JSON_NOEXCEPTION` + `accept()` 预校验；`std::format` 失败 terminate。
 
 ## 4. 已完成（0.5.0 全部内容）

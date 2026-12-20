@@ -23,8 +23,9 @@ const mc::Logger log{"lod"};
 struct PushConstants {
     glm::mat4 view_projection{};
     glm::vec4 time{0.0F};
+    glm::vec4 camera{0.0F};  // .xyz = 相机位置，.w = 与近景一致的日照强度
 };
-static_assert(sizeof(PushConstants) == 80, "LOD push constant 与 shader 布局必须一致");
+static_assert(sizeof(PushConstants) == 96, "LOD push constant 与 shader 布局必须一致");
 
 }  // namespace
 
@@ -291,14 +292,15 @@ void LodRenderer::uploadGeometry(mc::IDevice& device) {
     }
 }
 
-void LodRenderer::addPackets(mc::RenderPass& pass, const glm::mat4& view_projection,
-                             float animation_time_seconds) const {
+void LodRenderer::addPackets(mc::RenderPass& pass, const glm::mat4& view_projection, const glm::vec3& camera_position,
+                             float daylight) const {
     if (!m_ready || !m_vertex_buffer.valid() || !m_index_buffer.valid() || m_units.empty()) {
         return;
     }
     PushConstants push;
     push.view_projection = view_projection;
-    push.time = glm::vec4(animation_time_seconds, 0.0F, 0.0F, 0.0F);
+    push.time = glm::vec4(0.0F);
+    push.camera = glm::vec4(camera_position, daylight);
 
     for (const Unit& unit : m_units) {
         if (!unit.active) {

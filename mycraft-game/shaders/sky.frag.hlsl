@@ -49,8 +49,9 @@ float4 main(PSInput input) : SV_Target {
     const float day_factor = clamp(sun_height * 2.0F, 0.0F, 1.0F);
     const float twilight = clamp(1.0F - abs(sun_height) * 3.0F, 0.0F, 1.0F);
 
-    const float3 day_horizon = float3(0.65F, 0.78F, 0.90F);
-    const float3 day_zenith = float3(0.22F, 0.42F, 0.85F);
+    // 白天略提亮地平线与天顶，并与地形/远景的雾色(.70,.82,.94)衔接。
+    const float3 day_horizon = float3(0.72F, 0.84F, 0.95F);
+    const float3 day_zenith = float3(0.30F, 0.55F, 0.91F);
     const float3 night_horizon = float3(0.03F, 0.04F, 0.09F);
     const float3 night_zenith = float3(0.01F, 0.01F, 0.04F);
 

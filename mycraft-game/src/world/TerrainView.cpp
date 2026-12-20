@@ -44,19 +44,20 @@ struct PushConstants {
     glm::mat4 view_projection{};
     glm::vec4 time{0.0F};
     glm::vec4 params{0.0F};  // .x = AO 强度，其余留给后续画质项
+    glm::vec4 camera{0.0F};  // .xyz = 相机世界坐标，.w = 日照强度 0..1
 };
-static_assert(sizeof(PushConstants) == 96, "push constant 必须与着色器中的布局一致");
+static_assert(sizeof(PushConstants) == 112, "push constant 必须与着色器中的布局一致");
 
 /** 把 tint 名字折成 RGB 系数；与旧 `TextureArray.cpp` 的常量一致。 */
 [[nodiscard]] glm::vec3 tintFactorOf(std::string_view tint) {
     if (tint == "grass") {
-        return glm::vec3(145.0F, 189.0F, 89.0F);
+        return glm::vec3(130.0F, 194.0F, 69.0F);
     }
     if (tint == "foliage") {
-        return glm::vec3(119.0F, 171.0F, 47.0F);
+        return glm::vec3(100.0F, 178.0F, 22.0F);
     }
     if (tint == "water") {
-        return glm::vec3(63.0F, 118.0F, 228.0F);
+        return glm::vec3(36.0F, 142.0F, 156.0F);
     }
     return glm::vec3(255.0F, 255.0F, 255.0F);
 }
@@ -206,6 +207,9 @@ bool TerrainView::initialize(mc::IDevice& device, const mc::GameData& data, cons
         const auto tint_it = tints.find(name);
         if (tint_it != tints.end()) {
             applyTint(image, tint_it->second);
+        } else if (name == "grass_block_side_overlay") {
+            // 灰阶 + alpha 的草沿由材质着色，不在资产里烘死颜色。
+            applyTint(image, "grass");
         }
         images.push_back(std::move(image));
     }
@@ -434,7 +438,7 @@ mc::TextureHandle TerrainView::depthTarget(mc::IDevice& device, std::uint32_t wi
 }
 
 void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_projection, float animation_time_seconds,
-                             const ViewCull& cull) const {
+                             const ViewCull& cull, const glm::vec3& camera_position, float daylight) const {
     if (!m_ready || !m_atlas.valid() || !m_pipeline.valid()) {
         return;
     }
@@ -444,6 +448,8 @@ void TerrainView::addPackets(mc::RenderPass& pass, const glm::mat4& view_project
     push.view_projection = view_projection;
     push.time.x = animation_time_seconds;
     push.params.x = m_ao_strength;
+    push.params.y = 1.0F;  // 世界表面参与距离雾；物品小方块的默认 0 不参与。
+    push.camera = glm::vec4(camera_position, daylight);
 
     // 网格是全量缓存的（数据层备得比看得远），这里只数一下真正要提交的。
     m_visible_chunks = 0;
@@ -660,6 +666,7 @@ void TerrainView::addItemBoxes(mc::RenderPass& pass, const glm::mat4& view_proje
     push.view_projection = view_projection;
     push.time.x = animation_time_seconds;
     push.params.x = m_ao_strength;
+    push.camera = glm::vec4(0.0F, 0.0F, 0.0F, 1.0F);  // 物品在模型/相机空间，不套世界距离雾。
 
     // 用精灵管线（不剔除）：掉落物是自由摆放的小方块，复用不透明管线时
     // 任何一处绕序反了都会让某个面整块消失，不值得为这点性能冒险。

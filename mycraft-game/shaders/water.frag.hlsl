@@ -1,16 +1,11 @@
-// 水面片元着色器。
-//
-// 与地形只差两处：输出恒定的 alpha，交给混合阶段；UV 随时间做正弦扰动与漂移，
-// 让静帧的水面贴图看起来在流。
-//
-// 贴图本身只有第 0 帧（water_still.png 的动画竖条在 TerrainView 里被裁成一格），
-// 所以动画只能靠采样坐标变化，不能靠换帧。振幅取 0.02 格 = 0.32 纹素：够看出
-// 波动，又不会让相邻方块的接缝错开。
+// 水面片元着色器：保留图集纹素，两层细波纹/缓漂移、视角相关的半透明与统一距离雾。
+// water_still.png 仍只裁第一帧；动画由采样坐标和细微高光驱动，时间相位可重放。
 
 struct PushConstantsData {
     float4x4 view_projection;
-    float4 time;    // .x = 秒；yzw 留空
-    float4 params;  // .x = AO 强度，与地形共用布局
+    float4 time;    // .x = 秒
+    float4 params;  // .x = AO 强度
+    float4 camera;  // .xyz = 相机世界坐标，.w = 日照强度
 };
 
 #ifdef USE_OPENGL
@@ -37,22 +32,26 @@ struct PSInput {
 
 float4 main(PSInput input) : SV_Target {
     const float time = push_constants.time.x;
+    // 两层方向不同、频率略异的细波，加一个比旧版更缓的漂移；振幅仍小于一格。
+    const float2 wave = float2(sin(time * 1.25F + input.world.x * 0.7F + input.world.z * 0.35F),
+                               cos(time * 1.05F + input.world.z * 0.65F - input.world.x * 0.25F)) * 0.012F +
+                        float2(sin(time * 2.10F + input.world.x * 1.3F - input.world.z * 0.4F),
+                               sin(time * 1.80F + input.world.z * 1.1F + input.world.x * 0.45F)) * 0.006F;
+    const float2 drift = float2(time * 0.018F, time * 0.013F);
+    const float4 albedo = texture0.Sample(sampler0, float3(input.uv + wave + drift, input.layer));
 
-    // 两个方向的正弦叠加：相位用世界坐标，相邻方块的波纹就是连续的。
-    const float2 wave = float2(sin(time * 1.5F + input.world.z * 0.5F),
-                               cos(time * 1.2F + input.world.x * 0.5F)) * 0.02F;
-    // 恒定漂移让水面持续"流"向一个方向，而不是原地抖动。
-    const float2 drift = float2(time * 0.03F, time * 0.02F);
-    const float2 uv = input.uv + wave + drift;
-
-    const float4 albedo = texture0.Sample(sampler0, float3(uv, input.layer));
-
-    // 高光跟着时间微闪：只动 UV 的话，颜色不变会像一张贴纸在平移。
     const float shimmer = 0.9F + 0.1F * sin(time * 2.0F + input.world.x * 0.3F + input.world.z * 0.3F);
+    const float day = saturate(push_constants.camera.w);
+    float3 rgb = albedo.rgb * 0.92F * input.ao * shimmer * (0.35F + 0.65F * day);
 
-    // 水没有朝向差异（顶面也是平的），但保留一点与陆地的明暗差别。
-    const float3 rgb = albedo.rgb * 0.85F * input.ao * shimmer;
+    // 掠射角反光更强更不透明，俯视清澈见底；alpha 范围 0.38..0.80。
+    const float3 to_camera = normalize(push_constants.camera.xyz - input.world);
+    const float ndotv = saturate(dot(normalize(input.normal), to_camera));
+    const float alpha = lerp(0.80F, 0.38F, ndotv);
+    rgb += float3(0.10F, 0.14F, 0.12F) * pow(1.0F - ndotv, 3.0F) * day;
 
-    // 太透会看不清水面在哪，太重又像玻璃。0.72 是照旧客户端水色调的。
-    return float4(rgb, 0.72F);
+    const float fog = smoothstep(72.0F, 190.0F, distance(input.world, push_constants.camera.xyz));
+    const float3 fog_color = lerp(float3(0.04F, 0.06F, 0.12F), float3(0.70F, 0.82F, 0.94F), day);
+    rgb = lerp(rgb, fog_color, fog);
+    return float4(rgb, alpha);
 }

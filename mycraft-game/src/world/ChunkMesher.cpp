@@ -184,6 +184,10 @@ LayerTable::LayerTable(const mc::GameData& data) {
         static_cast<void>(tint);
         m_names.push_back(name);
     }
+    // 覆盖层不单独出现在方块 JSON 的 tint 表里；固定登记一次，让共享层号顺序一致。
+    if (std::find(m_names.begin(), m_names.end(), "grass_block_side_overlay") == m_names.end()) {
+        m_names.emplace_back("grass_block_side_overlay");
+    }
     std::sort(m_names.begin(), m_names.end());
 
     m_lookup.reserve(m_names.size());
@@ -366,6 +370,10 @@ ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const Lay
                     if (layer < 0) {
                         layer = 0;
                     }
+                    int overlay_layer = -1;
+                    if (face != 2 && face != 3 && tile == "grass_block_side") {
+                        overlay_layer = layers.layer("grass_block_side_overlay");
+                    }
 
                     const auto base_vertex = static_cast<std::uint32_t>(mesh.vertices.size());
                     const glm::vec3 normal(static_cast<float>(kFaceNormals[face][0]),
@@ -386,9 +394,11 @@ ChunkMesh buildChunkMesh(const Chunk& chunk, const mc::GameData& data, const Lay
                         vertex.uv = glm::vec2(kFaceUVs[corner][0], 1.0F - kFaceUVs[corner][1]);
                         vertex.layer = static_cast<float>(layer);
                         vertex.ao = corner_ao[static_cast<std::size_t>(corner)];
+                        // light.z 复用为覆盖层号+1（0 表示无覆盖层），不扩大顶点布局。
                         vertex.light =
                             glm::vec4(cornerSky(sky, world_x, ly, world_z, face, corner),
-                                      cornerSky(block_light, world_x, ly, world_z, face, corner), 0.0F, 0.0F);
+                                      cornerSky(block_light, world_x, ly, world_z, face, corner),
+                                      overlay_layer >= 0 ? static_cast<float>(overlay_layer + 1) : 0.0F, 0.0F);
                         mesh.vertices.push_back(vertex);
                     }
 
