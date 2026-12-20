@@ -8,11 +8,16 @@
 ## 1. 快速开始
 
 ```powershell
-# 完整构建（引擎 + 新客户端 + 两个后端）
+# Windows 共享默认（CMake 探测默认编译器；通常 MSVC/cl，普通 PowerShell 可能需先进入 Visual Studio 开发环境）
+# 完整构建（引擎 + 新客户端 + 两个后端）；Linux/macOS 分别用 --preset linux / macos
+cmake --preset windows
+cmake --build build\windows --config RelWithDebInfo --target mycraft
+
+# 本机保留的显式工具链与变体在 CMakeUserPresets.json（忽略、不入库），旧名与原目录照常可用
 cmake --preset windows-clang
 cmake --build build\clang --config RelWithDebInfo --target mycraft
 
-# 只构建引擎内核（不需要 Vulkan SDK / GPU）
+# 只构建引擎内核（不需要 Vulkan SDK / GPU）；headless 属于本地显式变体
 cmake --preset windows-clang-headless
 cmake --build build\clang-headless --config RelWithDebInfo --target mc-data
 ```
@@ -21,7 +26,7 @@ cmake --build build\clang-headless --config RelWithDebInfo --target mc-data
 冒烟测试是"新引擎长什么样"的可运行样本，**改引擎之后先跑它**：
 
 ```powershell
-cd build\clang\RelWithDebInfo
+cd build\windows\RelWithDebInfo
 .\mc-smoke.exe                       # OpenGL，跑 120 帧后自动退出
 .\mc-smoke.exe --headless            # 跑 6 帧、窗口隐藏，CI 用
 .\mc-smoke.exe --vulkan --headless   # 同一份业务代码，换后端
@@ -38,7 +43,7 @@ cd build\clang\RelWithDebInfo
 
 ### `mycraft` 的调试开关
 
-`mycraft.exe --help` 会打印完整清单（以它为准）。按用途分：
+`MyCraftGame.exe --help`（target 名仍是 `mycraft`）会打印完整清单（以它为准）。按用途分：
 
 | 用途 | 开关 |
 |---|---|
@@ -68,9 +73,9 @@ loader 能找到 `VK_LAYER_KHRONOS_validation`：若装了 Vulkan SDK 但层没�
 纯 CPU 的模块测试按模块拆成独立可执行文件，用 CTest 统一跑：
 
 ```powershell
-cmake --build build\clang --config RelWithDebInfo --target mc-test-core  # 或全部构建
-ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure
-ctest --test-dir build\clang -C RelWithDebInfo -R ecs                    # 只跑一个模块
+cmake --build build\windows --config RelWithDebInfo --target mc-test-core  # 或全部构建
+ctest --test-dir build\windows -C RelWithDebInfo --output-on-failure
+ctest --test-dir build\windows -C RelWithDebInfo -R ecs                    # 只跑一个模块
 ```
 
 | 可执行文件 | 覆盖 |
@@ -370,11 +375,12 @@ mc::Expected<mc::TextureRef> load(const std::string& path) {
 
 | 工具 | 用途 | 备注 |
 |---|---|---|
-| CMake ≥ 3.22 | 配置与构建 | presets 用 `Ninja Multi-Config`，需要 3.22+ |
+| CMake ≥ 3.25 | 配置与构建 | presets 是 version 6，用 `Ninja Multi-Config` |
 | Ninja | 生成器后端 | Multi-Config 必须 |
-| clang-cl + lld-link | 编译器与链接器 | LLVM 发行版自带 |
+| Windows 默认编译器（通常 MSVC/cl） | 共享 `windows` 默认配置 | 由 CMake 探测；普通 PowerShell 可能需先进入 Visual Studio 开发环境 |
+| clang-cl + lld-link | 本地显式 `windows-clang` 等工具链与 tidy | LLVM 发行版自带；clang-cl 必须能在 PATH 找到 |
 | clang-format / clang-tidy | 格式化与静态检查 | 同一份 LLVM 安装 |
-| MSVC 生成工具 | 提供 Windows SDK 头与库 | clang-cl 链接时要它；不需要用它的编译器 |
+| MSVC 生成工具 | 提供 Windows SDK 头与库 | 默认 `windows` 通常直接用其 `cl`；clang-cl 链接也需这套 SDK |
 | Vulkan SDK | 提供 `dxc.exe`、`spirv-cross.exe`、`glslc.exe` | 只编 headless 时不装也能配置 |
 | vcpkg | 所有第三方依赖 | 见 9.2 |
 | Git | 版本管理 | — |
@@ -403,9 +409,13 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
 （`clang-tidy --version` 的第一行是 `LLVM (http://llvm.org/):`，版本号在第二行，
 所以上面用 `Select-String` 挑出来。）
 
-注意 `CMakePresets.json` 里写的是 `"CMAKE_CXX_COMPILER": "clang-cl"`（不是绝对路径），
-所以 **`clang-cl` 必须能在 PATH 里按这个名字找到**。只装了 VS、没装 LLVM 的机器上
-配置会直接报找不到编译器。
+共享 `CMakePresets.json` 只保留 hidden base 与三个平台默认 configure（`windows` / `linux` / `macos`，目录 `build/windows`、`build/linux`、`build/macos`），不含 `buildPresets`，也不写死 `CMAKE_C_COMPILER` / `CMAKE_CXX_COMPILER` / `CC` / `CXX` / toolset：默认由 CMake 探测——Windows 通常是 MSVC/cl，普通 PowerShell 可能需先进入 Visual Studio 开发环境；Linux 通常是 GCC；macOS 是 AppleClang。
+
+原有 15 个显式工具链/变体 configure 与 21 个 buildPresets 原样迁入仓库根的本地 `CMakeUserPresets.json`（被 `.gitignore` 忽略、不随仓库分发），仍继承共享的 hidden base，旧名与旧目录照常可用：例如 `windows-clang` → `build\clang`、`windows-clang-headless` → `build\clang-headless`、`windows-clang-asan` → `build\clang-asan`、`linux-gcc` → `build/gcc`、`linux-clang` → `build/clang`、`linux-musl` → `build/musl`、`macos-appleclang` → `build/appleclang`。`windows-clang` 仍写 `"CMAKE_CXX_COMPILER": "clang-cl"`（不是绝对路径），所以使用它时 **`clang-cl` 必须能在 PATH 里按这个名字找到**。
+
+根 `CMakeLists.txt` 只保留全局入口、设置与三个模块的 `include`；选项/依赖查找在 `cmake/ProjectOptions.cmake`，`project_options`、警告、优化与架构基线在 `cmake/CompilerOptions.cmake`，`SANITIZER` 与 `project_sanitizer` 在 `cmake/Sanitizers.cmake`；`cmake/Pch.cmake`、`cmake/FindStb.cmake` 原位。三个模块在 `add_subdirectory` 之前以同样的目录作用域执行，逻辑从原根文件整段迁出。
+
+Windows 的发布链接边界是真正的共享库：`mycraft/CMakeLists.txt` 的 `MyCraft` SHARED 目标把启用的引擎静态归档及 SDL3/SDL3_net/imgui 以 `WHOLE_ARCHIVE` 合为 `MyCraft.dll`；`mycraft/src/dll.cpp` 是导出锚点，`cmake/GenerateEngineExports.cmake` 用 `llvm-nm` 扫全部归档符号生成 `.def`（`WINDOWS_EXPORT_ALL_SYMBOLS` 看不到被整体链入的静态归档，不能替代这一步；Release 的 LTCG 归档在 `llvm-nm` 里以连字符代替地址，生成器同样接受这种输出，否则会漏导出整批引擎符号）。`mc-runtime` INTERFACE 只传播包含路径/宏并链接 `MyCraft.dll`；两个入口与 `mc-smoke` 用它，`mycraft`→`MyCraftGame.exe`、`mycraft-server`→`MyCraftGameServer.exe`（CMake target 名不改）。静态 `mc-*` 归档仍供单元测试；非 Windows 的 `mc-runtime` 仍链静态 `mc`。Windows 预设据此改用 `x64-windows-static-md` + 动态 MSVC CRT（`/MD`），避免 `/MT` 在 exe 与 DLL 之间出现两个堆。
 
 ### 9.2 依赖与缓存
 
@@ -422,7 +432,7 @@ echo $env:VULKAN_SDK; vcpkg version | Select-Object -First 1
   | `net` | `sdl3-net` |
   | `ui` | `imgui[sdl3-binding]`（imgui 本体的源码、`misc/cpp` 的 `std::string` 版 InputText、SDL3 平台后端都编在 `imgui.lib` 里；渲染后端仍是本仓自写的 `imgui_renderer.cpp`） |
 
-  `headless` 预设用 `VCPKG_MANIFEST_NO_DEFAULT_FEATURES` 只装默认那一组，
+  本地显式的 `windows-clang-headless` 预设用 `VCPKG_MANIFEST_NO_DEFAULT_FEATURES` 只装默认那一组，
   所以**没有 Vulkan SDK 的机器也能配置和编译内核**。
 
 - **两个构建目录不要共享 `VCPKG_INSTALLED_DIR`**：vcpkg 会按当前特性集清理该目录，
@@ -455,8 +465,8 @@ mc_enable_pch(mc-core)
 量收益别猜，用 CMake 的全局开关在同一个构建目录上做 A/B（切一次会触发全量重编）：
 
 ```powershell
-cmake -S . -B build\clang -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON    # 关掉 PCH
-cmake -S . -B build\clang -DCMAKE_DISABLE_PRECOMPILE_HEADERS=OFF   # 恢复
+cmake -S . -B build\windows -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON    # 关掉 PCH
+cmake -S . -B build\windows -DCMAKE_DISABLE_PRECOMPILE_HEADERS=OFF   # 恢复
 ```
 
 实测（RelWithDebInfo、`--parallel 1`、取 3 次中位数）：只改 `mycraft/src/gltf.cpp` 后
@@ -493,7 +503,7 @@ PCH 也会掩盖问题：某个 `.cpp` 明明没写 `#include <vector>` 却编�
 
 - `mc-net` 只有传输层，协议（握手、版本、断线）留在游戏侧。
 - 旧引擎已在 0.5.0 删除（`mc-client`/`game-server`、`mycraft-android` 一并移除）；现在只剩 `mycraft` 一个客户端。
-- 打包用 `scripts/package.ps1`（版本从根 `CMakeLists.txt` 解析，只带 `mycraft` + DLL + `assets/`）。
+- 打包用 `scripts/package.ps1`（版本从根 `CMakeLists.txt` 解析，默认 Release/BuildDir `build\clang`）：只接受固定的 `MyCraft.dll`、`MyCraftGame.exe`、`MyCraftGameServer.exe` 与 `assets/`，缺任一项失败，压缩后回读 zip 确保根只有这四项、没有文档/PDB/静态库/额外 DLL；不按 `*.dll` 通配。`scripts/package.sh` 同样按固定入口名与 assets 白名单，Windows/MSYS 才要求 `MyCraft.dll`。
 - 没有 `install()` / `export()`，所以现在还不能被外部项目 `find_package`。
 - 没有应用循环门面（`app.hpp`）——按约定，骨架照第 3 节自己写。
 - **include 卫生（IWYU）还没做**：PCH 只是加速，不会帮你删多余的 `#include`，也不会补漏写的。现状是每个 `.cpp` 手写全，靠 9.3 里"关掉 PCH 再编一次"兜底；要系统清理得用 `clang-tidy` 的 `misc-include-cleaner` 按文件分批跑（Windows 上比 include-what-you-use 现实），改完必须关 PCH 再编一次验证。

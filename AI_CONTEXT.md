@@ -8,28 +8,26 @@
 - 仓库：`C:\Dev\projects\mycraft`（Windows 主仓），开发分支 **`dev`**；日常开发在 `dev` 上提交，`main` 只在发版时接收 `dev` 合并并打 tag；HEAD 以 `git rev-parse --short HEAD` 为准（不在此写死 sha），工作树应干净。
 - **`v0.5.0` 已发布**：tag 指向 `8c52563`，已 push；GitHub Release 正文用 `CHANGELOG.md` 的 `[0.5.0]` 段。
 - 工作树应干净；`git status` 是唯一真相（本仓库历史上多次出现"工具报成功但文件没落盘"，每次写完立刻查）。
-- 日常开发与验收留在 Windows，不把 WSL 当显卡/主力构建环境。Linux/WSL 只作可选回归：`scripts/wsl-verify.sh`（用 rsync 同步到 WSL 的 `~/dev/mycraft`，那里不是 git 仓库）与 `scripts/verify-linux.sh` 都是可选的 Linux 构建回归，不是验收门槛。
+- 日常开发与验收留在 Windows（本机实际验证的平台）。Linux/macOS 是可选平台，由使用者在自己的系统上验证，不依赖 WSL 或特定 Linux 发行版，也不是 Windows 的验收门槛。`scripts/verify-linux.sh` 仍是一个可选的 Linux 构建辅助脚本，不在自动验收链里。
 - 版本号在根 `CMakeLists.txt` 的 `project(mycraft VERSION 0.5.0)`；引擎版本 `MYCRAFT_ENGINE_VERSION` 同值。
-- 引擎 `mycraft/`（命名空间 `mc`，C++23，**禁异常/RTTI**），游戏 `mycraft-game/`；第三方全静态。
+- 引擎 `mycraft/`（命名空间 `mc`，C++23，**禁异常/RTTI**），游戏 `mycraft-game/`。第三方库以静态库编入；Windows 发布由真共享库 `MyCraft.dll` 静态吸收 SDL3/imgui/引擎实现，MSVC CRT 动态链接（triplet `x64-windows-static-md`、`/MD`）。Linux/macOS 仍走静态引擎路径。
 
 ## 1. 构建 / 测试 / 运行（验收脚本）
 
 ```powershell
-# Windows（RelWithDebInfo 是发布/验收口径；打包脚本仍默认 Release）
-cmake --preset windows-clang
-cmake --build build\clang --config RelWithDebInfo --parallel 1     # 严禁 >1，clang-cl 会 OOM 把宿主搞崩
-ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure  # 必须带 -C，14 项
-.\build\clang\RelWithDebInfo\mc-smoke.exe --headless                # 应输出 ui : ok / pixels : ok
-.\build\clang\RelWithDebInfo\mc-smoke.exe --vulkan --headless
-.\build\clang\RelWithDebInfo\mycraft.exe --play --headless --frames 8 --vulkan --screenshot shot.png
+# Windows 共享默认（RelWithDebInfo 是发布/验收口径；打包脚本仍默认 Release）
+# CMake 探测默认编译器（通常 MSVC/cl）；普通 PowerShell 可能需先进入 Visual Studio 开发环境
+cmake --preset windows
+cmake --build build\windows --config RelWithDebInfo --parallel 1
+ctest --test-dir build\windows -C RelWithDebInfo --output-on-failure  # 必须带 -C，22 项
+.\build\windows\RelWithDebInfo\mc-smoke.exe --headless               # 应输出 ui : ok / pixels : ok
+.\build\windows\RelWithDebInfo\mc-smoke.exe --vulkan --headless
+.\build\windows\RelWithDebInfo\MyCraftGame.exe --play --headless --frames 8 --vulkan --screenshot shot.png
 ```
 
-```bash
-# 可选 Linux 构建回归（不是验收门槛；日常开发与验收留在 Windows）
-wsl -d Ubuntu -- bash /mnt/c/Dev/projects/mycraft/scripts/wsl-verify.sh
-```
+显式工具链/ASan/headless 与全部旧 buildPresets 已迁进本地 `CMakeUserPresets.json`（被忽略，不入库）；保留该文件时旧名与原目录照常可用，例如本机 `windows-clang` 仍指向 `build\clang`，`cmake --build --preset windows-clang-relwithdebinfo` 仍有效。本机验收也使用这套旧名；并行构建的 `--parallel 1` 对 clang-cl 尤其必要（并发会 OOM）。Linux/macOS 为可选的平台预设（`linux`/`macos`，CMake 探测该平台默认编译器），用法见 `docs/PLATFORMS.md`，由使用者自行验证，不属于 Windows 验收门槛。
 
-- 期望基线：构建 **0 warning**；`ctest` **14/14**；smoke GL/VK `ui : ok`、`pixels : ok`；截图 1280x720。
+- 期望基线：构建 **0 warning**；`ctest` **22/22**；smoke GL/VK `ui : ok`、`pixels : ok`；截图 1280x720。
 - **验收配置统一为 RelWithDebInfo**：依据 `AGENTS.md:18` 与 `AGENTS.md:42` 都写的是 `-C RelWithDebInfo`（Release 只用于打包出包，见本节下面那条 `scripts/package.ps1`）。
 - `clang-tidy`：`.clang-tidy` 只开缺陷类（bugprone/performance/concurrency/clang-analyzer/cert）。
   **基线只剩约定排除项**——历史数字如下（2026-12-13 首测）：`clang-tidy -p build\iwyu <file.cpp>`（`build\iwyu` 是 PCH 关闭的
@@ -55,8 +53,8 @@ wsl -d Ubuntu -- bash /mnt/c/Dev/projects/mycraft/scripts/wsl-verify.sh
   按 `WIN32` 二选一；跨平台代码用 POSIX 符号前先看 `config.hpp` 的平台开关）。
   之所以用 `build\iwyu` 而不是 `build\clang`：后者 PCH 开着会把漏写的 include 藏起来，且
   `compile_commands.json` 里的命令带 `/Yu`、`/Fp`、`/FI`，手工拼单文件命令时不要删这几个参数。
-- 打包：`scripts/package.ps1`（默认 Release）→ `dist/mycraft-v0.5.0-win64.zip`（exe×2 + DLL + assets + README/CHANGELOG）。
-- 服务端：`mycraft-server.exe --world world_test --port 47811 --name Host`；客户端 `--play --connect 127.0.0.1`。
+- 打包：`scripts/package.ps1`（默认 Release）→ `dist/mycraft-v0.5.0-win64.zip`，归档根**只有** `assets/`、`MyCraft.dll`、`MyCraftGame.exe`、`MyCraftGameServer.exe`；脚本用固定白名单逐个校验存在性并回读 zip，缺任一项失败，不附文档/PDB/额外 DLL/静态库。`scripts/package.sh` 同步为新入口名与严格白名单（Windows/MSYS 才有 `MyCraft.dll`；Linux/macOS 的引擎仍静态链入，不要求引擎库）。
+- 服务端：`MyCraftGameServer.exe --world world_test --port 47811 --name Host`（target 仍是 `mycraft-server`）；客户端 `MyCraftGame.exe --play --connect 127.0.0.1`（target `mycraft`）。
 - 全部调试开关见 `--help`（`--host/--connect/--tp/--screenshot/--verify-light/--light-stress/--paused/--inventory/--hit-pig/--spawn-item/--frames/...`）。
 
 ## 2. 代码地图（改东西先看这里）
@@ -73,7 +71,7 @@ wsl -d Ubuntu -- bash /mnt/c/Dev/projects/mycraft/scripts/wsl-verify.sh
 | UI / 物品图标 / 语言 | `game/ui/Ui.cpp`、`game/world/{IconSheet,ModelRenderer,PlayerRenderer,ItemDropRenderer}.*`、`assets/lang/*.json`、`assets/data/**` |
 | 生物 | `game/entity/PigWorld.*`（AI/受击/掉落）、`game/world/ModelRenderer.*`+`gltf.*`（模型/动画） |
 | 两个入口 | `src/clientMain.cpp`（游戏，GameApp 剧本）、`src/serverMain.cpp`（无窗口专用服） |
-| 构建脚本 / CMake 模块 | `cmake/Pch.cmake`（`mc_enable_pch(<target>)` 挂预编译头）、`cmake/FindStb.cmake`（没有 CMake 包配置时按头文件找 stb）、`mycraft/include/MyCraft/pch.hpp`（预编译头本体） |
+| 构建脚本 / CMake 模块 | `cmake/ProjectOptions.cmake`（选项与依赖查找）、`cmake/CompilerOptions.cmake`（`project_options`、警告/优化/架构基线）、`cmake/Sanitizers.cmake`（`project_sanitizer`）；根 `CMakeLists.txt` 只保留入口、全局设置和 include；`cmake/Pch.cmake`（`mc_enable_pch(<target>)` 挂预编译头）、`cmake/FindStb.cmake`（没有 CMake 包配置时按头文件找 stb）、`mycraft/include/MyCraft/pch.hpp`（预编译头本体）；另有 `mycraft/CMakeLists.txt` 的 WIN32 `MyCraft` 共享库/导出清单与 `mc-runtime` 薄壳接口、`mycraft/src/dll.cpp` 导出锚点、`cmake/GenerateEngineExports.cmake`（用 llvm-nm 收集静态归档符号生成 `.def`） |
 
 新增方块/物品：`mycraft-game/assets/data/` 下 JSON + `textures/block/*.png` + `lang` 键；方块行为在 `game/data/GameData.h`（`tile_*` 字段）。
 新增模块：引擎侧 `mycraft/`，游戏侧 `mycraft-game/`，**都要在 `mycraft/tests/` 或 `mycraft-game/tests/` 加 `mc-test-<module>`**（AGENTS 强制）。
@@ -81,6 +79,7 @@ wsl -d Ubuntu -- bash /mnt/c/Dev/projects/mycraft/scripts/wsl-verify.sh
 ## 3. 架构要点
 
 - **引擎分层**：`mc-core`/`mc-data`/`mc-net`/`mc-window`/`mc-imgui`/`mc-ui`/`mc-asset`/`mc-rhi`(+`mc-rhi-impl`/`-gl`/`-vk`)，聚合目标 `mc`、`mc-headless`；公开头只依赖标准库 + glm。
+- **Windows 发布边界**：`MyCraft`（SHARED，输出 `MyCraft.dll`）把启用的静态引擎归档、SDL3/SDL3_net/imgui 以 WHOLE_ARCHIVE 合进一个真 DLL，并由生成的全量导出清单导出；`mc-runtime` INTERFACE 只负责包含路径/宏并链接该 DLL，`mycraft`→`MyCraftGame.exe`、`mycraft-server`→`MyCraftGameServer.exe`、`mc-smoke` 都走 `mc-runtime`。静态 `mc-*` 库仍供单元测试；非 Windows `mc-runtime` 仍等价于 `mc`。
 - **贴图解编码**：`stb_image` / `stb_image_write`（实现集中在 `mycraft/src/stb_impl.cpp` 的唯一 TU），
   不再依赖 `sdl3-image`；因此不支持 WebP/AVIF。
 - **预编译头（PCH）**：头文件是 `mycraft/include/MyCraft/pch.hpp`，**只放标准库 + glm**（第三方头会把自己的宏注入每个 TU，见 `docs/DEVELOPMENT.md` 9.3）。挂载统一走 `cmake/Pch.cmake` 的 `mc_enable_pch(<target>)`，当前 7 个 target：`mc-core`/`mc-asset`（`mycraft/CMakeLists.txt:76`、`:229`）、`mycraft`/`mycraft-server`/`mc-test-world`/`mc-test-entity`/`mc-test-pig`（`mycraft-game/CMakeLists.txt:52`、`:220`、`:116`、`:134`、`:163`）。`mc-imgui` 只剩 `src/imgui.cpp` 一个 TU，ImgUi 本体来自 vcpkg，故不挂 PCH。只有一个 `.cpp` 的 target 不挂（编 PCH 的开销抵不过省下的一次解析）。**每个 `.cpp` 仍必须写全自己用到的 include**——PCH 只是加速，不是 include 的来源。
@@ -93,13 +92,13 @@ wsl -d Ubuntu -- bash /mnt/c/Dev/projects/mycraft/scripts/wsl-verify.sh
 
 ## 4. 已完成（0.5.0 全部内容）
 
-地形流式/视距解耦 → 增量光照 → 水面动画 → captureFrame → 背包/暂停/HUD → 掉落物/手持/挥手 → 天空 → 猪模型/动画/AI/受击掉落 → 联机（玩家/方块/掉落物/猪）→ F3/F11 → 物品图标/最近邻 → LOD → AO/Mipmap/各向异性 → VSync/全屏热切 → 键位绑定 → 区块生成线程化（min fps 136→158）→ GameApp 拆分 → 静态发布/UTF-8/关异常/宏收敛 → vk_raii + 去 volk → Linux(WSL) 构建/测试/软渲染 → 文档/CHANGELOG/发布。
+地形流式/视距解耦 → 增量光照 → 水面动画 → captureFrame → 背包/暂停/HUD → 掉落物/手持/挥手 → 天空 → 猪模型/动画/AI/受击掉落 → 联机（玩家/方块/掉落物/猪）→ F3/F11 → 物品图标/最近邻 → LOD → AO/Mipmap/各向异性 → VSync/全屏热切 → 键位绑定 → 区块生成线程化（min fps 136→158）→ GameApp 拆分 → 静态发布/UTF-8/关异常/宏收敛 → vk_raii + 去 volk → Linux 构建/测试/软渲染 → 文档/CHANGELOG/发布。
 
 ## 5. 已知问题 / 下一步（按优先级）
 
 1. **性能**：GPU 剔除 + indirect（`indirect_buffer` 已就绪未接）；LOD 单元生成移到后台；区块网格化仍主线程。
 2. **联机**：聊天；插值曲线（现为线性 mix）；`--host` 与 `mycraft-server` 逻辑重复，可抽 `ServerHost`。
-3. **Linux/WSL（可选）**：只作可选的 Linux 构建回归，不作为显卡/主力构建环境或验收门槛。WSL 默认无 NVIDIA ICD（验的是 llvmpipe）；仅当需要 Linux GPU 回归时再手动登记 `/usr/lib/wsl/lib` 的 ICD。
+3. **Linux/macOS（可选）**：由使用者在自己本机验证，不作为 Windows 验收门槛，也不绑定 WSL 或某个发行版。Linux 无独立显卡时可走软件渲染（如 llvmpipe）回归；macOS 使用 Vulkan/MoltenVK。
 4. **内容**：更多生物、物品栏拖拽/合成、区块级持久化、音频、HUD 的 Player ID/服务器 tick 仍是 0。
 
 ## 6. 踩坑记录（都会再遇到）
@@ -123,7 +122,7 @@ wsl -d Ubuntu -- bash /mnt/c/Dev/projects/mycraft/scripts/wsl-verify.sh
 
 - 自写 glTF 核心解析而非 assimp（体积/构建/只支持 2.0 够用）。
 - 关异常/RTTI：`std::expected` + JSON `accept()`；`std::format` 失败 terminate 属可接受。
-- 全静态：用户要求"除 libc 外全静态"；Windows static CRT，Linux glibc/musl 两档（musl 未实测）。
+- 发布链接边界：Windows 发布用真共享引擎 `MyCraft.dll`（第三方静态编入 DLL，CRT 动态 `/MD`，triplet `x64-windows-static-md`）。原因：静态引擎无法形成真实引擎库边界；而 `/MT` 下 exe 与 DLL 各有 CRT 堆，跨边界传递/分配释放 STL 对象不安全。代价是目标机需有对应 MSVC x64 运行库（不随包附带）；Linux/macOS 仍保留静态引擎，未实现同等共享库契约。
 - vk_raii + 删 volk：所有权清晰、少一层函数表；单次 staging 仍用即用即弃裸调用减少噪音。
 - 覆盖层 `blocks.bin` 而非区块持久化：改动少、回放简单；旧数据自动迁移。
 - 独立 `mycraft-server` 且保留 `--host`：方便专用服，同时单机可一键开房。
@@ -134,7 +133,7 @@ wsl -d Ubuntu -- bash /mnt/c/Dev/projects/mycraft/scripts/wsl-verify.sh
 ```powershell
 git -C C:\Dev\projects\mycraft status --short
 git -C C:\Dev\projects\mycraft log --oneline -5
-ctest --test-dir C:\Dev\projects\mycraft\build\clang -C RelWithDebInfo --parallel 1
-& C:\Dev\projects\mycraft\build\clang\RelWithDebInfo\mc-smoke.exe --headless
-& C:\Dev\projects\mycraft\build\clang\RelWithDebInfo\mc-smoke.exe --vulkan --headless
+ctest --test-dir C:\Dev\projects\mycraft\build\windows -C RelWithDebInfo --parallel 1
+& C:\Dev\projects\mycraft\build\windows\RelWithDebInfo\mc-smoke.exe --headless
+& C:\Dev\projects\mycraft\build\windows\RelWithDebInfo\mc-smoke.exe --vulkan --headless
 ```

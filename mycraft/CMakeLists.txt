@@ -244,6 +244,103 @@ if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
     target_link_libraries(mc INTERFACE mc-rhi mc-asset)
 endif()
 
+# ---- Windows 发布运行时：一个引擎 DLL ----
+# 静态模块仍然保留给引擎自测；最终两个可执行文件只链接这个 DLL。
+if(WIN32)
+    add_library(MyCraft SHARED ${CMAKE_CURRENT_SOURCE_DIR}/src/dll.cpp)
+    set(mc_engine_link_targets mc-core mc-data mc-window mc-imgui mc-rhi-impl)
+    if(MC_ENABLE_NET)
+        list(APPEND mc_engine_link_targets mc-net)
+    endif()
+    if(MC_ENABLE_RHI_GL)
+        list(APPEND mc_engine_link_targets mc-rhi-gl)
+    endif()
+    if(MC_ENABLE_RHI_VK)
+        list(APPEND mc_engine_link_targets mc-rhi-vk)
+    endif()
+    if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
+        list(APPEND mc_engine_link_targets mc-ui)
+    endif()
+    if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
+        list(APPEND mc_engine_link_targets mc-asset)
+    endif()
+    foreach(_mc_engine_target IN LISTS mc_engine_link_targets)
+        target_link_libraries(MyCraft PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${_mc_engine_target}>")
+    endforeach()
+    # 游戏层也直接调用 SDL 与 ImGui 的很大一部分 API；它们必须来自同一个 DLL，
+    # 不能由 exe 再静态链接第二份状态/堆。
+    target_link_libraries(MyCraft PRIVATE
+        "$<LINK_LIBRARY:WHOLE_ARCHIVE,SDL3::SDL3>"
+        "$<LINK_LIBRARY:WHOLE_ARCHIVE,imgui::imgui>"
+    )
+    set(mc_export_archives "")
+    foreach(_mc_export_target IN LISTS mc_engine_link_targets)
+        list(APPEND mc_export_archives "$<TARGET_FILE:${_mc_export_target}>")
+    endforeach()
+    list(APPEND mc_export_archives "$<TARGET_FILE:SDL3::SDL3>" "$<TARGET_FILE:SDL3_net::SDL3_net>" "$<TARGET_FILE:imgui::imgui>")
+    set(mc_exports_def "${CMAKE_CURRENT_BINARY_DIR}/MyCraft.exports.def")
+    add_custom_command(
+        OUTPUT "${mc_exports_def}"
+        COMMAND "${CMAKE_COMMAND}"
+            "-DNM=${CMAKE_NM}"
+            "-DARCHIVES=$<JOIN:${mc_export_archives},|>"
+            "-DOUTPUT=${mc_exports_def}"
+            -P "${PROJECT_SOURCE_DIR}/cmake/GenerateEngineExports.cmake"
+        DEPENDS ${mc_engine_link_targets} SDL3::SDL3 SDL3_net::SDL3_net imgui::imgui
+            "${PROJECT_SOURCE_DIR}/cmake/GenerateEngineExports.cmake"
+        COMMENT "Generating DLL export list from linked archives"
+        VERBATIM
+    )
+    target_sources(MyCraft PRIVATE "${mc_exports_def}")
+    target_compile_features(MyCraft PRIVATE cxx_std_23)
+    target_link_libraries(MyCraft PRIVATE project_options project_sanitizer)
+
+    add_library(mc-runtime INTERFACE)
+    target_link_libraries(mc-runtime INTERFACE MyCraft)
+    target_include_directories(mc-runtime INTERFACE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${Stb_INCLUDE_DIR}
+        "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>"
+        "$<TARGET_PROPERTY:SDL3_net::SDL3_net,INTERFACE_INCLUDE_DIRECTORIES>"
+        "$<TARGET_PROPERTY:imgui::imgui,INTERFACE_INCLUDE_DIRECTORIES>"
+    )
+    target_compile_definitions(mc-runtime INTERFACE
+        MC_ENABLE_CORE=1 MC_ENABLE_DATA=1
+        GLM_FORCE_DEPTH_ZERO_TO_ONE=1
+        MYCRAFT_ENGINE_VERSION="${MYCRAFT_ENGINE_VERSION}"
+        MYCRAFT_ENGINE_VERSION_MAJOR=${MYCRAFT_ENGINE_VERSION_MAJOR}
+        MYCRAFT_ENGINE_VERSION_MINOR=${MYCRAFT_ENGINE_VERSION_MINOR}
+        MYCRAFT_ENGINE_VERSION_PATCH=${MYCRAFT_ENGINE_VERSION_PATCH}
+    )
+    if(MC_ENABLE_NET)
+        target_compile_definitions(mc-runtime INTERFACE MC_ENABLE_NET=1)
+    endif()
+    if(MC_ENABLE_WINDOW)
+        target_compile_definitions(mc-runtime INTERFACE MC_ENABLE_WINDOW=1)
+    endif()
+    if(MC_ENABLE_IMGUI)
+        target_compile_definitions(mc-runtime INTERFACE MC_ENABLE_IMGUI=1)
+    endif()
+    if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
+        target_compile_definitions(mc-runtime INTERFACE MC_ENABLE_RHI=1)
+    endif()
+    if(MC_ENABLE_RHI_GL)
+        target_compile_definitions(mc-runtime INTERFACE MC_ENABLE_RHI_GL=1)
+    endif()
+    if(MC_ENABLE_RHI_VK)
+        target_compile_definitions(mc-runtime INTERFACE MC_ENABLE_RHI_VK=1)
+    endif()
+    if(MC_ENABLE_IMGUI AND (MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK))
+        target_compile_definitions(mc-runtime INTERFACE MC_ENABLE_UI=1)
+    endif()
+    if(MC_ENABLE_RHI_GL OR MC_ENABLE_RHI_VK)
+        target_compile_definitions(mc-runtime INTERFACE MC_ENABLE_ASSET=1)
+    endif()
+else()
+    add_library(mc-runtime INTERFACE)
+    target_link_libraries(mc-runtime INTERFACE mc)
+endif()
+
 # ============================================================
 # mc-smoke：RHI 冒烟测试（不参与游戏发布，只是"新引擎长什么样"的可运行样本）
 # 桌面端才有窗口与 GL 上下文，Android 上不构建。
@@ -252,7 +349,7 @@ if(NOT ANDROID AND MYCRAFT_BUILD_TESTS)
     add_executable(mc-smoke ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke_rhi.cpp)
     # project_options / project_sanitizer 要和其它可执行文件保持一致，否则冒烟的
     # 编译选项（/W4、/utf-8、优化级别）与 ASan 插桩都会和引擎库不一样。
-    target_link_libraries(mc-smoke PRIVATE mc project_options project_sanitizer)
+    target_link_libraries(mc-smoke PRIVATE mc-runtime project_options project_sanitizer)
 
     # ---- 冒烟测试的着色器：HLSL 源，DXC 出 Vulkan SPIR-V + OpenGL GLSL ----
     # 不用根目录那套给游戏资源目录（assets/shaders）的规则：测试要自己一份放可执行

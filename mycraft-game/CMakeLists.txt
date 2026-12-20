@@ -53,9 +53,10 @@
             ${CMAKE_CURRENT_SOURCE_DIR}/src/server/DensityFunctionJson.cpp
         )
         target_include_directories(mycraft PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+        set_target_properties(mycraft PROPERTIES OUTPUT_NAME MyCraftGame)
         # nlohmann_json 用来读写 level.json / settings.json——引擎的数据层把它当
         # PRIVATE 依赖，游戏侧要自己用就得显式链接。
-        target_link_libraries(mycraft PRIVATE mc nlohmann_json::nlohmann_json
+        target_link_libraries(mycraft PRIVATE mc-runtime nlohmann_json::nlohmann_json
                                                  project_options project_sanitizer)
         target_compile_definitions(mycraft PRIVATE MYCRAFT_VERSION="${PROJECT_VERSION}")
         # 25 个 TU，本轮 PCH 收益的主要来源。
@@ -310,9 +311,10 @@ add_executable(mycraft-server
     ${CMAKE_CURRENT_SOURCE_DIR}/src/server/DensityFunctionJson.cpp
 )
 target_include_directories(mycraft-server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+set_target_properties(mycraft-server PROPERTIES OUTPUT_NAME MyCraftGameServer)
 target_link_libraries(mycraft-server
     PRIVATE
-        mc
+        mc-runtime
         nlohmann_json::nlohmann_json
         project_options
         project_sanitizer

@@ -15,6 +15,8 @@
 
 ### 变更
 
+- Windows 运行期改为真正的引擎共享库边界：新增 `MyCraft` SHARED 目标与 `mycraft/src/dll.cpp` 导出锚点，由 `cmake/GenerateEngineExports.cmake` 扫描归档生成完整导出清单，把全部启用的引擎静态库与 SDL3/imgui 合为一个 `MyCraft.dll`；新增 `mc-runtime` 薄壳链接接口，入口不再静态复制引擎。客户端/服务端输出改名为 `MyCraftGame.exe` / `MyCraftGameServer.exe`（CMake target 仍为 `mycraft` / `mycraft-server`）；`mc-smoke` 与单测行为不变。Windows vcpkg 三元组由 `x64-windows-static` 改为 `x64-windows-static-md`、MSVC CRT 由静态改为动态（`/MD`），以避免 exe/DLL 双堆并让跨边界分配释放安全。`scripts/package.ps1` 与 `scripts/package.sh` 改为固定白名单，Windows 发布 zip 根只有 `assets/`、`MyCraft.dll`、`MyCraftGame.exe`、`MyCraftGameServer.exe`，不附文档、PDB、静态库或额外 DLL；缺项即失败并回读 zip 校验。Linux/macOS 仍保留静态引擎路径。
+
 - `vcpkg.json` 的 `builtin-baseline` 从 `5d68747adeb88f05aac8ca4d18d29e50296509b1` 升到
   `d07e37a8b507a250a09696253b41e1a82df0240e`：实际变动只有 **imgui 1.93.0 → 1.93.1** 与
   **SDL3 3.4.20 → 3.4.22** 两个补丁级升级；`egl-registry` 顺带由 2025-05-27 变为 2026-11-06（glad 生成
