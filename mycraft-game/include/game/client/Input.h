@@ -12,7 +12,7 @@
 
 namespace mg::client {
 
-// 一条输入命令只描述玩家想做什么；切换飞行、开背包、关闭菜单等副作用由调用方执行。
+// 一条输入命令只描述玩家想做什么；切换飞行、开背包、关闭菜单等副作用由 MyCraftClient 执行。
 struct InputCommand {
     enum class Kind : std::uint8_t {
         ToggleFly,
@@ -42,7 +42,7 @@ public:
     Input(const Input&) = delete;
     Input& operator=(const Input&) = delete;
 
-    // 只替换一个动作的绑定；动作名与键位字符串的解析由调用方负责。
+    // 只替换一个动作的绑定；动作名与键位字符串的解析由 MyCraftClient 负责。
     void setBinding(std::string_view action, mc::Key key);
     // 未绑定的动作返回 Unknown，供启动日志与按键匹配共用同一份表。
     [[nodiscard]] mc::Key keyFor(std::string_view action) const;

@@ -14,7 +14,7 @@ namespace mg::client {
 
 class ScreenStack;
 
-// 把 ImGui 的 GPU 资源与跨帧 UI 数据放在一起，让 GameApp 只负责编排生命周期和接入业务回调。
+// 把 ImGui 的 GPU 资源与跨帧 UI 数据放在一起，让 MyCraftClient 只负责编排生命周期和接入业务回调。
 class Ui {
 public:
     Ui() = default;

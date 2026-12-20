@@ -15,6 +15,7 @@
 
 ### 变更
 
+- 客户端去掉 `GameApp` 外壳，`MyCraftClient` 成为唯一组合根并直接持有全部状态、帧循环与失败回收；资产根只解析一次，原有初始化/更新/渲染/存档日志与退出顺序保持不变。
 - Windows 运行期改为真正的引擎共享库边界：新增 `MyCraft` SHARED 目标与 `mycraft/src/dll.cpp` 导出锚点，由 `cmake/GenerateEngineExports.cmake` 扫描归档生成完整导出清单，把全部启用的引擎静态库与 SDL3/imgui 合为一个 `MyCraft.dll`；新增 `mc-runtime` 薄壳链接接口，入口不再静态复制引擎。客户端/服务端输出改名为 `MyCraftGame.exe` / `MyCraftGameServer.exe`（CMake target 仍为 `mycraft` / `mycraft-server`）；`mc-smoke` 与单测行为不变。Windows vcpkg 三元组由 `x64-windows-static` 改为 `x64-windows-static-md`、MSVC CRT 由静态改为动态（`/MD`），以避免 exe/DLL 双堆并让跨边界分配释放安全。`scripts/package.ps1` 与 `scripts/package.sh` 改为固定白名单，Windows 发布 zip 根只有 `assets/`、`MyCraft.dll`、`MyCraftGame.exe`、`MyCraftGameServer.exe`，不附文档、PDB、静态库或额外 DLL；缺项即失败并回读 zip 校验。Linux/macOS 仍保留静态引擎路径。
 
 - `vcpkg.json` 的 `builtin-baseline` 从 `5d68747adeb88f05aac8ca4d18d29e50296509b1` 升到

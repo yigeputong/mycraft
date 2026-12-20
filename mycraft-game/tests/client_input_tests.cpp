@@ -23,7 +23,7 @@ using mg::client::Input;
 using mg::client::InputCommand;
 using Kind = InputCommand::Kind;
 
-// 与 GameApp 一样由外层解析默认表/用户覆盖后写入；输入层本身不认识动作名常量。
+// 与 MyCraftClient 一样由外层解析默认表/用户覆盖后写入；输入层本身不认识动作名常量。
 void bindDefaults(Input& input) {
     input.setBinding("MoveForward", mc::Key::W);
     input.setBinding("MoveBack", mc::Key::S);

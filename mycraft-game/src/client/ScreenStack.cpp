@@ -1,4 +1,4 @@
-// 顶层画面切换只是纯状态赋值；进入/离开画面的副作用由 GameApp 的回调执行。
+// 顶层画面切换只是纯状态赋值；进入/离开画面的副作用由 MyCraftClient 的回调执行。
 #include "game/client/ScreenStack.h"
 
 namespace mg::client {

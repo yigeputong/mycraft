@@ -27,7 +27,6 @@
             ${CMAKE_CURRENT_SOURCE_DIR}/src/client/FrameProfiler.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppSettings.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/AppOptions.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/app/GameRun.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/IconSheet.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/WorldStore.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/app/Pigs.cpp

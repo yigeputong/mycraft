@@ -64,13 +64,13 @@ ctest --test-dir build\windows -C RelWithDebInfo --output-on-failure  # 必须�
 | 引擎总入口/日志/文件/平台 | `mycraft/src/{init,log,file,platform}.cpp`、`platform_win.cpp`、`platform_other.cpp`，开关在 `include/MyCraft/config.hpp` |
 | RHI 接口 / GL / Vulkan | `include/MyCraft/rhi.hpp`、`src/{rhi,rhi_gl}.cpp`（GL 用 `backend_opengl.cpp`）、`src/backend_vulkan.cpp` + `vulkan_common.hpp`/`vulkan_swapchain.*`/`vma_raii.hpp` |
 | 贴图/着色器/glTF | `src/{asset,gltf}.cpp`、`include/MyCraft/{asset,gltf}.hpp`；shader 在 `mycraft-game/shaders/`（CMake `mc_add_shaders`） |
-| 场景合批/游戏循环调度 | `include/MyCraft/scene.hpp`、`mycraft-game/src/app/GameRun.cpp` |
+| 场景合批/游戏循环调度 | `include/MyCraft/scene.hpp`、`mycraft-game/src/client/MyCraftClient.cpp` |
 | 地形/光照/流式/LOD | `game/world/TerrainWorld.*`、`TerrainView.*`、`ChunkMesher.*`、`LodRenderer.*`/`LodMath.h`、`game/server/WorldGenerator.*` |
 | 存档/世界管理 | `game/app/{AppSettings,WorldStore}.cpp`（`level.json`/`player.json`/`blocks.bin`、`changes.json` 导入） |
-| 联机 | `game/net/Protocol.h`（v1 消息）、`net/NetSession.*`、`GameRun.cpp` 的 syncNetwork/updateEntities |
+| 联机 | `game/net/Protocol.h`（v1 消息）、`net/NetSession.*`、`MyCraftClient.cpp` 的 syncNetwork/updateEntities |
 | UI / 物品图标 / 语言 | `game/ui/Ui.cpp`、`game/world/{IconSheet,ModelRenderer,PlayerRenderer,ItemDropRenderer}.*`、`assets/lang/*.json`、`assets/data/**` |
 | 生物 | `game/entity/PigWorld.*`（AI/受击/掉落）、`game/world/ModelRenderer.*`+`gltf.*`（模型/动画） |
-| 两个入口 | `src/clientMain.cpp`（游戏，GameApp 剧本）、`src/serverMain.cpp`（无窗口专用服） |
+| 两个入口 | `src/clientMain.cpp`（游戏，MyCraftClient 组合根）、`src/serverMain.cpp`（无窗口专用服） |
 | 构建脚本 / CMake 模块 | `cmake/ProjectOptions.cmake`（选项与依赖查找）、`cmake/CompilerOptions.cmake`（`project_options`、警告/优化/架构基线）、`cmake/Sanitizers.cmake`（`project_sanitizer`）；根 `CMakeLists.txt` 只保留入口、全局设置和 include；`cmake/Pch.cmake`（`mc_enable_pch(<target>)` 挂预编译头）、`cmake/FindStb.cmake`（没有 CMake 包配置时按头文件找 stb）、`mycraft/include/MyCraft/pch.hpp`（预编译头本体）；另有 `mycraft/CMakeLists.txt` 的 WIN32 `MyCraft` 共享库/导出清单与 `mc-runtime` 薄壳接口、`mycraft/src/dll.cpp` 导出锚点、`cmake/GenerateEngineExports.cmake`（用 llvm-nm 收集静态归档符号生成 `.def`） |
 
 新增方块/物品：`mycraft-game/assets/data/` 下 JSON + `textures/block/*.png` + `lang` 键；方块行为在 `game/data/GameData.h`（`tile_*` 字段）。
@@ -85,14 +85,14 @@ ctest --test-dir build\windows -C RelWithDebInfo --output-on-failure  # 必须�
 - **预编译头（PCH）**：头文件是 `mycraft/include/MyCraft/pch.hpp`，**只放标准库 + glm**（第三方头会把自己的宏注入每个 TU，见 `docs/DEVELOPMENT.md` 9.3）。挂载统一走 `cmake/Pch.cmake` 的 `mc_enable_pch(<target>)`，当前 7 个 target：`mc-core`/`mc-asset`（`mycraft/CMakeLists.txt:76`、`:229`）、`mycraft`/`mycraft-server`/`mc-test-world`/`mc-test-entity`/`mc-test-pig`（`mycraft-game/CMakeLists.txt:52`、`:220`、`:116`、`:134`、`:163`）。`mc-imgui` 只剩 `src/imgui.cpp` 一个 TU，ImgUi 本体来自 vcpkg，故不挂 PCH。只有一个 `.cpp` 的 target 不挂（编 PCH 的开销抵不过省下的一次解析）。**每个 `.cpp` 仍必须写全自己用到的 include**——PCH 只是加速，不是 include 的来源。
 - **RHI**：`IDevice` 纯虚；句柄 `BufferRef/TextureRef/PipelineRef/...` 带 generation；Scene 层只依赖 `rhi.hpp`。GL 用 UBO binding 2 模拟 push constant，VK 用原生 push constant。
 - **Vulkan**：全量 Vulkan-Hpp `vk::raii`（instance/device/swapchain/VMA/命令池/描述符/同步对象/管线/采样器/view/surface/submit），**volk 已删**；Windows `/DELAYLOAD:vulkan-1.dll` + 运行期探测，缺 loader 自动回 GL；`MYCRAFT_VULKAN_GPU` 选卡，默认独显优先。单次命令缓冲用栈式 owner（可嵌套）。
-- **游戏**：`clientMain → GameApp`（`game/app/GameApp.hpp` + `GameRun.cpp`）；`GameApp` 持有全部状态，事件/更新/渲染/存档分层；模块 `AppSettings/AppOptions/WorldStore/IconSheet/Pigs/WorldSession`。
+- **游戏**：`clientMain → MyCraftClient`（`game/client/MyCraftClient.hpp` + `MyCraftClient.cpp`）；`MyCraftClient` 唯一持有引擎生命周期与全部客户端状态，事件/更新/渲染/存档分层；模块 `AppSettings/AppOptions/WorldStore/IconSheet/Pigs/WorldSession` 仍在 `game/app`。
 - **世界/存档**：种子重生成 + 覆盖层 `blocks.bin`（12B 头 +16B/格，原子替换，10s 自动存）；`player.json`；旧 `changes.json` 自动导入；**无区块级持久化**。
 - **联机**：1 字节消息类型 + 小端字段；host 权威（方块、掉落物、猪、玩家状态 20Hz）；加入补发快照；客户端位置插值 + Tab 名单；无聊天。
 - **规范**：平台/模块开关只允许在 `config.hpp`（`kPlatformXxx/kEnableXxx` constexpr）；错误用 `std::expected`；接口 `string_view/span`；`nlohmann::JSON_NOEXCEPTION` + `accept()` 预校验；`std::format` 失败 terminate。
 
 ## 4. 已完成（0.5.0 全部内容）
 
-地形流式/视距解耦 → 增量光照 → 水面动画 → captureFrame → 背包/暂停/HUD → 掉落物/手持/挥手 → 天空 → 猪模型/动画/AI/受击掉落 → 联机（玩家/方块/掉落物/猪）→ F3/F11 → 物品图标/最近邻 → LOD → AO/Mipmap/各向异性 → VSync/全屏热切 → 键位绑定 → 区块生成线程化（min fps 136→158）→ GameApp 拆分 → 静态发布/UTF-8/关异常/宏收敛 → vk_raii + 去 volk → Linux 构建/测试/软渲染 → 文档/CHANGELOG/发布。
+地形流式/视距解耦 → 增量光照 → 水面动画 → captureFrame → 背包/暂停/HUD → 掉落物/手持/挥手 → 天空 → 猪模型/动画/AI/受击掉落 → 联机（玩家/方块/掉落物/猪）→ F3/F11 → 物品图标/最近邻 → LOD → AO/Mipmap/各向异性 → VSync/全屏热切 → 键位绑定 → 区块生成线程化（min fps 136→158）→ GameApp 拆分（后在客户端模块化后合并回 MyCraftClient）→ 静态发布/UTF-8/关异常/宏收敛 → vk_raii + 去 volk → Linux 构建/测试/软渲染 → 文档/CHANGELOG/发布。
 
 ## 5. 已知问题 / 下一步（按优先级）
 
