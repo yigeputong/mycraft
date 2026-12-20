@@ -143,6 +143,10 @@ public:
     int GetHeight(int wx, int wz) const;
     bool IsSolidAt(int wx, int wy, int wz) const;
     int GetSurfaceY(int wx, int wz) const;
+    // 陆地气候盆地（cont >= -0.10）被湖/河切到海平面以下：内陆淡水，不属于海洋群落。
+    bool IsInlandWater(int wx, int wz) const;
+    // 地表温度气候值（仅诊断/选择群落参考，不参与渲染色调）。
+    float GetTemperature(int wx, int wz) const;
 
     void LoadBiomeRules(const std::vector<BiomeRule>& rules);
 
@@ -173,9 +177,14 @@ private:
 
     DFPtr m_finalDensity;
     DFPtr m_caveDensity;
+    // 默认地表由三维密度网格改为气候参数驱动的解析高度场；
+    // 显式加载旧 density JSON 时才回到 m_finalDensity 路径。
+    bool m_naturalTerrain = true;
 
     // 默认硬编码密度（构造时调用；JSON 加载会覆盖）
     void BuildDefaultDensity();
+    // 气候 → 连续高度场（海洋盆地 / 海岸 / 平原 / 丘陵 / 山脊）。
+    float ComputeNaturalHeight(int wx, int wz) const;
 
     Biome DetermineBiome(const ChunkGenContext::DensityParams& p, int surfaceY) const;
     BlockId ApplySurfaceRule(Biome biome, int surfaceY, bool nearWater) const;

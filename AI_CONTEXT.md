@@ -19,7 +19,7 @@
 # CMake 探测默认编译器（通常 MSVC/cl）；普通 PowerShell 可能需先进入 Visual Studio 开发环境
 cmake --preset windows
 cmake --build build\windows --config RelWithDebInfo --parallel 1
-ctest --test-dir build\windows -C RelWithDebInfo --output-on-failure  # 必须带 -C，22 项
+ctest --test-dir build\windows -C RelWithDebInfo --output-on-failure  # 必须带 -C，23 项
 .\build\windows\RelWithDebInfo\mc-smoke.exe --headless               # 应输出 ui : ok / pixels : ok
 .\build\windows\RelWithDebInfo\mc-smoke.exe --vulkan --headless
 .\build\windows\RelWithDebInfo\MyCraftGame.exe --play --headless --frames 8 --vulkan --screenshot shot.png
@@ -27,7 +27,7 @@ ctest --test-dir build\windows -C RelWithDebInfo --output-on-failure  # 必须�
 
 显式工具链/ASan/headless 与全部旧 buildPresets 已迁进本地 `CMakeUserPresets.json`（被忽略，不入库）；保留该文件时旧名与原目录照常可用，例如本机 `windows-clang` 仍指向 `build\clang`，`cmake --build --preset windows-clang-relwithdebinfo` 仍有效。本机验收也使用这套旧名；并行构建的 `--parallel 1` 对 clang-cl 尤其必要（并发会 OOM）。Linux/macOS 为可选的平台预设（`linux`/`macos`，CMake 探测该平台默认编译器），用法见 `docs/PLATFORMS.md`，由使用者自行验证，不属于 Windows 验收门槛。
 
-- 期望基线：构建 **0 warning**；`ctest` **22/22**；smoke GL/VK `ui : ok`、`pixels : ok`；截图 1280x720。
+- 期望基线：构建 **0 warning**；`ctest` **23/23**；smoke GL/VK `ui : ok`、`pixels : ok`；截图 1280x720。
 - **验收配置统一为 RelWithDebInfo**：依据 `AGENTS.md:18` 与 `AGENTS.md:42` 都写的是 `-C RelWithDebInfo`（Release 只用于打包出包，见本节下面那条 `scripts/package.ps1`）。
 - `clang-tidy`：`.clang-tidy` 只开缺陷类（bugprone/performance/concurrency/clang-analyzer/cert）。
   **基线只剩约定排除项**——历史数字如下（2026-12-13 首测）：`clang-tidy -p build\iwyu <file.cpp>`（`build\iwyu` 是 PCH 关闭的
@@ -87,6 +87,7 @@ ctest --test-dir build\windows -C RelWithDebInfo --output-on-failure  # 必须�
 - **Vulkan**：全量 Vulkan-Hpp `vk::raii`（instance/device/swapchain/VMA/命令池/描述符/同步对象/管线/采样器/view/surface/submit），**volk 已删**；Windows `/DELAYLOAD:vulkan-1.dll` + 运行期探测，缺 loader 自动回 GL；`MYCRAFT_VULKAN_GPU` 选卡，默认独显优先。单次命令缓冲用栈式 owner（可嵌套）。
 - **游戏**：`clientMain → MyCraftClient`（`game/client/MyCraftClient.hpp` + `MyCraftClient.cpp`）；`MyCraftClient` 唯一持有引擎生命周期与全部客户端状态，事件/更新/渲染/存档分层；模块 `AppSettings/AppOptions/WorldStore/IconSheet/Pigs/WorldSession` 仍在 `game/app`。
 - **世界/存档**：种子重生成 + 覆盖层 `blocks.bin`（12B 头 +16B/格，原子替换，10s 自动存）；`player.json`；旧 `changes.json` 自动导入；**无区块级持久化**。
+- **自然地形生成**：默认路径（`WorldGenerator.cpp::ComputeNaturalHeight`）已由旧 3D 密度改为多噪声气候解析高度：域扭曲的温/湿/大陆性/侵蚀驱动海洋 `30→61`、海岸/平原 `67..79`、中频起伏丘陵与折叠山脊（实测最高约 150–156，雪线来自高度/温度）；另用独立中频零等值线切河谷、宽噪声压平并下切内陆湖盆至 `SEA_LEVEL=64` 以下，低于 64 的自然水柱统一填 `water`，未改 `--pool` 之外的任何玩法；`IsInlandWater` 用于 survey 区分陆地气候盆地水与海水。显式 `LoadFromJson(density)` 仍回退旧 `m_finalDensity`。方块集合有限：无 gravel/deepslate/terracotta/sandstone 资源时对应规则占位为 stone/sand（不伪称全量原版）。`mc-test-terrain-generation` 5 条契约测试覆盖高度谱/三 seed 水柱/内陆湖计数/层序/确定性/树冠/耗时，survey 输出用 `MC_TERRAIN_SURVEY=1` 跑测试查看。
 - **联机**：1 字节消息类型 + 小端字段；host 权威（方块、掉落物、猪、玩家状态 20Hz）；加入补发快照；客户端位置插值 + Tab 名单；无聊天。
 - **地形外观**：`TerrainView` 图集按色板调色，`ChunkMesher` 通过顶点 `light.z` 传草侧面叠加层号+1；`terrain/water/lod` 共享 72..190 距离雾，`sky.frag` 与 `Renderer.cpp` 共用日照强度公式；`--photo` 仅用于无 HUD/手持取景，`--pool` 只在临时世界照片模式生成沙岸水池，不写存档、不影响普通游玩。
 - **规范**：平台/模块开关只允许在 `config.hpp`（`kPlatformXxx/kEnableXxx` constexpr）；错误用 `std::expected`；接口 `string_view/span`；`nlohmann::JSON_NOEXCEPTION` + `accept()` 预校验；`std::format` 失败 terminate。

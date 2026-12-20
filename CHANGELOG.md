@@ -15,6 +15,7 @@
 
 ### 变更
 
+- 地形生成：默认 overworld 路径改用多噪声气候（域扭曲温/湿/大陆性/侵蚀）连续解析高度场，生成海洋、沙滩海岸、平原/森林、沙漠、寒冷雪地、裸岩雪峰/高山，独立河谷/内陆湖盆自然下切到海平面以下并填水；气候决定群落、坡度露岩与地表层（草上土下石、沙滩/海底沙、雪线/高山裸岩），树冠留在区块内且完整。新增 `mc-test-terrain-generation` 契约/尺度和区块计时测试；普通游玩与存档覆盖格式未变，旧世界地形按新种子生成。
 - 地形视觉调整：校准草/叶/水色板，新增原创灰度+alpha 的草方块侧面草沿叠加贴图；地形/水面/LOD 着色器改用分面方向明暗、柔和 AO、与天空日照一致的远景雾，水面改为蓝绿半透明、视角相关透明度与细波纹；新增 `--photo` 纯场景截图（隐藏 HUD 与手持），照片模式下接入 `--tp/--look/--fly/--tod/--time` 与 `--pool` 沙岸水池取景，普通游玩行为不变。
 - 客户端去掉 `GameApp` 外壳，`MyCraftClient` 成为唯一组合根并直接持有全部状态、帧循环与失败回收；资产根只解析一次，原有初始化/更新/渲染/存档日志与退出顺序保持不变。
 - Windows 运行期改为真正的引擎共享库边界：新增 `MyCraft` SHARED 目标与 `mycraft/src/dll.cpp` 导出锚点，由 `cmake/GenerateEngineExports.cmake` 扫描归档生成完整导出清单，把全部启用的引擎静态库与 SDL3/imgui 合为一个 `MyCraft.dll`；新增 `mc-runtime` 薄壳链接接口，入口不再静态复制引擎。客户端/服务端输出改名为 `MyCraftGame.exe` / `MyCraftGameServer.exe`（CMake target 仍为 `mycraft` / `mycraft-server`）；`mc-smoke` 与单测行为不变。Windows vcpkg 三元组由 `x64-windows-static` 改为 `x64-windows-static-md`、MSVC CRT 由静态改为动态（`/MD`），以避免 exe/DLL 双堆并让跨边界分配释放安全。`scripts/package.ps1` 与 `scripts/package.sh` 改为固定白名单，Windows 发布 zip 根只有 `assets/`、`MyCraft.dll`、`MyCraftGame.exe`、`MyCraftGameServer.exe`，不附文档、PDB、静态库或额外 DLL；缺项即失败并回读 zip 校验。Linux/macOS 仍保留静态引擎路径。

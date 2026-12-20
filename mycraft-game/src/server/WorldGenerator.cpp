@@ -18,68 +18,17 @@ namespace mg::server {
 // 原版气候参数精确常量与查表矩阵 (基于 OverworldBiomeBuilder 26.2)
 // ============================================================
 namespace MCBiomeParams {
-// 温度 5 带
-constexpr float TEMPS[6] = {-1.0f, -0.45f, -0.15f, 0.2f, 0.55f, 1.0f};
-// 湿度 5 带
-constexpr float HUMIDS[6] = {-1.0f, -0.35f, -0.1f, 0.1f, 0.3f, 1.0f};
-// 侵蚀度 7 带
-constexpr float EROSIONS[8] = {-1.0f, -0.78f, -0.375f, -0.2225f, 0.05f, 0.45f, 0.55f, 1.0f};
-
-// 大陆性阈值
-constexpr float CONT_MUSHROOM = -1.05f;
-constexpr float CONT_DEEP_OCEAN = -0.455f;
-constexpr float CONT_OCEAN = -0.19f;
-constexpr float CONT_COAST = -0.11f;
-constexpr float CONT_NEAR_INLAND = 0.03f;
-constexpr float CONT_MID_INLAND = 0.3f;
-
-// 怪异度 (Weirdness) 切片阈值
-// constexpr float W_VALLEY = 0.05f;
-// constexpr float W_LOW_START = 0.26666668f;
-// constexpr float W_MID_START = 0.4f;
-// constexpr float W_HIGH_START = 0.56666666f;
-// constexpr float W_PEAK_START = 0.7666667f;
-// constexpr float W_PEAK_END = 0.93333334f;
-
-// 基础群系查表 (行: 温度 0~4, 列: 湿度 0~4)
-constexpr Biome MIDDLE_BIOMES[5][5] = {{Biome::Snow, Biome::Snow, Biome::Snow, Biome::Snow, Biome::Snow},
-                                       {Biome::Plains, Biome::Plains, Biome::Forest, Biome::Forest, Biome::Forest},
-                                       {Biome::Forest, Biome::Plains, Biome::Forest, Biome::Forest, Biome::Forest},
-                                       {Biome::Plains, Biome::Plains, Biome::Forest, Biome::Jungle, Biome::Jungle},
-                                       {Biome::Desert, Biome::Desert, Biome::Desert, Biome::Desert, Biome::Desert}};
-
-// 高原群系查表
-constexpr Biome PLATEAU_BIOMES[5][5] = {
-    {Biome::Snow, Biome::Snow, Biome::Snow, Biome::Snow, Biome::Snow},
-    {Biome::Plains, Biome::Plains, Biome::Forest, Biome::Forest, Biome::Forest},
-    {Biome::Plains, Biome::Plains, Biome::Plains, Biome::Plains, Biome::Forest},
-    {Biome::Plains, Biome::Plains, Biome::Forest, Biome::Forest, Biome::Jungle},
-    {Biome::Badlands, Biome::Badlands, Biome::Badlands, Biome::Badlands, Biome::Badlands}};
-
-// 破碎/高山群系查表
-constexpr Biome SHATTERED_BIOMES[5][5] = {
-    {Biome::Mountain, Biome::Mountain, Biome::Mountain, Biome::Mountain, Biome::Mountain},
-    {Biome::Mountain, Biome::Mountain, Biome::Mountain, Biome::Mountain, Biome::Mountain},
-    {Biome::Mountain, Biome::Mountain, Biome::Mountain, Biome::Mountain, Biome::Mountain},
-    {Biome::Mountain, Biome::Mountain, Biome::Mountain, Biome::Mountain, Biome::Mountain},
-    {Biome::Mountain, Biome::Mountain, Biome::Mountain, Biome::Mountain, Biome::Mountain}};
-
 // 1. 原版 peaksAndValleys 折返公式（决定山脉与河谷）
 inline float PeaksAndValleys(float weirdness) {
     return -(std::abs(std::abs(weirdness) - 0.6666667f) - 0.33333334f) * 3.0f;
 }
 
-// 2. 原版 offset 主干点 (根据 TerrainProvider.overworldOffset)
+// 旧回退密度路径仍使用简化 offset/factor 样条；默认自然高度不再读取它们。
 static constexpr SplinePoint kVanillaOffsetSpline[] = {
-    {-1.10f, 0.044f}, {-1.02f, -0.2222f}, {-0.51f, -0.2222f},
-    {-0.44f, -0.12f}, {-0.18f, -0.12f},   {-0.16f, -0.08f},  // 近似代替 beachSpline
-    {-0.10f, -0.02f}, {0.25f, 0.1f},      {1.00f, 0.4f}      // 近似代替 lowSpline 和 highSpline
-};
-
-// 3. 原版 factor 主干点
+    {-1.10f, 0.044f}, {-1.02f, -0.2222f}, {-0.51f, -0.2222f}, {-0.44f, -0.12f}, {-0.18f, -0.12f}, {-0.16f, -0.08f},
+    {-0.10f, -0.02f}, {0.25f, 0.1f}, {1.00f, 0.4f}};
 static constexpr SplinePoint kVanillaFactorSpline[] = {{-0.19f, 3.95f}, {-0.15f, 6.25f}, {-0.10f, 5.47f},
                                                        {0.03f, 5.08f},  {0.06f, 4.69f},  {1.00f, 4.69f}};
-
 }  // namespace MCBiomeParams
 
 // ============================================================
@@ -482,8 +431,10 @@ void TerrainGenerator::LoadFromJson(const nlohmann::json& j) {
         LoadConfigFromJson(j.at("config"));
     if (j.contains("biomes"))
         LoadBiomeRulesFromJson(j.at("biomes"));
-    if (j.contains("density"))
+    if (j.contains("density")) {
         m_finalDensity = DensityJsonFactory::Create(j.at("density"), m_noise);
+        m_naturalTerrain = false;
+    }
     if (j.contains("caveDensity"))
         m_caveDensity = DensityJsonFactory::Create(j.at("caveDensity"), m_noise);
 }
@@ -499,6 +450,9 @@ Biome TerrainGenerator::GetBiome(int wx, int wz) const {
 }
 
 int TerrainGenerator::GetHeight(int wx, int wz) const {
+    if (m_naturalTerrain) {
+        return static_cast<int>(std::floor(ComputeNaturalHeight(wx, wz)));
+    }
     for (int ly = CHUNK_SIZE_Y - 1; ly >= 0; --ly) {
         if (m_finalDensity->Compute(static_cast<float>(wx), static_cast<float>(ly), static_cast<float>(wz)) > 0.0f) {
             return ly;
@@ -510,6 +464,9 @@ int TerrainGenerator::GetHeight(int wx, int wz) const {
 bool TerrainGenerator::IsSolidAt(int wx, int wy, int wz) const {
     if (wy < 0 || wy >= CHUNK_SIZE_Y)
         return false;
+    if (m_naturalTerrain) {
+        return wy <= GetHeight(wx, wz) && wy != 0;
+    }
     if (m_finalDensity->Compute(static_cast<float>(wx), static_cast<float>(wy), static_cast<float>(wz)) <= 0.0f) {
         return false;
     }
@@ -531,6 +488,21 @@ void TerrainGenerator::GeneratePhase_BiomeAndDensity(ChunkGenContext& ctx) const
     const int baseZ = ctx.cz * CHUNK_SIZE_Z;
     ctx.baseX = baseX;
     ctx.baseZ = baseZ;
+
+    if (m_naturalTerrain) {
+        for (int lx = 0; lx < 16; ++lx) {
+            for (int lz = 0; lz < 16; ++lz) {
+                const int wx = baseX + lx;
+                const int wz = baseZ + lz;
+                ctx.params2D[lx][lz] = ComputeParams(wx, wz);
+                const int surfaceY = GetHeight(wx, wz);
+                ctx.surfaceYs[lx][lz] = surfaceY;
+                ctx.localBiomes[lx][lz] = DetermineBiome(ctx.params2D[lx][lz], surfaceY);
+            }
+        }
+        ctx.currentPhase = GenPhase::TerrainBlocks;
+        return;
+    }
 
     for (int gx = 0; gx < ChunkGenContext::GX; ++gx) {
         int wx = baseX - 2 + gx * ChunkGenContext::STEP_XZ;
@@ -578,6 +550,68 @@ void TerrainGenerator::GeneratePhase_TerrainBlocks(ChunkGenContext& ctx) const {
     Chunk& chunk = *ctx.chunk;
     chunk.chunk_x = ctx.cx;
     chunk.chunk_z = ctx.cz;
+
+    if (m_naturalTerrain) {
+        for (int lx = 0; lx < CHUNK_SIZE_X; ++lx) {
+            for (int lz = 0; lz < CHUNK_SIZE_Z; ++lz) {
+                const int wx = ctx.baseX + lx;
+                const int wz = ctx.baseZ + lz;
+                const int surfaceY = ctx.surfaceYs[lx][lz];
+                const Biome biome = ctx.localBiomes[lx][lz];
+                const bool underwater = surfaceY < SEA_LEVEL;
+                // 邻域高差表示坡度；陡坡裸露岩层，缓坡保留气候对应的表土。
+                const int slope = std::max({std::abs(GetHeight(wx + 1, wz) - GetHeight(wx - 1, wz)),
+                                            std::abs(GetHeight(wx, wz + 1) - GetHeight(wx, wz - 1)), 0}) /
+                                  2;
+                for (int ly = 0; ly < CHUNK_SIZE_Y; ++ly) {
+                    BlockId type = AIR_ID;
+                    if (ly > surfaceY) {
+                        if (underwater && ly <= SEA_LEVEL) {
+                            type = ID_WATER;
+                        } else if (!underwater && ly == surfaceY + 1 && surfaceY >= SEA_LEVEL) {
+                            const BlockId ground = chunk.blocks[ChunkIndex(lx, surfaceY, lz)];
+                            if (ground == ID_GRASS) {
+                                const std::uint32_t mix = static_cast<std::uint32_t>(wx) * 73856093U ^
+                                                          static_cast<std::uint32_t>(wz) * 19349663U;
+                                const std::uint32_t r = mix % 100U;
+                                if (biome == Biome::Forest || biome == Biome::FlowerForest) {
+                                    type = r < 18 ? ID_TALLGRASS : (r < 21 ? ID_POPPY : AIR_ID);
+                                } else {
+                                    type = r < 10 ? ID_TALLGRASS : (r < 13 ? ID_POPPY : (r < 16 ? ID_DANDELION : AIR_ID));
+                                }
+                            }
+                        }
+                    } else if (ly == 0) {
+                        type = ID_BEDROCK;
+                    } else if (ly <= 3 && ((wx * 31 + ly * 17 + wz * 13) & 255) < ly * 25) {
+                        type = ID_BEDROCK;
+                    } else if (ly < surfaceY - 4) {
+                        type = ID_STONE;
+                        type = OreForPosition(wx, ly, wz, type);
+                    } else if (ly < surfaceY) {
+                        type = ApplySubSurfaceRule(biome, surfaceY, ly, underwater);
+                    } else {
+                        type = ApplySurfaceRule(biome, surfaceY, underwater);
+                        // 陡坡或高山雪线以上裸岩；避免整座雪山纯白。
+                        if (!underwater && slope >= 3 && ly > SEA_LEVEL + 2) {
+                            if (type == ID_GRASS || type == ID_SNOW || type == ID_SAND) {
+                                type = biome == Biome::Mountain || biome == Biome::StonyPeaks ||
+                                               biome == Biome::IceSpikes
+                                           ? ID_STONE
+                                           : type;
+                            }
+                        }
+                        if (biome == Biome::StonyPeaks) {
+                            type = (slope <= 1 && surfaceY >= 142) ? ID_SNOW : ID_STONE;
+                        }
+                    }
+                    chunk.blocks[ChunkIndex(lx, ly, lz)] = type;
+                }
+            }
+        }
+        ctx.currentPhase = GenPhase::Features;
+        return;
+    }
 
     static thread_local float colDensity[CHUNK_SIZE_Y];
     static thread_local float colCave[CHUNK_SIZE_Y];
@@ -687,37 +721,64 @@ Chunk TerrainGenerator::GenerateChunk(int cx, int cz) const {
 // 内部实现：群系判定与地形参数
 // ============================================================
 ChunkGenContext::DensityParams TerrainGenerator::ComputeParams(int wx, int wz) const {
-    constexpr float WARP_FREQ = 0.0055f;
-    constexpr float WARP_AMP = 70.0f;
-
-    float warpX = m_noise.Fractal2D(static_cast<float>(wx) * WARP_FREQ + 11000.0f,
-                                    static_cast<float>(wz) * WARP_FREQ + 11000.0f, 2) *
-                  WARP_AMP;
-    float warpZ = m_noise.Fractal2D(static_cast<float>(wx) * WARP_FREQ + 12000.0f,
-                                    static_cast<float>(wz) * WARP_FREQ + 12000.0f, 2) *
-                  WARP_AMP;
-
-    float sx = static_cast<float>(wx) + warpX;
-    float sz = static_cast<float>(wz) + warpZ;
-
+    // 多噪声气候场：不同波长/相位避免温湿度与大陆性绑在一起；小域扭曲只打散直角等值线。
+    const float fwx = static_cast<float>(wx);
+    const float fwz = static_cast<float>(wz);
+    const float warpX = m_noise.Fractal2D(fwx * 0.00085F + 10123.0F, fwz * 0.00085F + 10777.0F, 3) * 42.0F;
+    const float warpZ = m_noise.Fractal2D(fwx * 0.00085F + 12771.0F, fwz * 0.00085F + 13331.0F, 3) * 42.0F;
+    const float sx = fwx + warpX;
+    const float sz = fwz + warpZ;
     ChunkGenContext::DensityParams p;
-    p.temp = std::clamp(m_noise.Fractal2D(sx * m_config.tempFreq + 1500.0f, sz * m_config.tempFreq + 1500.0f, 3) * 3.0f,
-                        -1.0f, 1.0f);
-    p.humid = std::clamp(
-        m_noise.Fractal2D(sx * m_config.humidFreq + 3000.0f, sz * m_config.humidFreq + 3000.0f, 3) * 2.5f, -1.0f, 1.0f);
-
-    // ★ 关键修复：限制 cont 的范围，防止样条极值把地形抬飞
-    float rawCont = m_noise.Fractal2D(sx * m_config.contFreq + 5000.0f, sz * m_config.contFreq + 5000.0f, 4) * 4.0f;
-    rawCont += m_config.oceanOffset;
-    p.cont = std::clamp(rawCont, -1.0f, 1.0f);
-
-    p.erosion = std::clamp(
-        m_noise.Fractal2D(sx * m_config.erosionScale + 7000.0f, sz * m_config.erosionScale + 7000.0f, 3) * 2.5f, -1.0f,
-        1.0f);
-    p.weirdness = m_noise.Fractal2D(sx * 0.0045f + 9000.0f, sz * 0.0045f + 9000.0f, 2);
-    p.depth = 0.0f;
+    p.temp = std::clamp(m_noise.Fractal2D(sx * 0.00095F + 11003.0F, sz * 0.00095F + 13007.0F, 3) * 4.2F, -1.0F, 1.0F);
+    p.humid = std::clamp(m_noise.Fractal2D(sx * 0.00125F + 16001.0F, sz * 0.00125F + 17011.0F, 3) * 4.2F, -1.0F, 1.0F);
+    p.cont = std::clamp(m_noise.Fractal2D(sx * 0.00055F + 5101.0F, sz * 0.00055F + 5209.0F, 4) * 4.6F - 0.06F, -1.0F, 1.0F);
+    p.erosion = std::clamp(m_noise.Fractal2D(sx * 0.0011F + 7103.0F, sz * 0.0011F + 7307.0F, 3) * 4.2F, -1.0F, 1.0F);
+    p.weirdness = std::clamp(m_noise.Fractal2D(sx * 0.00155F + 19001.0F, sz * 0.00155F + 21013.0F, 3) * 4.2F, -1.0F, 1.0F);
+    p.depth = 0.0F;
     return p;
 }
+
+float TerrainGenerator::ComputeNaturalHeight(int wx, int wz) const {
+    const ChunkGenContext::DensityParams p = ComputeParams(wx, wz);
+    const float sx = static_cast<float>(wx);
+    const float sz = static_cast<float>(wz);
+    float h = 0.0F;
+    if (p.cont < -0.45F) {
+        h = 30.0F + Smoothstep(-1.0F, -0.45F, p.cont) * 13.0F;
+    } else if (p.cont < -0.18F) {
+        h = 43.0F + (p.cont + 0.45F) / 0.27F * 18.0F;
+    } else if (p.cont < -0.10F) {
+        h = 61.0F + (p.cont + 0.18F) / 0.08F * 6.0F;
+    } else {
+        h = 67.0F + Smoothstep(-0.10F, 0.55F, p.cont) * 7.0F + Smoothstep(0.45F, 1.0F, p.cont) * 5.0F;
+    }
+    const float land = Smoothstep(-0.10F, 0.06F, p.cont);
+    const float lakeN = m_noise.Fractal2D(sx * 0.0062F + 35023.0F, sz * 0.0062F + 36007.0F, 3);
+    const float lakeMask = Smoothstep(0.10F, 0.24F, lakeN);
+    const float rolling = m_noise.Fractal2D(sx * 0.0042F + 23003.0F, sz * 0.0042F + 24007.0F, 4);
+    const float detail = m_noise.Fractal2D(sx * 0.016F + 26003.0F, sz * 0.016F + 27011.0F, 3);
+    // 湖盆压平局部起伏，让内陆低地真正落到海平面下形成封闭水面，而不是只在大陆边缘出现水。
+    h += land * (rolling * 36.0F + detail * 8.0F) * (1.0F - lakeMask * 0.94F);
+    // 低侵蚀 + 内陆：山脊。脊线来自中频折叠噪声，不是按离出生点距离摆的环。
+    const float mountain = Smoothstep(0.28F, -0.45F, p.erosion) * Smoothstep(-0.08F, 0.12F, p.cont);
+    const float ridgeNoise = m_noise.Fractal2D(sx * 0.0029F + 29009.0F, sz * 0.0029F + 30013.0F, 4);
+    float ridge = std::clamp(1.0F - std::abs(ridgeNoise) * 3.0F, 0.0F, 1.0F);
+    ridge = ridge * ridge;
+    const float crag = m_noise.Fractal2D(sx * 0.0105F + 31013.0F, sz * 0.0105F + 32003.0F, 3);
+    h += mountain * (ridge * ridge * 66.0F + ridge * crag * 18.0F);
+    // 陆地水：河谷沿独立中频噪声的零等值线切低；湖盆是低洼处独立宽噪声的高值凹地。
+    const float riverN = m_noise.Fractal2D(sx * 0.0023F + 33013.0F, sz * 0.0023F + 34019.0F, 3);
+    const float river = 1.0F - Smoothstep(0.0F, 0.105F, std::abs(riverN));
+    h -= river * Smoothstep(-0.02F, 0.10F, p.cont) * 24.0F;
+    const float inlandLake = lakeMask * (1.0F - mountain * 0.85F) * land;
+    h -= inlandLake * 19.0F;
+    return std::clamp(h, 4.0F, static_cast<float>(CHUNK_SIZE_Y - 8));
+}
+bool TerrainGenerator::IsInlandWater(int wx, int wz) const {
+    return GetSurfaceY(wx, wz) < SEA_LEVEL && ComputeParams(wx, wz).cont >= -0.10F;
+}
+
+float TerrainGenerator::GetTemperature(int wx, int wz) const { return ComputeParams(wx, wz).temp; }
 
 float TerrainGenerator::ComputeDensity(int wx, int wy, int wz, const ChunkGenContext::DensityParams& p) const {
     float offset = SampleSpline(kOffsetSpline, std::size(kOffsetSpline), p.cont);
@@ -748,262 +809,69 @@ float TerrainGenerator::ComputeDensity(int wx, int wy, int wz, const ChunkGenCon
 // ============================================================
 // 在 WorldGenerator.cpp 中
 
-Biome TerrainGenerator::DetermineBiome(const ChunkGenContext::DensityParams& p, int /*surfaceY*/) const {
-    using namespace MCBiomeParams;
-
-    auto getIndex = [](float val, const float* thresholds, int count) {
-        for (int i = 0; i < count; ++i) {
-            if (val < thresholds[i + 1])
-                return i;
-        }
-        return count - 1;
-    };
-
-    int t = getIndex(p.temp, TEMPS, 5);
-    int h = getIndex(p.humid, HUMIDS, 5);
-    int ero = getIndex(p.erosion, EROSIONS, 7);
-    float w = p.weirdness;
-
-    // 1. 离岸群系 (海洋、蘑菇岛)
-    if (p.cont < CONT_MUSHROOM)
-        return Biome::Swamp;  // 原版蘑菇岛暂用沼泽代替
-    if (p.cont < CONT_DEEP_OCEAN) {
-        if (t == 0)
-            return Biome::Snow;  // 冰冻深海
-        return Biome::DeepOcean;
+Biome TerrainGenerator::DetermineBiome(const ChunkGenContext::DensityParams& p, int surfaceY) const {
+    // 气候 → 大类的简化忠实子集：海洋/岸带先由水面高度决定，陆地上再由温度、湿度、
+    // 侵蚀与高度选植被；不再用旧版 5x5 表强套在抬高的海底上。
+    if (surfaceY < SEA_LEVEL) {
+        return (surfaceY <= 46 || p.cont < -0.55F) ? Biome::DeepOcean : Biome::Ocean;
     }
-    if (p.cont < CONT_OCEAN) {
-        if (t == 0)
-            return Biome::Snow;  // 冰冻海洋
-        return Biome::Ocean;
+    const bool mountain = surfaceY >= 112 || (p.erosion < -0.52F && surfaceY >= 98);
+    if (mountain) {
+        return (surfaceY >= 132 || p.erosion < -0.68F) ? Biome::StonyPeaks : Biome::Mountain;
     }
-
-    // 2. 内陆群系切片 (按照 Weirdness 划分层级)
-    // 辅助查表函数
-    auto pickMiddle = [&](int ti, int hi) -> Biome { return MIDDLE_BIOMES[ti][hi]; };
-    auto pickPlateau = [&](int ti, int hi) -> Biome { return PLATEAU_BIOMES[ti][hi]; };
-    auto pickShattered = [&](int ti, int hi) -> Biome { return SHATTERED_BIOMES[ti][hi]; };
-    auto pickPeak = [&](int ti, int /*hi*/) -> Biome {
-        if (ti <= 2)
-            return (w < 0) ? Biome::Snow : Biome::StonyPeaks;  // Jagged/Frozen peaks
-        if (ti == 3)
-            return Biome::StonyPeaks;
-        return Biome::Badlands;
-    };
-    auto pickSlope = [&](int ti, int hi) -> Biome {
-        if (ti >= 3)
-            return pickPlateau(ti, hi);
-        return Biome::Mountain;  // 原版是 Snowy Slopes / Grove
-    };
-    auto pickBeach = [&](int ti) -> Biome {
-        if (ti == 0)
-            return Biome::Snow;
-        if (ti == 4)
-            return Biome::Desert;
-        return Biome::Beach;
-    };
-
-    // --- 切片边界判定 ---
-    float absW = FastAbs(w);
-
-    // Valleys (河流) [-0.05, 0.05]
-    if (absW < 0.05f) {
-        if (p.cont < CONT_NEAR_INLAND)
-            return (t == 0) ? Biome::Snow : Biome::Ocean;  // 原版 River
-        if (p.cont < CONT_MID_INLAND) {
-            if (t >= 1 && t <= 2)
-                return Biome::Swamp;
-            if (t >= 3)
-                return Biome::MangroveSwamp;
-        }
-        return pickMiddle(t, h);
+    if (surfaceY <= SEA_LEVEL + 1) {
+        return p.temp < -0.42F ? Biome::Snow : Biome::Beach;
     }
-
-    // Low Slice [0.05, 0.266] & [-0.266, -0.05]
-    if (absW < 0.2666f) {
-        if (p.cont >= CONT_NEAR_INLAND && p.cont < CONT_MID_INLAND) {
-            if (ero <= 1)
-                return (t == 4) ? Biome::Badlands : pickMiddle(t, h);
-        }
-        if (p.cont >= CONT_MID_INLAND) {
-            if (ero <= 1)
-                return pickSlope(t, h);
-            if (ero <= 3)
-                return (t == 4) ? Biome::Badlands : pickMiddle(t, h);
-            if (ero == 4)
-                return pickMiddle(t, h);
-        }
-        if (p.cont >= CONT_COAST && p.cont < CONT_NEAR_INLAND) {
-            if (ero <= 1)
-                return pickMiddle(t, h);
-            if (ero == 3 || ero == 4)
-                return pickBeach(t);
-        }
-        return pickMiddle(t, h);
+    if (p.temp < -0.42F) {
+        return (p.erosion < -0.45F && p.humid < 0.05F) ? Biome::IceSpikes : Biome::Snow;
     }
-
-    // Mid Slice [0.266, 0.4] & [-0.4, -0.266] (同时也处理极端两极 [-1, -0.933], [0.933, 1])
-    if (absW < 0.4f || absW > 0.933f) {
-        if (p.cont < CONT_NEAR_INLAND) {
-            if (ero <= 2)
-                return Biome::Mountain;  // 原版 Stony Shore
-        }
-        if (p.cont >= CONT_NEAR_INLAND && p.cont < CONT_MID_INLAND) {
-            if (ero <= 1)
-                return pickSlope(t, h);
-            if (ero <= 2)
-                return pickMiddle(t, h);
-            if (ero == 3)
-                return pickMiddle(t, h);
-            if (ero == 4)
-                return pickBeach(t);
-            if (ero == 5 || ero == 6)
-                return (w < 0) ? pickBeach(t) : pickMiddle(t, h);
-        }
-        if (p.cont >= CONT_MID_INLAND) {
-            if (ero <= 1)
-                return (t == 0) ? pickSlope(t, h) : pickPlateau(t, h);
-            if (ero == 2)
-                return pickPlateau(t, h);
-            if (ero == 3)
-                return (t == 4) ? Biome::Badlands : pickMiddle(t, h);
-            if (ero == 4 || ero == 5)
-                return pickShattered(t, h);
-            if (ero == 6 && t == 0)
-                return pickMiddle(t, h);
-        }
-        return pickMiddle(t, h);
+    if (p.temp > 0.34F && p.humid < 0.05F) {
+        return (p.erosion > 0.1F) ? Biome::Badlands : Biome::Desert;
     }
-
-    // High Slice [0.4, 0.566] & [-0.566, -0.4] (同时也处理 [-0.933, -0.766], [0.766, 0.933])
-    if (absW < 0.566f || (absW >= 0.766f && absW <= 0.933f)) {
-        if (p.cont < CONT_NEAR_INLAND) {
-            if (ero <= 1)
-                return pickMiddle(t, h);
-        }
-        if (p.cont >= CONT_NEAR_INLAND && p.cont < CONT_MID_INLAND) {
-            if (ero == 0)
-                return pickSlope(t, h);
-            if (ero == 1)
-                return pickSlope(t, h);
-            if (ero == 2 || ero == 3)
-                return pickMiddle(t, h);
-            if (ero == 4)
-                return pickMiddle(t, h);
-            if (ero == 5)
-                return (w < 0) ? Biome::Mountain : pickMiddle(t, h);  // Windswept Savanna
-        }
-        if (p.cont >= CONT_MID_INLAND) {
-            if (ero == 0)
-                return pickPeak(t, h);
-            if (ero == 1)
-                return pickSlope(t, h);
-            if (ero == 2)
-                return pickPlateau(t, h);
-            if (ero == 3)
-                return pickPlateau(t, h);
-            if (ero == 4)
-                return pickMiddle(t, h);
-            if (ero == 5)
-                return pickShattered(t, h);
-        }
-        return pickMiddle(t, h);
+    if (p.temp > 0.25F && p.humid > 0.38F) {
+        return Biome::Jungle;
     }
-
-    // Peaks [0.566, 0.766] & [-0.766, -0.566]
-    if (absW <= 0.766f) {
-        if (p.cont < CONT_NEAR_INLAND) {
-            if (ero == 0)
-                return pickPeak(t, h);
-        }
-        if (p.cont >= CONT_NEAR_INLAND && p.cont < CONT_MID_INLAND) {
-            if (ero == 0 || ero == 1)
-                return pickSlope(t, h);
-            if (ero == 2 || ero == 3)
-                return pickMiddle(t, h);
-            if (ero == 4)
-                return pickMiddle(t, h);
-            if (ero == 5)
-                return (w < 0) ? Biome::Mountain : pickShattered(t, h);
-        }
-        if (p.cont >= CONT_MID_INLAND) {
-            if (ero == 0 || ero == 1)
-                return pickPeak(t, h);
-            if (ero == 2)
-                return pickPlateau(t, h);
-            if (ero == 3)
-                return pickPlateau(t, h);
-            if (ero == 4)
-                return pickMiddle(t, h);
-            if (ero == 5)
-                return pickShattered(t, h);
-        }
-        return pickMiddle(t, h);
+    if (p.humid > 0.24F || (p.temp < -0.10F && p.humid > 0.02F)) {
+        return (p.erosion < -0.25F) ? Biome::FlowerForest : Biome::Forest;
     }
-
-    return pickMiddle(t, h);
+    if (surfaceY <= 70 && p.humid > 0.05F && p.erosion > 0.18F) {
+        return p.temp > 0.18F ? Biome::Swamp : Biome::MangroveSwamp;
+    }
+    return Biome::Plains;
 }
 
 // 决定最表层方块 (Top Layer)
-BlockId TerrainGenerator::ApplySurfaceRule(Biome biome, int surfaceY, bool nearWater) const {
-    // 1. 水下规则
-    if (nearWater && surfaceY <= SEA_LEVEL) {
+BlockId TerrainGenerator::ApplySurfaceRule(Biome biome, int surfaceY, bool underwater) const {
+    if (underwater || surfaceY < SEA_LEVEL) {
         if (biome == Biome::Ocean || biome == Biome::DeepOcean) {
-            // 深海底部：沙砾或沙子
-            return (surfaceY < SEA_LEVEL - 10) ? ID_GRAVEL : ID_SAND;
+            return (surfaceY <= 48) ? ID_GRAVEL : ID_SAND;
         }
-        if (biome == Biome::Swamp || biome == Biome::MangroveSwamp) {
-            return ID_DIRT;  // 沼泽底部
-        }
-        if (biome == Biome::Mountain)
-            return ID_GRAVEL;
-        return ID_SAND;  // 沙滩/浅水
+        return ID_SAND;
     }
-
-    // 2. 高山/极寒规则
-    if (biome == Biome::Mountain || biome == Biome::StonyPeaks) {
-        if (surfaceY > 140)
-            return ID_SNOW;
-        if (surfaceY > 110)
-            return ID_STONE;
+    if (biome == Biome::Mountain) {
+        if (surfaceY >= 138) return ID_SNOW;
+        if (surfaceY >= 114) return ID_STONE;
         return ID_GRASS;
     }
-    if (biome == Biome::Snow || biome == Biome::IceSpikes) {
-        return ID_SNOW;  // 积雪平原
+    if (biome == Biome::StonyPeaks) {
+        return (surfaceY >= 146) ? ID_SNOW : ID_STONE;
     }
-
-    // 3. 炎热干旱群系
-    if (biome == Biome::Desert || biome == Biome::Beach) {
-        return ID_SAND;
-    }
-    if (biome == Biome::Badlands) {
-        return ID_RED_SAND;  // 恶地
-    }
-
-    // 4. 默认温带群系 (平原、森林、丛林)
-    if (nearWater)
-        return ID_SAND;
+    if (biome == Biome::Snow || biome == Biome::IceSpikes) return ID_SNOW;
+    if (biome == Biome::Desert || biome == Biome::Badlands || biome == Biome::Beach) return ID_SAND;
     return ID_GRASS;
 }
 
 // 决定次表层方块 (Sub-Surface Layer)
-BlockId TerrainGenerator::ApplySubSurfaceRule(Biome biome, int surfaceY, int currentY, bool /*nearWater*/) const {
-    int depth = surfaceY - currentY;  // 距离地表几格
-
-    if (biome == Biome::Ocean || biome == Biome::DeepOcean || biome == Biome::Beach) {
-        return ID_SAND;
-    }
-    if (biome == Biome::Desert) {
-        return (depth <= 3) ? ID_SAND : ID_SANDSTONE;  // 沙漠下面有砂岩
-    }
-    if (biome == Biome::Badlands) {
-        return ID_TERRACOTTA;  // 恶地下面是陶瓦
+BlockId TerrainGenerator::ApplySubSurfaceRule(Biome biome, int surfaceY, int currentY, bool underwater) const {
+    const int depth = surfaceY - currentY;
+    if (underwater || surfaceY < SEA_LEVEL || biome == Biome::Ocean || biome == Biome::DeepOcean ||
+        biome == Biome::Beach || biome == Biome::Desert || biome == Biome::Badlands) {
+        return (depth <= 3) ? ID_SAND : ID_STONE;
     }
     if (biome == Biome::Mountain || biome == Biome::StonyPeaks) {
-        return (surfaceY > 110) ? ID_STONE : ID_DIRT;  // 高山露石，低海拔有泥土
+        return (surfaceY >= 112) ? ID_STONE : ID_DIRT;
     }
-
-    // 默认情况 (草方块下面)
+    if (biome == Biome::Snow || biome == Biome::IceSpikes) return ID_DIRT;
     return ID_DIRT;
 }
 

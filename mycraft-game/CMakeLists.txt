@@ -124,6 +124,21 @@ endif()
     mc_enable_pch(mc-test-world)
     add_test(NAME world COMMAND mc-test-world)
 
+    add_executable(mc-test-terrain-generation
+        tests/terrain_generation_tests.cpp
+        src/server/WorldGenerator.cpp
+        src/server/DensityFunctionJson.cpp
+    )
+    target_include_directories(mc-test-terrain-generation PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(mc-test-terrain-generation PRIVATE
+        mc doctest::doctest nlohmann_json::nlohmann_json project_options project_sanitizer
+    )
+    target_compile_definitions(mc-test-terrain-generation PRIVATE
+        MC_GAME_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+    )
+    add_test(NAME terrain-generation COMMAND mc-test-terrain-generation)
+
+
     # 世界存档目录枚举：scanWorlds 与 deleteWorld 都依赖它，单独钉一条回归。
     add_executable(mc-test-world-store
         tests/world_store_tests.cpp
