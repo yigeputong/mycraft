@@ -138,6 +138,16 @@ endif()
     )
     add_test(NAME terrain-generation COMMAND mc-test-terrain-generation)
 
+    add_executable(mc-test-vanilla-density
+        tests/vanilla_density_tests.cpp
+        src/server/VanillaDensity.cpp
+        src/server/VanillaNoise.cpp
+        src/server/VanillaNormalNoise.cpp
+    )
+    target_include_directories(mc-test-vanilla-density PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/mycraft/include)
+    target_link_libraries(mc-test-vanilla-density PRIVATE doctest::doctest nlohmann_json::nlohmann_json project_options project_sanitizer)
+    add_test(NAME vanilla-density COMMAND mc-test-vanilla-density)
+
 
     # 世界存档目录枚举：scanWorlds 与 deleteWorld 都依赖它，单独钉一条回归。
     add_executable(mc-test-world-store

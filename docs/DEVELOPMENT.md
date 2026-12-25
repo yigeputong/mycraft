@@ -3,6 +3,42 @@
 面向"要在 MyCraft 上写游戏"或"要改引擎"的人。API 逐条声明见 [`ENGINE_API.md`](ENGINE_API.md)，
 这里讲的是**怎么把它们按正确顺序用起来**，以及那些踩过才知道的坑。
 
+## 0. 项目约定与验收基线
+
+项目状态与协作约定统一看这里和根目录 [`AGENTS.md`](../AGENTS.md)，不再维护单独的 AI 上下文快照。
+
+- **仓库与分支**：主仓在 Windows；日常开发在 `dev` 上提交，`main` 只在发版时接收 `dev` 合并并打 tag。
+  HEAD 以 `git rev-parse --short HEAD` 为准，不在文档里写死；`git status` 和磁盘上的实际文件才是真相，写完立刻核对。
+- **版本与发布**：版本号在根 `CMakeLists.txt` 的 `project(mycraft VERSION ...)`；用户可见的改动记在 `CHANGELOG.md`。
+- **平台**：Windows 是本机实际验证与验收平台。Linux/macOS 是可选平台，由使用者本机验证，不依赖 WSL 或特定发行版，
+  也不作为 Windows 验收门槛。
+- **配置口径**：开发与验收统一用 `RelWithDebInfo`；`Release` 是打包配置（`scripts/package.ps1` / `.sh` 默认 Release）。
+
+验收基线（以共享默认预设 `windows` 的 `build\windows` 为例；本机 `CMakeUserPresets.json` 里的显式工具链预设走旧目录，
+只要配置和结果口径一致即可）：
+
+```powershell
+cmake --preset windows
+cmake --build build\windows --config RelWithDebInfo --parallel 1
+ctest --test-dir build\windows -C RelWithDebInfo --output-on-failure
+.\build\windows\RelWithDebInfo\mc-smoke.exe --headless
+.\build\windows\RelWithDebInfo\mc-smoke.exe --vulkan --headless
+.\build\windows\RelWithDebInfo\MyCraftGame.exe --play --headless --frames 8 --vulkan --screenshot shot.png
+```
+
+基线要求：构建 0 warning；`ctest` 全过（用例以 CTest 当前列表为准）；GL/VK smoke 都要 `ui : ok` 与 `pixels : ok`；
+截图正常并符合 1280×720，涉及画面的改动还要人眼复核。`--parallel 1` 对 clang-cl 是必须的（并发会 OOM）。
+本地显式工具链、ASan、headless 等变体见 9.1。
+
+联机的最小入口（target 名仍是 `mycraft` / `mycraft-server`，产物是 `MyCraftGame.exe` / `MyCraftGameServer.exe`）：
+
+```powershell
+.\build\windows\RelWithDebInfo\MyCraftGameServer.exe --world world_test --port 47811 --name Host
+.\build\windows\RelWithDebInfo\MyCraftGame.exe --play --connect 127.0.0.1
+```
+
+全部调试开关以 `MyCraftGame.exe --help` 为准，摘要见下节。
+
 ---
 
 ## 1. 快速开始
@@ -351,11 +387,11 @@ mc::Expected<mc::TextureRef> load(const std::string& path) {
 
 | 项 | 约定 |
 |---|---|
-| 命名空间 | 一律 `mc`，不再分层（不搞 `mc::render::` 这种） |
+| 命名空间 | 引擎在 `mc`，游戏在 `mg`（客户端用 `mg::client`、`mg::app` 等分域，不再套一层 `core`/`render`） |
 | 命名 | 类型大驼峰 `RenderPass`；方法小驼峰 `addPass()`；成员变量 `m_` 前缀；常量 `kMaxPacketTextures` |
 | 头文件 | 公开头 `.hpp` 放 `mycraft/include/MyCraft/`，实现 `.cpp` 放 `mycraft/src/` |
 | 注释 | Doxygen，`# CategoryXxx` 开头，`\param` / `\returns` / `\threadsafety` |
-| 第三方 | **公开头不许出现** SDL/glm/Vulkan 的类型（`main.hpp` 是唯一例外） |
+| 第三方 | 公开头只依赖标准库 + glm；需要出现 SDL/ImGui/Vulkan 类型时只允许在 `imgui.hpp` / `main.hpp` 这类明确的边界头 |
 | 错误 | 不抛异常；构造失败用 `Expected`，运行期错误用 `Status` |
 | 魔法数字 | 具名常量，`inline constexpr` |
 
@@ -364,6 +400,9 @@ mc::Expected<mc::TextureRef> load(const std::string& path) {
 `-Full` 跑全量 46 个非测试 `.cpp` 并写 `build/tidy-baseline.txt`（旧版自动另存 `build/tidy-baseline-r7.txt`）。
 **不要全量跑 `--fix`**：它在"多行语句 + 类型推断"上会生成非法代码（实测把
 `m_buffers.alloc(slot)` 改成 `m_buffers.alloc(slot) = 0`）。按单检查、单文件修。
+全量基线现在只剩 `platform_other.cpp` 在 Windows 上必然缺 POSIX 符号的 2 条 `clang-diagnostic-error`，按约定排除在门禁外；
+其余检查应为 0。不要直接 `clang-tidy -p build\clang`：多配置库首条是未构建过的 Debug 条目，会因缺 Debug PCH 报错；
+`scripts/tidy.ps1` 已封装过滤库 `build/tidy-db`，单文件复核和全量基线都用它。
 
 ---
 
@@ -507,6 +546,54 @@ PCH 也会掩盖问题：某个 `.cpp` 明明没写 `#include <vector>` 却编�
 - 没有 `install()` / `export()`，所以现在还不能被外部项目 `find_package`。
 - 没有应用循环门面（`app.hpp`）——按约定，骨架照第 3 节自己写。
 - **include 卫生（IWYU）还没做**：PCH 只是加速，不会帮你删多余的 `#include`，也不会补漏写的。现状是每个 `.cpp` 手写全，靠 9.3 里"关掉 PCH 再编一次"兜底；要系统清理得用 `clang-tidy` 的 `misc-include-cleaner` 按文件分批跑（Windows 上比 include-what-you-use 现实），改完必须关 PCH 再编一次验证。
+- **性能**：GPU 剔除与 indirect、LOD 单元生成移到后台、区块网格化移出主线程仍在待办；先用 `--profile` 定位真实瓶颈，再动手改结构。
+- **联机**：聊天、位置插值曲线（现为线性 mix）；`--host` 与 `mycraft-server` 的公共编排可抽成 `ServerHost`。
+- **内容**：更多生物、物品栏拖拽/合成、区块级持久化、音频；HUD 的 Player ID / 服务器 tick 目前仍是 0。
 
 `mycraft-server` 是仅桌面端的专用服务端目标：`mc::Feature::Network`（不启 Video），入口在
 `mycraft-game/src/serverMain.cpp`，构建后会把 `assets/` 复制到 exe 旁。
+
+---
+
+## 12. 代码地图
+
+| 你想改什么 | 先看哪里 |
+|---|---|
+| 引擎总入口 / 日志 / 文件 / 平台 | `mycraft/src/{init,log,file,platform,clock}.cpp`、`platform_win.cpp`、`platform_other.cpp`；开关在 `mycraft/include/MyCraft/config.hpp` |
+| RHI / OpenGL / Vulkan | `mycraft/include/MyCraft/rhi.hpp`；`mycraft/src/rhi.cpp`、`backend_opengl.cpp`、`backend_vulkan.cpp`，Vulkan 辅助 `vulkan_common.hpp` / `vma_raii.hpp` / `vma_impl.cpp` |
+| 贴图 / glTF / 图片编解码 | `mycraft/src/{asset,gltf,stb_impl}.cpp`、`mycraft/include/MyCraft/{asset,gltf}.hpp`；shader 在 `mycraft-game/shaders/`，由 `mc_add_shaders` 编译 |
+| 场景合批 / 帧循环入口 | `mycraft/include/MyCraft/scene.hpp`；客户端 `mycraft-game/src/client/MyCraftClient.cpp` |
+| 地形 / 光照 / 流式 / LOD | `mycraft-game/include/game/world/TerrainWorld.h`、`ChunkMesher.*`、`TerrainView.*`、`LodMath.h`、`LodRenderer.*`；生成器在 `game/server/WorldGenerator.*`、`DensityFunctionJson.*` |
+| 存档 / 世界管理 | `game/app/{AppSettings,WorldStore,WorldSession}.*`；会话状态、自动保存与切换时机在 `game/client/Session.*` |
+| 联机 | `game/net/Protocol.h`（消息定义）、`NetSession.*`；客户端副本与账本在 `game/client/Replication.*`，同步编排仍在 `MyCraftClient.cpp` |
+| UI / 图标 / 语言 | 客户端 UI 状态与 ImGui 资源在 `game/client/Ui.*`，界面绘制在 `game/ui/Ui.cpp`；图标在 `game/app/IconSheet.*`；语言与内容数据在 `mycraft-game/assets/lang/*.json`、`assets/data/**` |
+| 生物 / 模型动画 | `game/entity/PigWorld.*`（AI / 受击 / 掉落）、`game/world/ModelRenderer.*`、`game/world/PlayerRenderer.*`、`game/world/ItemDropRenderer.*`、引擎 `gltf.cpp` |
+| 玩家 / 输入 / 渲染装配 | `game/client/LocalPlayer.*`、`Input.*`、`Renderer.*`、`FrameProfiler.*`；本地玩家预测与输入快照由 `LocalPlayer` / `Input` 持有 |
+| 两个入口 | `mycraft-game/src/clientMain.cpp`（客户端，组合根是 `mg::MyCraftClient`）、`serverMain.cpp`（无窗口专用服） |
+| 构建脚本 / CMake 模块 | `cmake/ProjectOptions.cmake`（选项与依赖查找）、`CompilerOptions.cmake`（警告/优化/架构基线）、`Sanitizers.cmake`、`Pch.cmake`、`FindStb.cmake`、`GenerateEngineExports.cmake`；发布边界见 9.1 |
+
+新增方块 / 物品：`mycraft-game/assets/data/` 下的 JSON + `textures/block/*.png` + `lang` 键，玩法字段在 `game/data/GameData.h`。
+新增模块：引擎侧测试放 `mycraft/tests/`，游戏侧放 `mycraft-game/tests/`，都接进 CTest；不要塞进 `mc-smoke`。
+
+### 12.1 当前架构要点
+
+- **命名空间**：引擎 `mc`；游戏 `mg`（`mg::client`、`mg::app` 等直接分域，不加多余的 `core`/`render` 层级）。`mg::client` 的类型不再加 `Client` 前缀（`Renderer` / `Ui` / `Input` / `Session` / `Level` / `Replication` / `LocalPlayer` / `ScreenStack`），`MyCraftClient` 是组合根专名。
+- **客户端组合**：`mg::MyCraftClient` 持有引擎生命周期并编排帧循环；各领域状态已拆给 `mg::client` 的小类。UI 持有 ImGui 资源与回调表，`Input` 只产出输入命令，`ScreenStack` 管顶层画面，`Level` 管当前世界的三个子世界，`Renderer` 管渲染器装配，`Session` 管世界身份与保存时机，`LocalPlayer` 管本地玩家状态与一次性意向，`Replication` 管联机副本/待确认账本，`FrameProfiler` 管分段计时。`game/app` 保留设置、存档 IO、世界枚举等外围模块。
+- **Windows 发布边界**：`MyCraft` 是真正的 SHARED 引擎库（`MyCraft.dll`），把启用的静态 `mc-*` 与 SDL3 / SDL3_net / imgui 整存档链入并导出；两个 exe 与 `mc-smoke` 通过 `mc-runtime` 链接。CRT 动态 `/MD`，避免 exe 与 DLL 各持一个堆；因此目标机要有对应 MSVC x64 运行库。非 Windows 仍把引擎静态链入程序。细节见 9.1。
+- **图片与模型**：贴图解码用 `stb_image` / `stb_image_write`，实现集中在 `mycraft/src/stb_impl.cpp` 一个 TU，不再依赖 `sdl3-image`，不支持 WebP/AVIF。glTF 用自写核心解析（只支持 2.0 所需的子集），不引 assimp。
+- **RHI**：`IDevice` 纯虚；`BufferRef` / `TextureRef` / `PipelineRef` 等句柄带 generation；Scene 层只依赖 `rhi.hpp`。GL 用 UBO binding 2 模拟 push constant，Vulkan 用原生 push constant。Vulkan 的资源所有权用 `vk::raii`，loader 与函数表由 volk 在运行期加载（`vcpkg` 提供 volk 与 Vulkan 头，不链接系统 `vulkan-1`）；缺 loader 时设备探测失败，客户端自动退回 GL；`MYCRAFT_VULKAN_GPU` 可按名字或序号选卡，默认独显优先。
+- **存档**：世界按种子重生成 + 覆盖层 `blocks.bin`（12 字节头 + 16 字节/格，原子替换，10 秒自动保存）；玩家状态 `player.json`；旧 `changes.json` 自动导入；没有区块级持久化。离开/切换/自动保存的先后顺序由 `Session` 与其回调约定，不要随意改。
+- **联机**：1 字节消息类型 + 小端字段；host 权威（方块、掉落物、猪、玩家状态 20Hz）；加入时补发快照；客户端做位置插值并有 Tab 玩家名单；暂无聊天。
+- **地形生成（当前默认）**：`WorldGenerator.cpp::ComputeNaturalHeight` 用多噪声气候（域扭曲的温度 / 湿度 / 大陆性 / 侵蚀）解析高度：海洋、海岸/平原、中频丘陵、折叠山脊，独立零等值线切河谷与内陆湖盆，低于 `SEA_LEVEL=64` 的自然水柱填水；高度决定雪线，气候决定群落与地表层。显式 `LoadFromJson(density)` 仍走旧 density 路径；原版 JSON 求值器实验代码不等于默认路径。方块资源有限，无 gravel / deepslate / terracotta / sandstone 时用 stone/sand 占位。`mc-test-terrain-generation` 契约测试可用 `MC_TERRAIN_SURVEY=1` 输出分布调查。
+- **地形外观**：`TerrainView` 图集按色板调色；`ChunkMesher` 通过顶点 `light.z` 传草侧面叠加层号 +1；`terrain/water/lod` 共享距离雾，`sky.frag` 与 `Renderer.cpp` 用同一日照公式；地面、水面、叶片有独立着色的明暗与 AO。`--photo` 只用于无 HUD/手持取景，`--pool` 只在临时世界照片模式生成沙岸水池，不写存档、不影响普通游玩。
+- **规范性约定**：平台/模块开关只允许在 `config.hpp` 的 `kPlatformXxx` / `kEnableXxx` constexpr；错误用 `Status` / `std::expected`；接口优先 `string_view` / `span`；JSON 用 `nlohmann::JSON_NOEXCEPTION` + `accept()` 预校验；引擎不开异常和 RTTI（`std::format` 失败 terminate 属可接受）。
+
+## 13. 关键决策（为什么）
+
+- **自写 glTF 核心解析而非 assimp**：体积、构建成本可控，只需要 glTF 2.0 子集。
+- **关异常 / RTTI**：错误统一 `std::expected` / `Status`，JSON 用 `accept()` 预校验；失败路径可预期，二进制和构建都更轻。
+- **Windows 发布用真共享引擎 `MyCraft.dll` + `/MD`**：静态引擎无法形成真实库边界；而 `/MT` 下 exe 与 DLL 各有 CRT 堆，跨边界分配释放 STL 对象不安全。代价是目标机需安装 MSVC x64 运行库（不随包附带）；Linux/macOS 暂不要求同等共享库边界。
+- **Vulkan 资源用 `vk::raii`，loader 用 volk**：资源所有权清晰，volk 负责运行期加载与选卡；一次性 staging 仍用原生即用即弃调用以降低噪音。
+- **覆盖层 `blocks.bin` 而非区块持久化**：改动少、回放简单，旧 `changes.json` 可自动迁移；代价是区块数据不保存，只保存玩家改过的方块。
+- **独立 `mycraft-server` 且保留 `--host`**：专用服与单机一键开房共用一套协议，二者部分编排重复是已知可清理项。
+- **当前主线未采用 C++ 模块**：仍是普通 include + PCH；模块化需要同时处理 CMake/BMI、clang-tidy 与单线程构建的约束，若要做必须单独评估和立轮，不能和普通重构混在一起。

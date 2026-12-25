@@ -3,7 +3,8 @@
 ## 最高行为准则（绝对红线）
 
 1. **先读后写**：
-   * 每次新对话或上下文重置，必须先读 `AI_CONTEXT.md` 恢复项目状态。
+   * 每次新对话或上下文重置，先读本文件和 `docs/DEVELOPMENT.md` 的「项目约定与验收基线」「代码地图」恢复项目状态；不要拿旧聊天记录当现状。
+   * `git status` 与实际文件内容才是真相：工具说写成功不算，写完立刻核对。
    * 改代码前先读**完整的文件或函数**，禁止靠 grep 片段猜代码然后做字符串替换——
    这一版里我因为“替换没匹配上”留下过半截改动，也把 `++x` 加重复过。
 
@@ -15,8 +16,9 @@
 
 3. **逐步实施**：
    * 一次只解决一个明确的痛点或功能点，跑通并验证后再推进下一步。
-* 用 `--headless` 自证（`ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure` 全过
-  + `mc-smoke --headless` 十一组为 ok），不要靠"看起来对了"。
+   * Windows 是本机实际验证的验收平台；Linux/macOS 是可选平台，由使用者自验，不把 WSL 或某个发行版当作门槛。
+   * 用 `--headless` 自证：按 `docs/DEVELOPMENT.md` 的验收基线跑全量 `ctest` 与 GL/VK `mc-smoke`，
+     涉及画面的改动还要看实际截图，不要靠"看起来对了"。
 
 ## 工具使用细则
 
@@ -26,6 +28,8 @@
 * 写多行文件用 `Set-Content -Value $lines`（自动 CRLF），**不要带 `-NoNewline` + 数组**，
   那会把整个文件压成一行。
 * `clang-tidy` 的 `--fix` 只在“单检查 + 单文件”时可靠，全量跑会生成非法代码。
+* clang-cl 并行构建会 OOM：构建固定 `--parallel 1`。
+* 只格式化或整理本次任务范围内的文件，不顺手做全仓重排、重命名或机械清理。
 * 提交用 `git commit -F <临时文件>`，中文长正文直接写在命令行里会被 PowerShell 拆坏。
 * **git tag 的创建 / 删除 / 移动 / 推送必须先问用户确认**：标签是发布承诺，删了、挪了都不好回收。
   未经同意不要执行 `git tag`、`git tag -d`、`git push --tags`、`git push --force`；
@@ -39,7 +43,7 @@
 * 注释写“为什么”，不写“做了什么”。
 * **新增或拆分模块时必须同步写单元测试**：在 `mycraft/tests/` 下加 `mc-test-<module>`
   （doctest + CTest，见 `docs/DEVELOPMENT.md` 的“单元测试”一节），不要塞进 `mc-smoke`；
-  改完跑 `ctest --test-dir build\clang -C RelWithDebInfo --output-on-failure`。
+  游戏侧模块同理放 `mycraft-game/tests/`，改完按开发文档的验收基线跑全量测试。
 
 ## 输出格式约定
 

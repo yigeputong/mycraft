@@ -49,7 +49,7 @@
   `performance-move-const-arg` 2），命中 **64 → 2**（只剩 `platform_other.cpp` 在 Windows 上必然缺 POSIX 符号的
   2 条 `clang-diagnostic-error`，按约定排除），未新增任何 `NOLINT`；tidy 跑法固化成 `scripts/tidy.ps1`
   （`-File` 单文件复核、`-Full` 全量基线）。
-- 文档与致谢修正：`AI_CONTEXT.md` 的开发分支口径改为 `dev`（`main` 只在发版时合并/打 tag）、WSL/Linux
+- 文档与致谢修正：开发文档中的开发分支口径改为 `dev`（`main` 只在发版时合并/打 tag）、WSL/Linux
   验证标为可选构建回归而非验收门槛；删除设置-关于里未实际使用的 Assimp 致谢条目。
 
 ### 修复

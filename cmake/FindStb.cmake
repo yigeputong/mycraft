@@ -2,10 +2,9 @@
 # FindStb.cmake
 #
 # 为什么仓库自带这个模块：stb 是"只有头文件"的库，上游不提供 CMake 包配置。
-# vcpkg 的 stb port 会装一份等价的 FindStb.cmake，但 scripts/verify-linux.sh
-# 走的是"apt-get download + dpkg -x 解到私有前缀"的路线，那种布局只有
-# <prefix>/include/stb_image.h，没有任何 CMake 文件，find_package(Stb) 会直接失败。
-# 把模块放进仓库，两条路线（vcpkg / dpkg）用的是同一份查找逻辑。
+# vcpkg 的 stb port 会装一份等价的 FindStb.cmake，但"apt-get download + dpkg -x
+# 解到私有前缀"的布局只有 <prefix>/include/stb_image.h，没有任何 CMake 文件，
+# find_package(Stb) 会直接失败。把模块放进仓库，两种前缀布局都能用同一份查找逻辑。
 #
 # 与 vcpkg 版保持同一套契约（下游已经在用这个变量名，不能换）：
 #   Stb_FOUND        是否找到

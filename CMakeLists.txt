@@ -2,8 +2,8 @@ cmake_minimum_required(VERSION 3.22.1)
 project(mycraft VERSION 0.5.0 LANGUAGES C CXX)
 
 # ---- 仓库自带的 CMake 模块 ----
-# 必须在任何 find_package 之前挂上：scripts/verify-linux.sh 用 dpkg 解包装 stb，
-# 那种前缀里没有 CMake 包配置，find_package(Stb) 只能靠 cmake/FindStb.cmake 找到头。
+# 必须在任何 find_package 之前挂上：dpkg 等解包前缀里没有 CMake 包配置，
+# find_package(Stb) 只能靠 cmake/FindStb.cmake 找到头。
 # Pch.cmake 只定义函数，提前 include 是为了子目录（mycraft/、mycraft-game/）也能用。
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 # 用绝对路径 include：这里只加载一次，不依赖 CMAKE_MODULE_PATH 的搜索语义。
